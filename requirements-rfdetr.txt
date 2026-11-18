@@ -1,0 +1,7 @@
+# Second environment, only for text-line detection (deephoard/segment_rfdetr.py). Kept separate from the main one
+# because nafrec and rfdetr pin their own dependency versions. Versions as used in development (Python 3.12);
+# torch / torchvision were the CUDA 12.8 builds (2.11.0+cu128 / 0.26.0+cu128).
+torch==2.11.0
+torchvision==0.26.0
+rfdetr==1.12.1
+nafrec==0.3.0

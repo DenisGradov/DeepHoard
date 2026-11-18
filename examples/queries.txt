@@ -1,0 +1,4 @@
+# One surname per line, as the index writes it (nominative, modern or pre-reform spelling).
+# Lines starting with # are ignored.
+Иванов
+Петров

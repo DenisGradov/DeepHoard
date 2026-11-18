@@ -1,0 +1,5 @@
+{
+ "_note": "Which surname the whole-library scan looks for on which film. Key = surname as in scan_queries.txt. Value = list of pieces of the film title (films.json, field title), case-insensitive; \"*\" = every film. A film without a title matches every surname; a surname not listed here is searched everywhere. Keys starting with _ are ignored.",
+ "Иванов": ["*"],
+ "Петров": ["Покровская", "Никольская"]
+}

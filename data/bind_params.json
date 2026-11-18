@@ -1,0 +1,270 @@
+{
+ "params": {
+  "c0": -0.3,
+  "kappa": 0.25,
+  "W": 2,
+  "mu": 0.3,
+  "lam": 1.5,
+  "a_name": 1.0,
+  "a_sur": 1.5,
+  "a_date": 0.5
+ },
+ "tuned_on": "T709",
+ "mode_there": "spread",
+ "summary_there": {
+  "n": 175,
+  "placed": 100.0,
+  "inside": 88.6,
+  "inside_pm1": 89.1,
+  "band_share": 20.3,
+  "band_pm1_share": 38.0,
+  "upper_half_margin": {
+   "n": 88,
+   "inside": 92.0,
+   "inside_pm1": 92.0
+  }
+ },
+ "objective": "inside - band_share on surname-hidden confident CTC spans",
+ "top10": [
+  {
+   "prm": {
+    "c0": -0.3,
+    "kappa": 0.25,
+    "W": 2,
+    "mu": 0.3,
+    "lam": 1.5,
+    "a_name": 1.0,
+    "a_sur": 1.5,
+    "a_date": 0.5
+   },
+   "mode": "spread",
+   "n": 175,
+   "placed": 100.0,
+   "inside": 88.6,
+   "inside_pm1": 89.1,
+   "band_share": 20.3,
+   "band_pm1_share": 38.0,
+   "upper_half_margin": {
+    "n": 88,
+    "inside": 92.0,
+    "inside_pm1": 92.0
+   }
+  },
+  {
+   "prm": {
+    "c0": -0.8,
+    "kappa": 0.15,
+    "W": 2,
+    "mu": 0.3,
+    "lam": 0.5,
+    "a_name": 1.0,
+    "a_sur": 1.5,
+    "a_date": 1.0
+   },
+   "mode": "spread",
+   "n": 175,
+   "placed": 100.0,
+   "inside": 88.6,
+   "inside_pm1": 89.7,
+   "band_share": 20.3,
+   "band_pm1_share": 38.1,
+   "upper_half_margin": {
+    "n": 88,
+    "inside": 89.8,
+    "inside_pm1": 90.9
+   }
+  },
+  {
+   "prm": {
+    "c0": -0.8,
+    "kappa": 0.25,
+    "W": 2,
+    "mu": 0.8,
+    "lam": 0.5,
+    "a_name": 1.0,
+    "a_sur": 1.0,
+    "a_date": 1.0
+   },
+   "mode": "spread",
+   "n": 175,
+   "placed": 100.0,
+   "inside": 88.6,
+   "inside_pm1": 89.1,
+   "band_share": 20.3,
+   "band_pm1_share": 37.9,
+   "upper_half_margin": {
+    "n": 88,
+    "inside": 88.6,
+    "inside_pm1": 88.6
+   }
+  },
+  {
+   "prm": {
+    "c0": -0.8,
+    "kappa": 0.15,
+    "W": 2,
+    "mu": 0.8,
+    "lam": 0.5,
+    "a_name": 1.0,
+    "a_sur": 1.5,
+    "a_date": 1.0
+   },
+   "mode": "spread",
+   "n": 175,
+   "placed": 100.0,
+   "inside": 88.6,
+   "inside_pm1": 89.7,
+   "band_share": 20.3,
+   "band_pm1_share": 38.1,
+   "upper_half_margin": {
+    "n": 88,
+    "inside": 89.8,
+    "inside_pm1": 90.9
+   }
+  },
+  {
+   "prm": {
+    "c0": -0.45,
+    "kappa": 0.25,
+    "W": 2,
+    "mu": 0.3,
+    "lam": 0.5,
+    "a_name": 1.0,
+    "a_sur": 1.5,
+    "a_date": 0.5
+   },
+   "mode": "spread",
+   "n": 175,
+   "placed": 100.0,
+   "inside": 88.6,
+   "inside_pm1": 89.1,
+   "band_share": 20.3,
+   "band_pm1_share": 38.0,
+   "upper_half_margin": {
+    "n": 88,
+    "inside": 92.0,
+    "inside_pm1": 92.0
+   }
+  },
+  {
+   "prm": {
+    "c0": -0.6,
+    "kappa": 0.25,
+    "W": 2,
+    "mu": 0.3,
+    "lam": 3.0,
+    "a_name": 1.0,
+    "a_sur": 1.5,
+    "a_date": 0.5
+   },
+   "mode": "spread",
+   "n": 175,
+   "placed": 100.0,
+   "inside": 88.6,
+   "inside_pm1": 89.1,
+   "band_share": 20.3,
+   "band_pm1_share": 38.0,
+   "upper_half_margin": {
+    "n": 88,
+    "inside": 92.0,
+    "inside_pm1": 92.0
+   }
+  },
+  {
+   "prm": {
+    "c0": -1.0,
+    "kappa": 0.15,
+    "W": 2,
+    "mu": 0.3,
+    "lam": 0.5,
+    "a_name": 1.0,
+    "a_sur": 1.5,
+    "a_date": 0.5
+   },
+   "mode": "spread",
+   "n": 175,
+   "placed": 100.0,
+   "inside": 88.6,
+   "inside_pm1": 89.7,
+   "band_share": 20.4,
+   "band_pm1_share": 38.2,
+   "upper_half_margin": {
+    "n": 88,
+    "inside": 90.9,
+    "inside_pm1": 92.0
+   }
+  },
+  {
+   "prm": {
+    "c0": -0.8,
+    "kappa": 0.25,
+    "W": 1,
+    "mu": 0.3,
+    "lam": 0.5,
+    "a_name": 1.0,
+    "a_sur": 1.5,
+    "a_date": 0.5
+   },
+   "mode": "spread",
+   "n": 175,
+   "placed": 100.0,
+   "inside": 81.7,
+   "inside_pm1": 82.3,
+   "band_share": 13.8,
+   "band_pm1_share": 26.4,
+   "upper_half_margin": {
+    "n": 88,
+    "inside": 87.5,
+    "inside_pm1": 87.5
+   }
+  },
+  {
+   "prm": {
+    "c0": -1.0,
+    "kappa": 0.15,
+    "W": 1,
+    "mu": 0.8,
+    "lam": 0.5,
+    "a_name": 1.0,
+    "a_sur": 1.5,
+    "a_date": 0.0
+   },
+   "mode": "spread",
+   "n": 175,
+   "placed": 98.9,
+   "inside": 81.7,
+   "inside_pm1": 82.3,
+   "band_share": 13.9,
+   "band_pm1_share": 26.6,
+   "upper_half_margin": {
+    "n": 87,
+    "inside": 88.5,
+    "inside_pm1": 88.5
+   }
+  },
+  {
+   "prm": {
+    "c0": -0.6,
+    "kappa": 0.25,
+    "W": 1,
+    "mu": 0.3,
+    "lam": 1.5,
+    "a_name": 1.0,
+    "a_sur": 1.5,
+    "a_date": 0.5
+   },
+   "mode": "spread",
+   "n": 175,
+   "placed": 100.0,
+   "inside": 81.1,
+   "inside_pm1": 81.7,
+   "band_share": 13.7,
+   "band_pm1_share": 26.2,
+   "upper_half_margin": {
+    "n": 88,
+    "inside": 87.5,
+    "inside_pm1": 87.5
+   }
+  }
+ ]
+}

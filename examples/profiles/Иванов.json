@@ -1,0 +1,8 @@
+{
+ "query": "Иванов",
+ "note": "Example profile. variants = extra spellings searched as forms of the same query. traps = known false alarms read by eye: a candidate span that a trap word fits better (both in the CTC pass and in the recogniser) is demoted. A trap that is a part of a query form is ignored on its own; write it as a phrase. threshold: null = the common 5 % threshold. trap_mode: demote (default) or feature.",
+ "variants": [],
+ "traps": ["Ивановка", "Иоанновъ"],
+ "threshold": null,
+ "trap_mode": "demote"
+}

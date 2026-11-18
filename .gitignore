@@ -1,0 +1,45 @@
+# environments
+.venv*/
+venv*/
+env/
+
+# Python caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# models and weights (distributed separately)
+/models/
+*.pt
+*.pth
+*.safetensors
+*.bin
+*.onnx
+*.ckpt
+
+# scans, line boxes, index files and outputs
+/library/
+/output/
+/fs_index/
+/films/
+*.jpg
+*.jpeg
+*.png
+*.tif
+*.tiff
+*.jsonl
+
+# local configuration and private search lists
+/books.json
+/scan_queries.txt
+/scan_scope.json
+/profiles/
+/data/given_names.json
+
+# editors and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,11 @@
+# Main environment (search, scan driver, panel). Versions as used in development (Python 3.12, Windows 11,
+# NVIDIA RTX 5080). torch / torchvision were the CUDA 12.8 builds (2.11.0+cu128 / 0.26.0+cu128); install them from
+# the PyTorch CUDA wheel index for your platform first, then the rest.
+torch==2.11.0
+torchvision==0.26.0
+transformers==5.23.0
+tokenizers==0.23.3
+safetensors==0.8.0
+numpy==2.4.6
+pillow==13.0.0
+opencv-python==5.0.0.93

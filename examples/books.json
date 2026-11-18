@@ -1,0 +1,5 @@
+[
+ {"name": "Example film (panels already cut, line boxes already made)",
+  "pages": "films/004001234/panels",
+  "lines": "films/004001234/boxes.jsonl"}
+]

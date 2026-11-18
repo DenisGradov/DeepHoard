@@ -1,0 +1,72 @@
+{
+ "features": [
+  "crnn_top1 (single line or split candidate)",
+  "llr_top1 (split: stitched image)",
+  "crnn_of_that_span",
+  "margin top1 - max(second line, other candidate) (<=30)",
+  "surname_len"
+ ],
+ "floor": -60.0,
+ "coef": [
+  0.07183,
+  0.10088,
+  0.07183,
+  0.03938,
+  0.32785
+ ],
+ "intercept": 0.80411,
+ "split_llr": "stitch",
+ "fit_on": "Test A pairs (007814710), v3 features with v2 forms + split candidates (Task 4b), logistic C=1 balanced; local_t4_eval.py 2026-11-17",
+ "thresholds": {
+  "A": {
+   "0.02": 2.2841271330391826,
+   "0.05": 0.7889996200303411,
+   "0.1": -0.19908496996736624,
+   "0.15": -0.7283065082192799,
+   "0.2": -1.0728597743111556
+  },
+  "B": {
+   "0.02": 0.6790428808920579,
+   "0.05": -0.11141886599434714,
+   "0.1": -0.7436374786148374,
+   "0.15": -1.0753211687977764,
+   "0.2": -1.3324137777477156
+  },
+  "D": {
+   "0.02": 1.495865437850151,
+   "0.05": 0.15446803953273958,
+   "0.1": -0.5360186815246684,
+   "0.15": -0.8885891379678428,
+   "0.2": -1.1736029709951445
+  }
+ },
+ "recall": {
+  "A": {
+   "0.02": 64.44,
+   "0.05": 81.98,
+   "0.1": 90.37,
+   "0.15": 92.84,
+   "0.2": 93.58
+  },
+  "B": {
+   "0.02": 75.16,
+   "0.05": 84.31,
+   "0.1": 87.58,
+   "0.15": 87.91,
+   "0.2": 89.87
+  },
+  "D": {
+   "0.02": 71.58,
+   "0.05": 83.48,
+   "0.1": 87.2,
+   "0.15": 88.24,
+   "0.2": 89.29
+  }
+ },
+ "threshold_5pct": 0.2773495978562445,
+ "threshold_2pct": 1.486345150593797,
+ "threshold_note": "mean of the per-test 5 % (2 %) false-alarm thresholds on A (in-sample), B and D, basket-a negatives (same convention as v2)",
+ "pooled_5pct_tau": 0.2723,
+ "new_forms_default": false,
+ "new_forms_note": "Task 4a forms hurt (A -10 pts at 2 %); off by default, --new-forms turns on the lite set"
+}

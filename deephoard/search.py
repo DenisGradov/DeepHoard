@@ -1,0 +1,777 @@
+#!/usr/bin/env python3
+"""DeepHoard surname search over whole films of scanned parish registers (v4).
+
+    python -m deephoard.search --q Иванов --pages <frames dir> --segmenter rfdetr --name "My film"
+    python -m deephoard.search --queries examples/queries.txt --pages <panels dir> --boxes <boxes.jsonl>
+    python -m deephoard.search --q Иванов                     # every film of books.json whose pages exist
+    python -m deephoard.search --queries q.txt --report-only  # rebuild the HTML/jsonl pages from saved runs
+
+How a page (= film frame, both half-pages) is scored for a surname (v3 part):
+  1. every line of the frame (line boxes from --boxes / books.json, or found by RF-DETR) is read by the small CTC
+     reader achimrabus/crnn-ctc-russian (zero-shot, batched on the GPU, exact same output as one line at a time);
+  2. a keyword pass over its posteriors scores every case form of the surname (е/ѣ, и/і/ї, ф/ѳ folded, final ъ
+     optional) on every line; the best line and the second best line are kept; a surname split over a line end
+     ("Симен-|ко": prefix at the end of line i + suffix at the start of the next line) competes for the top-1
+                                                                                                   --no-split
+  3. the big recogniser e10 scores the surname tokens on the best span (surname-token LLR), with the CTC reader's
+     own greedy text left of the span as context (a split candidate is scored on a stitched image);
+  4. page score = logistic of [CTC top-1, LLR, CTC of that span, CTC margin top-1 - top-2, surname length]
+     (data/weights_v3.json, fitted once on one test film);
+  5. optional per-query profile profiles/<query>.json: extra spellings (variants), known false alarms (traps,
+     scored at the candidate span; a candidate that a trap fits better is demoted), own threshold   --no-profile
+v4 part, only for films with a FamilySearch index on disk (fs_index.by_frame(<9-digit film number>)):
+  * every frame's index records are bound to bands of lines (bind_core.py; reading order per film 'spread' or
+    'page after page', decided on the first 20 indexed frames)                                       --no-bind
+  * for a surname that a record of the frame carries, alternative written forms (other gender, more cases,
+    feminine -> masculine) are scored only inside that record's band, single line and split over two lines;
+    page score = max(v3 score, g(alt) - margin)                                                       --alt-margin
+  * <query>.listB.jsonl = hits whose span lies in the band of a record carrying the surname with that record's
+    given name / patronymic found there; role label on spreads (left page = indexed role side, right page =
+    godparent/surety side).
+  The alternative-form boost only applies to pages whose index lists the surname: it finds the written form on
+  them, not new pages beyond the index.
+
+Outputs in the output folder (DEEPHOARD_OUT or --out; with --tag in <out>/<tag>/): <query>.html (line crops, best
+first), <query>.jsonl (ranked pages), <query>.listB.jsonl, summary.json / summary.txt, index.html, runs/<film>.jsonl
+(per-frame results, used to resume). Results are CANDIDATES to be checked on the image, not facts.
+"""
+from __future__ import annotations
+
+import argparse
+import html
+import json
+import re
+import subprocess
+import sys
+import time
+from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import numpy as np
+import torch
+from PIL import Image, ImageDraw
+
+from . import bind_post as BP
+from . import config
+from . import power as SP
+from . import v3core as V
+from .crnn_model import CRNN
+from .ctc import viterbi_lines
+from .textnorm import frame_of, nrm
+
+PKG = Path(__file__).resolve().parent
+OUT = config.OUT
+BOOKS = config.BOOKS
+WEIGHTS = config.WEIGHTS
+RUNS = OUT / "runs"
+DEMOTE = 10.0
+CRNN_CKPT = config.CRNN_CKPT
+NEG = -1e4
+FL = -60.0
+NOTE = ("Это кандидаты на проверку по изображению, а не установленные факты. Модель ошибается в фамилиях: на трёх "
+        "проверочных плёнках при пороге «5 % ложных» она находит около трёх четвертей фамилий из индекса FamilySearch, "
+        "и каждая находка ниже порога чаще ложная, чем верная. Читайте вырезку, а не машинный текст под ней.")
+
+
+def sync():
+    torch.cuda.synchronize()
+    return time.time()
+
+
+def safe_name(q: str) -> str:
+    return re.sub(r"[^\w-]", "_", q)
+
+
+# ---------------------------------------------------------------- books and frames
+
+def book_key(pages: str, lines: str | None) -> str:
+    name = Path(pages).name
+    if re.fullmatch(r"\d{9}", name):
+        return name
+    return safe_name(Path(lines).stem if lines else name)
+
+
+def load_books(sel: str) -> list[dict]:
+    """books.json: [{"name", "pages": panels folder, "lines": boxes jsonl}], paths relative to the file's folder."""
+    if not BOOKS.exists():
+        sys.exit(f"no books file {BOOKS}: give --pages (and --boxes or --segmenter rfdetr), or set DEEPHOARD_BOOKS")
+    base = BOOKS.resolve().parent
+    books = json.loads(BOOKS.read_text(encoding="utf-8"))
+    out = []
+    for b in books:
+        b = dict(b)
+        b["key"] = book_key(b["pages"], b["lines"])
+        b["pages_dir"] = base / b["pages"]
+        b["boxes"] = base / b["lines"]
+        if not b["pages_dir"].exists() or not b["boxes"].exists():
+            print(f"skip {b['key']}: pages or boxes missing", flush=True)
+            continue
+        if sel != "all" and b["key"] not in sel.split(","):
+            continue
+        out.append(b)
+    return out
+
+
+def frames_from_boxes(boxes: Path) -> dict[str, list[tuple[str, list]]]:
+    """frame -> [(panel image, [bbox, ...])]; any stored text is ignored."""
+    by = defaultdict(list)
+    for l in boxes.open(encoding="utf-8"):
+        if not l.strip():
+            continue
+        r = json.loads(l)
+        by[frame_of(r["image"])].append((r["image"], [[int(v) for v in ln["bbox"]] for ln in r["lines"]]))
+    return dict(sorted(by.items()))
+
+
+def prepare(pages_dir: Path, panels: list[tuple[str, list]]):
+    """CPU: load the panels, crop and resize every line to 128 px high for the CRNN."""
+    pages, arrs, meta = {}, [], []
+    for image, bboxes in panels:
+        p = pages_dir / image
+        if not p.exists():
+            continue
+        page = Image.open(p).convert("L")
+        pages[image] = page
+        for bb in bboxes:
+            x0, y0, x1, y1 = bb
+            if x1 - x0 < 60 or y1 - y0 < 4:
+                continue
+            im = page.crop((max(0, x0 - 8), max(0, y0 - 8), x1 + 8, y1 + 8))
+            w_crop = im.width
+            im = im.resize((max(16, int(128 * im.width / im.height)), 128), Image.LANCZOS)
+            arrs.append((np.asarray(im, dtype=np.float32) / 255.0 - 0.5) / 0.5)
+            meta.append({"image": image, "bbox": bb, "sx": w_crop / im.width})
+    return pages, arrs, meta
+
+
+# ---------------------------------------------------------------- the pipeline
+
+class FastSearch:
+    def __init__(self, max_frac: float = 0.45, crnn_batch: int = 32, kw_chunk: int = 1536,
+                 new_forms: bool = False, split: bool = True, profiles: dict | None = None,
+                 bind: bool = True, alt_margin: float = 2.0, order: str = "auto", alt_gen: str = "old"):
+        if not CRNN_CKPT.exists():
+            sys.exit(f"CTC reader not found: {CRNN_CKPT} (set DEEPHOARD_CRNN or put best_model.pt there)")
+        self.bind, self.alt_margin, self.order, self.alt_gen = bind, alt_margin, order, alt_gen
+        self.prm = BP.load_params() if bind else None
+        self._lps = None
+        from .engine import Engine  # e10 with bf16 weights; sets the per-process GPU memory fraction
+        self.eng = Engine(max_frac=max_frac, dec_batch=192, need_mib=3000)
+        self.new_forms, self.split = new_forms, split
+        self.profiles = profiles or {}  # sn -> profile dict
+        ck = torch.load(CRNN_CKPT, map_location="cpu", weights_only=False)
+        self.i2c = {int(k): v for k, v in ck["idx2char"].items()}
+        self.c2i = {v: k for k, v in self.i2c.items()}
+        self.C = len(self.i2c) if max(self.i2c) + 1 == len(self.i2c) else max(self.i2c) + 1
+        self.crnn = CRNN(num_classes=ck["model_state_dict"]["fc.weight"].shape[0])
+        self.crnn.load_state_dict(ck["model_state_dict"])
+        self.crnn = self.crnn.cuda().eval()
+        self.crnn_batch = crnn_batch
+        self.kw_chunk = kw_chunk
+        w = json.loads(WEIGHTS.read_text(encoding="utf-8"))
+        self.coef = np.array(w["coef"], float)
+        self.intercept = float(w["intercept"])
+        self.thr5 = float(w["threshold_5pct"])
+        self.thr2 = float(w["threshold_2pct"])
+        self.split_llr = w.get("split_llr", "stitch")
+        self.split_flag = len(self.coef) == 6
+        self.trap_w = w.get("trap_feature")  # {"d_ctc": w1, "d_llr": w2} for trap_mode "feature"
+        self.hy = sorted(self.c2i[c] for c in V.HY if c in self.c2i)
+        self._kw: dict[str, list] = {}
+        self._forms: dict[str, list] = {}
+        self._traps: dict[str, list] = {}
+        self.T = defaultdict(float)
+        self.N = defaultdict(int)
+        with torch.no_grad():
+            self.crnn(torch.zeros(1, 1, 128, 512, device="cuda"))
+
+    def forms(self, sn):
+        if sn not in self._forms:
+            pr = self.profiles.get(sn, {})
+            self._forms[sn] = V.forms_for(sn, pr.get("variants", []), self.new_forms)
+            self._traps[sn] = V.trap_forms(pr.get("traps", []), self._forms[sn])
+        return self._forms[sn]
+
+    def kws(self, sns):
+        out = []
+        for sn in sns:
+            if sn not in self._kw:
+                self._kw[sn] = [(sn, f, e) for f in self.forms(sn) for e in [V.ext_of(f, self.c2i)] if e]
+            out += self._kw[sn]
+        return out
+
+    @torch.no_grad()
+    def crnn_pass(self, arrs):
+        """-> Z (L x T x C on GPU, frames normalised by their best class, NEG padding), lengths."""
+        L = len(arrs)
+        order = sorted(range(L), key=lambda i: arrs[i].shape[1])
+        res = [None] * L
+        for b in range(0, L, self.crnn_batch):
+            ch = order[b:b + self.crnn_batch]
+            W = max(arrs[i].shape[1] for i in ch)
+            if self.crnn_batch == 1:
+                lp = self.crnn(torch.from_numpy(arrs[ch[0]][None, None].copy()).cuda())
+                res[ch[0]] = lp[:, 0] - lp[:, 0].max(-1).values[:, None]
+                continue
+            x = np.zeros((len(ch), 1, 128, W), np.float32)
+            for j, i in enumerate(ch):
+                x[j, 0, :, :arrs[i].shape[1]] = arrs[i]
+            outs = V.crnn_exact(self.crnn, torch.from_numpy(x).cuda(), [arrs[i].shape[1] for i in ch])  # masked: = batch 1
+            for j, i in enumerate(ch):
+                l = outs[j]
+                res[i] = l - l.max(-1).values[:, None]
+        lens = [r.shape[0] for r in res]
+        Z = torch.full((L, max(lens), res[0].shape[1]), NEG, device="cuda")
+        for i, r in enumerate(res):
+            Z[i, :lens[i]] = r
+        return Z, lens
+
+    def greedy(self, ids, t0=None, t1=None):
+        out, prev = [], -1
+        for t, i in enumerate(ids):
+            if t1 is not None and t > t1:
+                break
+            if i and i != prev and (t0 is None or t >= t0):
+                out.append(self.i2c.get(i, ""))
+            prev = i
+        return "".join(out)
+
+    @torch.no_grad()
+    def keyword_pass(self, Z, sns):
+        """sn -> (best line score, its line, t0, t1, form, second-best line score)."""
+        kws = self.kws(sns)
+        L = Z.shape[0]
+        best = {}
+        for c0 in range(0, len(kws), self.kw_chunk):
+            ch = kws[c0:c0 + self.kw_chunk]
+            end, ta, tb = viterbi_lines(Z, [e for _, _, e in ch], self.C, "cuda")
+            end, ta, tb = end.cpu(), ta.cpu(), tb.cpu()
+            for j, (sn, f, _) in enumerate(ch):
+                col = end[:, j]
+                if sn not in best:
+                    best[sn] = [col.clone(), ta[:, j].clone(), tb[:, j].clone(), [f] * L]
+                else:
+                    b = best[sn]
+                    upd = col > b[0]
+                    b[0] = torch.where(upd, col, b[0])
+                    b[1] = torch.where(upd, ta[:, j], b[1])
+                    b[2] = torch.where(upd, tb[:, j], b[2])
+                    for i in torch.nonzero(upd).flatten().tolist():
+                        b[3][i] = f
+        out = {}
+        for sn, (sc, ta, tb, fs) in best.items():
+            k = min(2, L)
+            v, li = sc.topk(k)
+            i = int(li[0])
+            out[sn] = (float(v[0]), i, int(ta[i]), int(tb[i]), fs[i], float(v[1]) if k > 1 else FL)
+        return out
+
+    def _pre(self, row, ta, word):
+        pre = self.greedy(row, t1=ta - 1).rstrip() if ta > 0 else ""
+        pre = (pre + " ") if pre else ""
+        while len(self.eng.tok(pre + word).input_ids) > 90 and " " in pre.strip():
+            pre = pre.split(" ", 1)[1]
+        return pre
+
+    def run_frame(self, pages, arrs, meta, sns, keep_lp=False):
+        """-> {sn: result dict}. Streams: posteriors live only for this frame (kept on the CPU for the v4 post-pass
+        when keep_lp)."""
+        if not arrs:
+            return {}
+        t0 = sync()
+        Z, lens = self.crnn_pass(arrs)
+        t1 = sync()
+        spans = self.keyword_pass(Z, sns)
+        splits = {}
+        if self.split:
+            pairs = V.line_pairs([(m["image"], m["bbox"]) for m in meta])
+            if pairs:
+                lps = [Z[i, :lens[i]] for i in range(len(lens))]
+                splits = V.split_best(lps, pairs, {sn: self.forms(sn) for sn in sns}, self.c2i, self.C, "cuda", self.hy)
+        top = {}  # sn -> ("single"|"split", q_ctc, line for traps, ta, tb)
+        traps = {}
+        for sn, (v, li, ta, tb, f, v2) in spans.items():
+            sp = splits.get(sn)
+            if sp is not None and sp[0] > v:
+                top[sn] = ("split", sp[0], sp[1], sp[3], lens[sp[1]] - 1)
+            else:
+                top[sn] = ("single", v, li, ta, tb)
+            tf = self._traps.get(sn)
+            if tf:
+                _k, qc, l_, a_, b_ = top[sn]
+                traps[sn] = V.trap_ctc(Z[l_, :lens[l_]], a_, b_, tf, self.c2i, self.C, "cuda")
+        t2 = sync()
+        ids = Z.argmax(-1).cpu().tolist()
+        self._lps = [Z[i, :lens[i]].float().cpu() for i in range(len(lens))] if keep_lp else None
+        del Z
+        need, items, owner, extra = {}, [], [], []
+
+        def lid(li):
+            if li not in need:
+                need[li] = len(need)
+            return need[li]
+        for sn, (v, li, ta, tb, f, v2) in spans.items():
+            kind = top[sn][0]
+            if kind == "single":
+                row = ids[li][:lens[li]]
+                sf = f[:1].upper() + f[1:]
+                pre = self._pre(row, ta, sf)
+                items.append((lid(li), pre + sf, len(pre), len(pre) + len(sf)))
+                owner.append((sn, "q"))
+                ctx = (lid(li), pre)
+            else:
+                _v, i, j, a_, b_, fs, k = splits[sn]
+                row = ids[i][:lens[i]]
+                sf = fs[:1].upper() + fs[1:]
+                pre = self._pre(row, a_, sf)
+                if self.split_llr == "stitch":
+                    m_j = meta[j]
+                    x_end = m_j["bbox"][0] - 8 + (b_ + 1) * 8 * m_j["sx"]
+                    extra.append((i, j, x_end))
+                    items.append((("x", len(extra) - 1), pre + sf, len(pre), len(pre) + len(sf)))
+                    owner.append((sn, "q"))
+                    ctx = (("x", len(extra) - 1), pre)
+                else:
+                    p1 = sf[:k]
+                    items.append((lid(i), pre + p1 + "-", len(pre), len(pre) + len(p1)))
+                    owner.append((sn, "q"))
+                    items.append((lid(j), fs[k:], 0, len(fs) - k))
+                    owner.append((sn, "q"))
+                    ctx = (lid(i), pre)
+            if sn in traps and traps[sn][1]:
+                tw_ = traps[sn][1]
+                tw_ = tw_[:1].upper() + tw_[1:] if " " not in tw_ else tw_
+                items.append((ctx[0], ctx[1] + tw_, len(ctx[1]), len(ctx[1]) + len(tw_)))
+                owner.append((sn, "trap"))
+        keys = sorted(need, key=need.get)
+        from .engine import crop as e10_crop
+        ims = [e10_crop(pages[meta[li]["image"]], meta[li]["bbox"], self.eng.tw, self.eng.th) for li in keys]
+        ims += [V.stitched(pages[meta[i]["image"]], pages[meta[j]["image"]], meta[i]["bbox"], meta[j]["bbox"], xe,
+                           self.eng.tw, self.eng.th) for i, j, xe in extra]
+        nl = len(keys)
+        items = [((it[0] if not isinstance(it[0], tuple) else nl + it[0][1]),) + tuple(it[1:]) for it in items]
+        t3 = sync()
+        enc = self.eng.encode(ims)
+        t4 = sync()
+        llr = self.eng.score(enc, items)
+        t5 = sync()
+        del enc
+        got = defaultdict(lambda: {"q": 0.0, "trap": None})
+        for (sn, var), val in zip(owner, llr):
+            if var == "q":
+                got[sn]["q"] += val
+            else:
+                got[sn]["trap"] = val
+        res = {}
+        for sn, (v, li, ta, tb, f, v2) in spans.items():
+            kind = top[sn][0]
+            v_llr = got[sn]["q"]
+            sp = splits.get(sn)
+            sc_split = max(FL, sp[0]) if sp is not None else FL
+            c1, c2, l = max(FL, v), max(FL, v2), max(FL, v_llr)
+            if kind == "split":
+                x = [sc_split, l, sc_split, min(sc_split - c1, 30.0), float(len(sn))]
+            else:
+                x = [c1, l, c1, min(c1 - max(c2, sc_split), 30.0), float(len(sn))]
+            if self.split_flag:
+                x.append(1.0 if kind == "split" else 0.0)
+            base = float(np.array(x) @ self.coef + self.intercept)
+            score = base
+            trap = None
+            if sn in traps and got[sn]["trap"] is not None:
+                q_ctc = x[0]
+                d_ctc = traps[sn][0] - q_ctc
+                d_llr = max(FL, got[sn]["trap"]) - l
+                mode = self.profiles.get(sn, {}).get("trap_mode", "demote")
+                if mode == "feature" and self.trap_w:
+                    score = base + self.trap_w["d_ctc"] * float(np.clip(d_ctc, -30, 30)) + self.trap_w["d_llr"] * float(np.clip(d_llr, -30, 30))
+                    dem = score < base
+                elif d_ctc > 0 and d_llr > 0:
+                    score, dem = base - DEMOTE, True
+                else:
+                    dem = False
+                trap = {"word": traps[sn][1], "ctc": round(traps[sn][0], 3), "llr": round(got[sn]["trap"], 3),
+                        "d_ctc": round(d_ctc, 3), "d_llr": round(d_llr, 3), "demoted": dem}
+            if kind == "single":
+                row = ids[li][:lens[li]]
+                m = meta[li]
+                text_pre = self.greedy(row, t1=ta - 1) if ta > 0 else ""
+                text_span = self.greedy(row, t0=ta, t1=tb)
+                text_all = self.greedy(row)
+                x0 = m["bbox"][0] - 8 + ta * 8 * m["sx"]
+                x1 = m["bbox"][0] - 8 + (tb + 1) * 8 * m["sx"]
+                r = {"form": f, "image": m["image"], "bbox": m["bbox"], "span_x": [round(x0), round(x1)],
+                     "text": text_all, "mark": [len(text_pre), len(text_pre) + len(text_span)], "_li": li}
+            else:
+                _v, i, j, a_, b_, fs, k = sp
+                mi, mj = meta[i], meta[j]
+                ri, rj = ids[i][:lens[i]], ids[j][:lens[j]]
+                text_pre = self.greedy(ri, t1=a_ - 1) if a_ > 0 else ""
+                ti = self.greedy(ri)
+                tj = self.greedy(rj)
+                hj = self.greedy(rj, t1=b_)
+                x0 = mi["bbox"][0] - 8 + a_ * 8 * mi["sx"]
+                bb = [min(mi["bbox"][0], mj["bbox"][0]), mi["bbox"][1], max(mi["bbox"][2], mj["bbox"][2]), mj["bbox"][3]]
+                r = {"form": f"{fs[:k]}-|{fs[k:]}", "image": mi["image"], "bbox": bb, "span_x": [round(x0), mi["bbox"][2]],
+                     "text": ti + " | " + tj, "mark": [len(text_pre), len(ti) + 3 + len(hj)],
+                     "split": {"bbox_i": mi["bbox"], "bbox_j": mj["bbox"], "k": k}, "_li": i}
+            r.update({"score": round(score, 4), "score_base": round(base, 4), "crnn": round(x[0], 3), "crnn2": round(c2, 3),
+                      "crnn_single": round(v, 3), "crnn_split": None if sp is None else round(sp[0], 3), "llr": round(v_llr, 3),
+                      "top": kind})
+            if trap:
+                r["trap"] = trap
+            res[sn] = r
+        self.T["crnn"] += t1 - t0
+        self.T["keyword"] += t2 - t1
+        self.T["crop_e10"] += t3 - t2
+        self.T["llr_enc"] += t4 - t3
+        self.T["llr_dec"] += t5 - t4
+        self.N["lines"] += len(arrs)
+        self.N["llr_calls"] += len(items)
+        self.N["llr_lines"] += len(ims)
+        self.N["frames"] += 1
+        return res
+
+
+# ---------------------------------------------------------------- run over a film (resumable)
+
+def run_book(fs: FastSearch, key: str, pages_dir: Path, frames: dict, sns: list[str], name: str) -> dict:
+    run_f = RUNS / f"{key}.jsonl"
+    run_f.parent.mkdir(parents=True, exist_ok=True)
+    done = defaultdict(set)
+    if run_f.exists():
+        for l in run_f.open(encoding="utf-8"):
+            try:
+                r = json.loads(l)
+            except json.JSONDecodeError:
+                continue  # half-written last line of an interrupted run
+            done[r["frame"]] |= set(r["q"])
+    todo = [(fr, [s for s in sns if s not in done[fr]]) for fr in frames]
+    todo = [(fr, q) for fr, q in todo if q]
+    print(f"[{key}] {name}: {len(frames)} frames, {len(frames) - len(todo)} already done, {len(todo)} to run", flush=True)
+    fs.T.clear()
+    fs.N.clear()
+    t_cpu = 0.0
+    t_all = time.time()
+    recs_by = {}
+    if fs.bind and re.fullmatch(r"\d{9}", key):
+        try:
+            from .fs_index import by_frame
+            recs_by = by_frame(key) or {}
+        except Exception as e:  # no index on disk for this film -> v3 behaviour
+            print(f"[{key}] no FS index ({type(e).__name__}); running as v3", flush=True)
+            recs_by = {}
+    mode = None if fs.order == "auto" else fs.order
+    buf = []
+    n_idx = 0
+
+    def finish(fh, fr, nl, lines, recs, res, S):
+        bands = BP.post_frame(lines, recs, res, mode, fs.prm, fs.c2i, fs.C, fs.hy, margin=fs.alt_margin, S=S, gen=fs.alt_gen)
+        fh.write(json.dumps({"frame": fr, "n_lines": nl, "q": res, "v4": {"mode": mode, "n_records": len(recs),
+                                                                          "placed": sum(b["placed"] for b in bands)}},
+                            ensure_ascii=False) + "\n")
+
+    def decide(fh):
+        nonlocal mode
+        share, n = BP.r_share([b[2] for b in buf], [b[3] for b in buf], [b[5] for b in buf], fs.prm)
+        mode = "seq" if share > 0.3 else "spread"
+        print(f"[{key}] reading order from {len(buf)} indexed frames: right-page share {share:.2f} of {n} records -> {mode}", flush=True)
+        (RUNS / f"{key}.order.json").write_text(json.dumps({"mode": mode, "r_share": share, "n_records": n, "frames": len(buf)}), encoding="utf-8")
+        for b in buf:
+            finish(fh, *b)
+        buf.clear()
+    if recs_by and mode is None and (RUNS / f"{key}.order.json").exists():
+        mode = json.loads((RUNS / f"{key}.order.json").read_text(encoding="utf-8"))["mode"]
+    if recs_by:
+        print(f"[{key}] FS index: {len(recs_by)} indexed frames; binding on", flush=True)
+    if todo:
+        with ThreadPoolExecutor(max_workers=4) as ex, run_f.open("a", encoding="utf-8") as fh:
+            futs = {}
+            look = 8
+            for j in range(min(look, len(todo))):
+                futs[j] = ex.submit(prepare, pages_dir, frames[todo[j][0]])
+            for j, (fr, q) in enumerate(todo):
+                tw = time.time()
+                pages, arrs, meta = futs.pop(j).result()
+                t_cpu += time.time() - tw  # time the GPU waited for CPU crops
+                if j + look < len(todo):
+                    futs[j + look] = ex.submit(prepare, pages_dir, frames[todo[j + look][0]])
+                recs = recs_by.get(fr, []) if recs_by else []
+                res = fs.run_frame(pages, arrs, meta, q, keep_lp=bool(recs_by))
+                if recs_by:
+                    lines = [{"lp": lp, "image": m["image"], "bbox": m["bbox"]} for lp, m in zip(fs._lps or [], meta)]
+                    S = BP.anchor_scores(lines, recs, fs.c2i, fs.C) if recs and lines else {}
+                    if mode is None:
+                        buf.append((fr, len(arrs), lines, recs, res, S))
+                        n_idx += bool(recs)
+                        if n_idx >= 20:
+                            decide(fh)
+                    else:
+                        finish(fh, fr, len(arrs), lines, recs, res, S)
+                else:
+                    for r_ in res.values():
+                        r_.pop("_li", None)
+                    fh.write(json.dumps({"frame": fr, "n_lines": len(arrs), "q": res}, ensure_ascii=False) + "\n")
+                if SP.level() != "max":
+                    fh.flush()
+                    SP.gate(time.time() - tw)
+                if j % 50 == 0:
+                    fh.flush()
+                    el = time.time() - t_all
+                    print(f"  [{key}] {j + 1}/{len(todo)} {el:.0f}s, {fs.N['lines'] / max(el, 1e-9):.0f} lines/s", flush=True)
+            if buf:
+                decide(fh)
+    wall = time.time() - t_all
+    tm = {"book": key, "name": name, "frames_run": len(todo), "frames_total": len(frames), "queries": len(sns),
+          "lines": fs.N["lines"], "wall_s": round(wall, 1), "wait_cpu_crops_s": round(t_cpu, 1),
+          "crnn_s": round(fs.T["crnn"], 1), "keyword_s": round(fs.T["keyword"], 1),
+          "llr_s": round(fs.T["llr_enc"] + fs.T["llr_dec"] + fs.T["crop_e10"], 1),
+          "llr_enc_s": round(fs.T["llr_enc"], 1), "llr_dec_s": round(fs.T["llr_dec"], 1),
+          "llr_calls": fs.N["llr_calls"], "llr_lines": fs.N["llr_lines"],
+          "lines_per_s": round(fs.N["lines"] / max(wall, 1e-9), 1),
+          "s_per_frame": round(wall / max(1, len(todo)), 3)}
+    if todo:
+        print(f"[{key}] timing: CTC pass {tm['crnn_s']} s, keyword pass {tm['keyword_s']} s, LLR {tm['llr_s']} s "
+              f"({tm['llr_calls']} calls on {tm['llr_lines']} lines), waiting for CPU crops {tm['wait_cpu_crops_s']} s, "
+              f"total {tm['wall_s']} s = {tm['s_per_frame']} s/frame, {tm['lines_per_s']} lines/s", flush=True)
+        with (RUNS / "timing.jsonl").open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps({**tm, "at": time.strftime("%Y-%m-%d %H:%M")}, ensure_ascii=False) + "\n")
+    return tm
+
+
+def load_run(key: str) -> dict[str, dict]:
+    """frame -> {sn: result} (later lines win)."""
+    out = defaultdict(dict)
+    f = RUNS / f"{key}.jsonl"
+    if f.exists():
+        for l in f.open(encoding="utf-8"):
+            try:
+                r = json.loads(l)
+            except json.JSONDecodeError:
+                continue
+            out[r["frame"]].update(r["q"])
+    return out
+
+
+# ---------------------------------------------------------------- reports
+
+def write_query(q: str, sn: str, books: list[dict], runs: dict, thr5: float, thr2: float, top: int, keep: int,
+                profile: dict | None = None, forms: list | None = None, suggest_n: int = 100) -> dict:
+    if profile and profile.get("threshold") is not None:
+        thr5 = float(profile["threshold"])
+    rows = []
+    for b in books:
+        for fr, d in runs[b["key"]].items():
+            if sn in d:
+                rows.append({"book": b["key"], "book_name": b["name"], "frame": fr, **d[sn]})
+    for r in rows:
+        r["score_v3"] = r["score"]
+        r["score"] = r.get("score_v4", r["score"])
+    rows.sort(key=lambda r: -r["score"])
+    for i, r in enumerate(rows, 1):
+        r["rank"] = i
+        r["above_5pct"] = r["score"] >= thr5
+    safe = safe_name(q)
+    with (OUT / f"{safe}.jsonl").open("w", encoding="utf-8") as fh:
+        for r in rows[:keep]:
+            fh.write(json.dumps(r, ensure_ascii=False) + "\n")
+    list_b = [r for r in rows if r.get("supported")]
+    with (OUT / f"{safe}.listB.jsonl").open("w", encoding="utf-8") as fh:
+        for r in list_b[:keep]:
+            fh.write(json.dumps(r, ensure_ascii=False) + "\n")
+    cdir = OUT / f"{safe}_crops"
+    cdir.mkdir(parents=True, exist_ok=True)
+    for old in cdir.glob("*.jpg"):
+        old.unlink()
+    pdirs = {b["key"]: b["pages_dir"] for b in books}
+    cards = []
+    for k, r in enumerate(rows[:top]):
+        p = pdirs[r["book"]] / r["image"]
+        im = Image.open(p).convert("RGB")
+        x0, y0, x1, y1 = r["bbox"]
+        h = y1 - y0
+        box = (max(0, x0 - 60), max(0, y0 - int(0.8 * h)), min(im.width, x1 + 60), min(im.height, y1 + int(0.8 * h)))
+        c = im.crop(box)
+        d = ImageDraw.Draw(c)
+        sx0, sx1 = r["span_x"]
+        d.rectangle((sx0 - box[0], y0 - box[1] - 4, sx1 - box[0], y1 - box[1] + 4), outline=(220, 40, 40), width=2)
+        c.save(cdir / f"{k:03d}.jpg", quality=85)
+        r["crop"] = str(cdir / f"{k:03d}.jpg")
+        t, (m0, m1) = r["text"], r["mark"]
+        marked = html.escape(t[:m0]) + "<mark>" + html.escape(t[m0:m1]) + "</mark>" + html.escape(t[m1:])
+        flag = "выше порога 5 %" if r["score"] >= thr5 else "ниже порога"
+        uri = p.resolve().as_uri()
+        cards.append(f'<div class="c{" lo" if r["score"] < thr5 else ""}"><div class="m"><b>{k + 1}. {r["score"]:.2f}</b> ({flag}) · '
+                     f'{html.escape(r["book_name"])} · кадр {html.escape(r["frame"])} · '
+                     f'<a href="{html.escape(uri)}">{html.escape(r["image"])}</a> · строка {r["bbox"]}</div>'
+                     f'<img loading="lazy" src="{safe}_crops/{k:03d}.jpg">'
+                     f'<div class="t">машинное чтение (малая модель): {marked}</div>'
+                     f'<div class="m">форма: {html.escape(r["form"])}{" (перенос на следующую строку)" if r.get("top") == "split" else ""} · CRNN {r["crnn"]:.1f} (вторая строка {r["crnn2"]:.1f}) · LLR e10 {r["llr"]:.1f}'
+                     f'{(" · ловушка «" + html.escape(r["trap"]["word"]) + "»" + (" подходит лучше — оценка понижена" if r["trap"]["demoted"] else " не подходит")) if r.get("trap") else ""}'
+                     f'{(" · " + html.escape(r["role"])) if r.get("role") else ""}'
+                     f'{" · в записи индекса (список B)" if r.get("supported") else ""}'
+                     f'{(" · другая форма в записи: " + html.escape(r["alt_form"] or "")) if r.get("by_alt") else ""}</div></div>')
+    per_book = defaultdict(lambda: [0, 0, 0])
+    for r in rows:
+        pb = per_book[r["book"]]
+        pb[0] += 1
+        pb[1] += r["score"] >= thr5
+        pb[2] += r["score"] >= thr2
+    names = {b["key"]: b["name"] for b in books}
+    summary = "".join(f"<li>{html.escape(names[k])}: кадров {v[0]}, выше порога 5 % — {v[1]}, выше порога 2 % — {v[2]}</li>" for k, v in per_book.items())
+    page = f"""<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Быстрый поиск: {html.escape(q)}</title>
+<style>body{{font:15px system-ui,sans-serif;margin:16px;background:#f4f4f1;color:#1b1b1b}}
+.c{{background:#fff;border:1px solid #d4d4d0;border-radius:8px;padding:10px;margin:0 0 12px;max-width:1100px}}
+.c.lo{{opacity:.8;border-style:dashed}}.c img{{max-width:100%;display:block;margin:6px 0}}.m{{color:#555;font-size:13px}}
+.t{{font:16px Georgia,serif}}mark{{background:#ffe08a}}p,ul{{max-width:900px}}.warn{{background:#fff3cd;padding:8px 12px;border-radius:6px}}</style>
+<h1>Быстрый поиск: {html.escape(q)}</h1>
+<p class="warn"><b>{NOTE}</b></p>
+<p>Одна карточка = один кадр плёнки (обе половины разворота): лучшая строка кадра для этой фамилии. Красная рамка — где малая модель
+видит фамилию. Число — оценка кадра; порог «5 % ложных» = {thr5:.2f}, «2 % ложных» = {thr2:.2f} (подобраны на трёх проверочных плёнках).
+Показано {min(top, len(rows))} лучших из {len(rows)} кадров. Ссылка ведёт на файл изображения половины разворота.</p>
+<ul>{summary}</ul>
+{"".join(cards)}</html>"""
+    (OUT / f"{safe}.html").write_text(page, encoding="utf-8")
+    # automatic half of the profiles: clusters of the machine text at the top hits that are not a form of the query
+    sug = V.suggest(sn, rows[:suggest_n], forms or [sn])
+    V.PROFILES.mkdir(parents=True, exist_ok=True)
+    (V.PROFILES / f"{safe}.suggested.json").write_text(json.dumps(
+        {"query": q, "note": "Кандидаты в ловушки (traps): тексты малой модели на лучших находках, не похожие на формы запроса. "
+                             "Посмотрите вырезки; настоящие ложные слова перенесите в traps файла профиля <запрос>.json.",
+         "from_top": min(suggest_n, len(rows)), "run_dir": str(OUT), "clusters": sug}, ensure_ascii=False, indent=1), encoding="utf-8")
+    return {"query": q, "html": str(OUT / f"{safe}.html"), "list_b": len(list_b), "per_book": {k: {"frames": v[0], "above_5pct": v[1], "above_2pct": v[2]} for k, v in per_book.items()},
+            "top": [{k: r[k] for k in ("rank", "score", "book", "frame", "image", "bbox", "text")} for r in rows[:10]]}
+
+
+def write_summary(results: list[dict], books: list[dict], thr5: float, timings: list[dict]):
+    js = {"note": NOTE, "threshold_5pct": thr5, "books": {b["key"]: b["name"] for b in books}, "queries": results, "timing": timings}
+    (OUT / "summary.json").write_text(json.dumps(js, ensure_ascii=False, indent=1), encoding="utf-8")
+    lines = [NOTE, "", f"Порог 5 % ложных: {thr5:.3f}", ""]
+    for r in results:
+        lines.append(f"== {r['query']}  ({r['html']})")
+        for k, v in r["per_book"].items():
+            lines.append(f"   {k:28s} кадров {v['frames']:5d}  выше 5 %: {v['above_5pct']:4d}  выше 2 %: {v['above_2pct']:4d}")
+        for t in r["top"]:
+            lines.append(f"   #{t['rank']:3d} {t['score']:7.2f} {t['book']} кадр {t['frame']} {t['image']} | {t['text'][:80]}")
+        lines.append("")
+    (OUT / "summary.txt").write_text("\n".join(lines), encoding="utf-8")
+    idx = "".join(f'<li><a href="{safe_name(r["query"])}.html">{html.escape(r["query"])}</a>: выше порога 5 % — '
+                  f'{sum(v["above_5pct"] for v in r["per_book"].values())} кадров</li>' for r in results)
+    (OUT / "index.html").write_text(f"""<!doctype html><html lang="ru"><meta charset="utf-8"><title>Быстрый поиск фамилий</title>
+<style>body{{font:15px system-ui,sans-serif;margin:16px;max-width:900px}}.warn{{background:#fff3cd;padding:8px 12px;border-radius:6px}}</style>
+<h1>Быстрый поиск фамилий</h1><p class="warn"><b>{NOTE}</b></p><ul>{idx}</ul>
+<p>Подробности по плёнкам: summary.txt</p></html>""", encoding="utf-8")
+
+
+def main():
+    global OUT, RUNS
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--q", action="append", default=[], help="a surname (repeatable)")
+    ap.add_argument("--queries", type=Path, help="file with one surname per line (# comments)")
+    ap.add_argument("--books", default="all", help="'all' or comma-separated book keys (film numbers) from books.json")
+    ap.add_argument("--pages", type=Path, help="explicit folder of panel/frame images instead of books.json")
+    ap.add_argument("--boxes", type=Path, help="line boxes jsonl for --pages ({image, lines: [{bbox}]})")
+    ap.add_argument("--name", default=None, help="display name (and run key) of the --pages film")
+    ap.add_argument("--segmenter", choices=("boxes", "rfdetr"), default="boxes",
+                    help="rfdetr: segment --pages with the RF-DETR line detector first (runs in the RF-DETR environment)")
+    ap.add_argument("--out", type=Path, default=None, help=f"output folder (default DEEPHOARD_OUT or {config.OUT.name}/ in the repository)")
+    ap.add_argument("--top", type=int, default=100, help="cards per HTML page")
+    ap.add_argument("--keep", type=int, default=2000, help="ranked pages kept per query jsonl")
+    ap.add_argument("--max-frac", type=float, default=0.45, help="largest share of GPU memory this process may take")
+    ap.add_argument("--report-only", action="store_true")
+    ap.add_argument("--new-forms", action="store_true", help="add the extended forms page-wide (lite set: other gender, more cases, "
+                    "-енко; measured: more finds on one test film, but -10 points at 2 %% false alarms on another, so off by default)")
+    ap.add_argument("--no-new-forms", action="store_true", help=argparse.SUPPRESS)
+    ap.add_argument("--no-split", action="store_true", help="no search for surnames split across a line end")
+    ap.add_argument("--no-profile", action="store_true", help="ignore profiles/<query>.json")
+    ap.add_argument("--no-bind", action="store_true", help="v3 behaviour even for films with an FS index")
+    ap.add_argument("--alt-margin", type=float, default=2.0, help="margin of the in-record alternative forms (2 = default; "
+                    "3 = conservative: no loss at 2 %% false alarms on an independent film)")
+    ap.add_argument("--order", choices=("auto", "spread", "seq"), default="auto", help="reading order of the film for the binding")
+    ap.add_argument("--alt-gen", choices=("old", "new"), default="old", help="alternative-form generator ('new' = tightened, measured worse)")
+    ap.add_argument("--tag", default=None, help="keep runs and reports in <out>/<tag>/ (use one tag per set of options:"
+                                                 " runs are resumed per frame and query, so changed options need a new tag)")
+    ap.add_argument("--crnn-batch", type=int, default=32,
+                    help="lines per CTC-reader batch (masked convolutions + packed BiLSTM: same output as one line at a time)")
+    ap.add_argument("--suggest-top", type=int, default=100, help="top hits used for <query>.suggested.json")
+    a = ap.parse_args()
+    if a.out:
+        OUT = a.out
+        RUNS = OUT / "runs"
+    qs = list(a.q)
+    if a.queries:
+        qs += [x.strip() for x in a.queries.read_text(encoding="utf-8-sig").splitlines() if x.strip() and not x.startswith("#")]
+    if not qs:
+        ap.error("give --q or --queries")
+    sns = {q: nrm(q) for q in qs}
+    if a.pages:
+        boxes = a.boxes
+        if a.segmenter == "rfdetr":
+            # a folder of whole film frames (two pages each) is first cut into half-page panels (panels.make_frame:
+            # CLAHE, 4.5 % overlap, 1600 px wide); a folder of *_L/*_R panels is used as is.
+            # Then RF-DETR (Kansallisarkisto text-line model via nafrec, RF-DETR environment, resumable) finds the lines.
+            ims = sorted(p for p in a.pages.iterdir() if p.suffix.lower() in (".jpg", ".jpeg", ".png"))
+            tag = safe_name(a.name or a.pages.name)
+            if ims and not all(re.search(r"_[LR]$", p.stem) for p in ims):
+                from concurrent.futures import ProcessPoolExecutor
+
+                from .panels import make_frame
+                pdir = OUT / "panels" / tag
+                pdir.mkdir(parents=True, exist_ok=True)
+                todo = [(p, pdir, ("L", "R")) for p in ims if not (pdir / f"{p.stem}_R.jpg").exists()]
+                print(f"cutting {len(todo)} frames into panels -> {pdir}", flush=True)
+                with ProcessPoolExecutor(max_workers=6) as ex:
+                    list(ex.map(make_frame, todo, chunksize=4))
+                a.pages = pdir
+            boxes = OUT / "rfdetr_boxes" / f"{tag}.jsonl"
+            boxes.parent.mkdir(parents=True, exist_ok=True)
+            py = config.RFDETR_PYTHON
+            if not py.exists():
+                sys.exit(f"python of the RF-DETR environment not found: {py} (set DEEPHOARD_RFDETR_PYTHON)")
+            cmd = [str(py), "-X", "utf8", str(PKG / "segment_rfdetr.py"), "--pages", str(a.pages), "--out", str(boxes)]
+            ck = config.rfdetr_ckpt()
+            if ck:
+                cmd += ["--ckpt", str(ck)]
+            subprocess.run(cmd, check=True)
+        if boxes is None:
+            ap.error("--pages needs --boxes (or --segmenter rfdetr)")
+        books = [{"key": book_key(str(a.pages), str(boxes) if a.segmenter == "boxes" else None) if not a.name else safe_name(a.name),
+                  "name": a.name or a.pages.name, "pages_dir": a.pages.resolve(), "boxes": Path(boxes)}]
+    else:
+        books = load_books(a.books)
+    if a.tag:
+        OUT = OUT / safe_name(a.tag)
+        RUNS = OUT / "runs"
+    OUT.mkdir(parents=True, exist_ok=True)
+    w = json.loads(WEIGHTS.read_text(encoding="utf-8"))
+    thr5, thr2 = float(w["threshold_5pct"]), float(w["threshold_2pct"])
+    profiles = {} if a.no_profile else {sn: V.load_profile(sn, q) for q, sn in sns.items()}
+    profiles = {k: v for k, v in profiles.items() if v}
+    for sn, pr in profiles.items():
+        print(f"profile {sn}: variants {pr['variants']}, traps {len(pr['traps'])}, threshold {pr['threshold']}, mode {pr['trap_mode']}", flush=True)
+    (OUT / "options.json").write_text(json.dumps({"new_forms": a.new_forms and not a.no_new_forms, "split": not a.no_split,
+                                                  "bind": not a.no_bind, "alt_margin": a.alt_margin, "order": a.order, "alt_gen": a.alt_gen,
+                                                  "profiles": profiles, "weights": WEIGHTS.name},
+                                                 ensure_ascii=False, indent=1), encoding="utf-8")
+    timings = []
+    fs = None
+    if not a.report_only:
+        fs = FastSearch(max_frac=a.max_frac, crnn_batch=a.crnn_batch, new_forms=a.new_forms and not a.no_new_forms, split=not a.no_split, profiles=profiles,
+                        bind=not a.no_bind, alt_margin=a.alt_margin, order=a.order, alt_gen=a.alt_gen)
+        for b in books:
+            frames = frames_from_boxes(b["boxes"])
+            timings.append(run_book(fs, b["key"], b["pages_dir"], frames, sorted(set(sns.values())), b["name"]))
+    runs = {b["key"]: load_run(b["key"]) for b in books}
+    results = [write_query(q, sn, books, runs, thr5, thr2, a.top, a.keep, profiles.get(sn),
+                           V.forms_for(sn, profiles.get(sn, {}).get("variants", []), a.new_forms and not a.no_new_forms), a.suggest_top)
+               for q, sn in sns.items()]
+    write_summary(results, books, thr5, timings)
+    for r in results:
+        n5 = sum(v["above_5pct"] for v in r["per_book"].values())
+        print(f"query {r['query']}: above 5 % threshold {n5} frames -> {r['html']}", flush=True)
+
+
+if __name__ == "__main__":
+    main()
