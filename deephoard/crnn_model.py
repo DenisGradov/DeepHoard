@@ -1,4 +1,4 @@
-"""CRNN of achimrabus/polyscriptor inference_pylaia_native.py (Apache-2.0, commit 7bec26e6), copied without
+"""CRNN of achimrabus/polyscriptor inference_pylaia_native.py (MIT, Copyright (c) 2025-2026 Achim Rabus, commit 7bec26e6; see NOTICE), copied without
 its torchvision/inference wrapper so achimrabus/crnn-ctc-russian can be loaded with plain torch."""
 import torch
 import torch.nn as nn

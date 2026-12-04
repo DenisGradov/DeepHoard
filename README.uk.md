@@ -228,7 +228,7 @@ python -X utf8 -m deephoard.scope <плівка>     # які прізвища �
   [rfdetr-textline-textregion-detection-2xl](https://huggingface.co/Kansallisarkisto/rfdetr-textline-textregion-detection-2xl)
   і конвеєр [nafrec](https://github.com/Kansallisarkisto-AI/nafrec) (Apache-2.0).
 - Achim Rabus: [crnn-ctc-russian](https://huggingface.co/achimrabus/crnn-ctc-russian) (Apache-2.0) і
-  [polyscriptor](https://github.com/achimrabus/polyscriptor), визначення CRNN з якого копіює
+  [polyscriptor](https://github.com/achimrabus/polyscriptor) (MIT), визначення CRNN з якого копіює
   `deephoard/crnn_model.py`; архітектура — Puigcerver (2017).
 - [RF-DETR](https://github.com/roboflow/rf-detr) від Roboflow (Apache 2.0).
 - [Kraken](https://kraken.re) (Apache-2.0), сегментатор рядків на ранніх етапах проєкту.
@@ -239,5 +239,6 @@ python -X utf8 -m deephoard.scope <плівка>     # які прізвища �
 
 ## Ліцензія
 
-Ліцензію для цього коду ще не обрано. Моделі, які він використовує, мають власні ліцензії; перед поширенням ваг
+Код цього репозиторію поширюється за ліцензією [Apache License 2.0](LICENSE); відомості про сторонній код —
+у файлі [NOTICE](NOTICE). Ваги моделей не входять до репозиторію і мають власні ліцензії; перед поширенням ваг
 перевірте картку кожної моделі.

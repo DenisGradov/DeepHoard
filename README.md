@@ -226,7 +226,7 @@ All measured on the same tests:
   model [rfdetr-textline-textregion-detection-2xl](https://huggingface.co/Kansallisarkisto/rfdetr-textline-textregion-detection-2xl)
   and the [nafrec](https://github.com/Kansallisarkisto-AI/nafrec) pipeline (Apache-2.0).
 - Achim Rabus: [crnn-ctc-russian](https://huggingface.co/achimrabus/crnn-ctc-russian) (Apache-2.0) and
-  [polyscriptor](https://github.com/achimrabus/polyscriptor), whose CRNN definition `deephoard/crnn_model.py`
+  [polyscriptor](https://github.com/achimrabus/polyscriptor) (MIT), whose CRNN definition `deephoard/crnn_model.py`
   copies; the architecture is that of Puigcerver (2017).
 - [RF-DETR](https://github.com/roboflow/rf-detr) by Roboflow (Apache 2.0).
 - [Kraken](https://kraken.re) (Apache-2.0), the line segmenter of the earlier stages of the project.
@@ -237,5 +237,6 @@ All measured on the same tests:
 
 ## Licence
 
-No licence has been chosen for this code yet. The models it uses have their own licences; check each model card
+The code in this repository is released under the [Apache License 2.0](LICENSE); third-party notices are in
+[NOTICE](NOTICE). Model weights are not part of the repository and keep their own licences; check each model card
 before redistributing weights.
