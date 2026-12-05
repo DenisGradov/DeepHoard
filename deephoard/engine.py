@@ -63,7 +63,7 @@ class Engine:
                  need_mib: int = 6000):
         model_path = Path(model_path or config.E10)
         if not model_path.exists():
-            sys.exit(f"recogniser not found: {model_path} (set DEEPHOARD_E10 or put the model folder there)")
+            sys.exit(f"recogniser not found: {model_path}\nthe e10 weights are not public: request them at https://github.com/DenisGradov/DeepHoard/issues, then put the model folder there or set DEEPHOARD_E10")
         guard(max_frac, need_mib)
         try:
             self.proc = Proc.from_pretrained(str(model_path))

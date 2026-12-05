@@ -711,7 +711,7 @@ def main():
     sns = {q: nrm(q) for q in qs}
     # fail before the long line detection, not after it
     if not a.report_only and not config.E10.exists():
-        sys.exit(f"recogniser not found: {config.E10} (set DEEPHOARD_E10 or put the model folder there)")
+        sys.exit(f"recogniser not found: {config.E10}\nthe e10 weights are not public: request them at https://github.com/DenisGradov/DeepHoard/issues, then put the model folder there or set DEEPHOARD_E10")
     if a.pages:
         boxes = a.boxes
         if a.segmenter == "rfdetr":
