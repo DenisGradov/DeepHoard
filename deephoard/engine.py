@@ -17,8 +17,8 @@ from PIL import Image
 
 # transformers pulls in torch.distributed, which notes on macOS that it cannot redirect output
 logging.getLogger("torch.distributed.elastic.multiprocessing.redirects").setLevel(logging.ERROR)
-from transformers import TrOCRProcessor, VisionEncoderDecoderModel
-from transformers.modeling_outputs import BaseModelOutput
+from transformers import TrOCRProcessor, VisionEncoderDecoderModel  # noqa: E402  (after the logger line on purpose)
+from transformers.modeling_outputs import BaseModelOutput  # noqa: E402
 
 from . import config
 from .device import DEVICE, synchronize
