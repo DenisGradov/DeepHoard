@@ -83,7 +83,9 @@ The search is resumable per frame and surname: a stopped run continues where it 
 - Apple Silicon (M1 or later) works too, through PyTorch's MPS backend: the device is picked automatically
   (CUDA, else MPS, else CPU; `DEEPHOARD_DEVICE=cuda|mps|cpu` overrides). Install the plain PyPI torch wheels
   (no CUDA index). There is no free-memory guard and `--max-frac` is ignored on MPS: the models share system
-  memory, so 16 GB of RAM or more is advised. Speed on MPS has not been measured.
+  memory, so 16 GB of RAM or more is advised. On MPS the keyword Viterbi runs on the CPU (faster there: many tiny
+  steps). Measured on an M1 Pro without the e10 recogniser: line detection about 0.55 s per half-page, CTC reader
+  plus keyword pass about 1.6 s per frame for 4 surnames; e10 time comes on top.
 - Python 3.12 (development was on Windows 11; the code has no Windows-only parts except the default venv paths).
 - Two virtual environments:
   - the main one (`requirements.txt`): torch 2.11.0, torchvision 0.26.0 (CUDA 12.8 builds), transformers 5.23.0,

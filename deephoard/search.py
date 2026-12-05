@@ -246,7 +246,7 @@ class FastSearch:
         best = {}
         for c0 in range(0, len(kws), self.kw_chunk):
             ch = kws[c0:c0 + self.kw_chunk]
-            end, ta, tb = viterbi_lines(Z, [e for _, _, e in ch], self.C, DEVICE)
+            end, ta, tb = viterbi_lines(Z, [e for _, _, e in ch], self.C, Z.device)
             end, ta, tb = end.cpu(), ta.cpu(), tb.cpu()
             for j, (sn, f, _) in enumerate(ch):
                 col = end[:, j]
@@ -282,6 +282,8 @@ class FastSearch:
             return {}
         t0 = sync()
         Z, lens = self.crnn_pass(arrs)
+        if DEVICE == "mps":  # the keyword Viterbi is many tiny steps: ~2.5x faster on the CPU than on MPS
+            Z = Z.cpu()
         t1 = sync()
         spans = self.keyword_pass(Z, sns)
         splits = {}
@@ -289,7 +291,7 @@ class FastSearch:
             pairs = V.line_pairs([(m["image"], m["bbox"]) for m in meta])
             if pairs:
                 lps = [Z[i, :lens[i]] for i in range(len(lens))]
-                splits = V.split_best(lps, pairs, {sn: self.forms(sn) for sn in sns}, self.c2i, self.C, DEVICE, self.hy)
+                splits = V.split_best(lps, pairs, {sn: self.forms(sn) for sn in sns}, self.c2i, self.C, Z.device, self.hy)
         top = {}  # sn -> ("single"|"split", q_ctc, line for traps, ta, tb)
         traps = {}
         for sn, (v, li, ta, tb, f, v2) in spans.items():
@@ -301,7 +303,7 @@ class FastSearch:
             tf = self._traps.get(sn)
             if tf:
                 _k, qc, l_, a_, b_ = top[sn]
-                traps[sn] = V.trap_ctc(Z[l_, :lens[l_]], a_, b_, tf, self.c2i, self.C, DEVICE)
+                traps[sn] = V.trap_ctc(Z[l_, :lens[l_]], a_, b_, tf, self.c2i, self.C, Z.device)
         t2 = sync()
         ids = Z.argmax(-1).cpu().tolist()
         self._lps = [Z[i, :lens[i]].float().cpu() for i in range(len(lens))] if keep_lp else None
