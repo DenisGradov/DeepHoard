@@ -126,6 +126,19 @@ can be changed by an environment variable, see `deephoard/config.py`):
 
 ## How to run
 
+**With make (macOS, Linux).** `make` lists the targets. Typical use:
+
+```
+make setup models                                        # both environments, public models (e10 on request)
+make search Q="Иванов Петров" PAGES=~/films/004001234/frames
+make search QUERIES=my_surnames.txt PAGES=<panels> BOXES=<boxes.jsonl> NAME="My film" ARGS="--alt-margin 3"
+make report Q=Иванов PAGES=~/films/004001234/frames     # rebuild reports only
+make scan-list; make scan; make panel; make power LEVEL=half
+```
+
+Without `BOXES` the search runs line detection first. The film name is `NAME`, else the folder above `frames/`.
+For CUDA on Linux, pass the PyTorch wheel index to setup: `make setup TORCH_INDEX=https://download.pytorch.org/whl/cu128`.
+
 All commands are run from the repository folder with the main environment's python
 (`.venv-htr\Scripts\python.exe -X utf8 ...`). `-X utf8` matters on Windows: surnames are in Cyrillic.
 
