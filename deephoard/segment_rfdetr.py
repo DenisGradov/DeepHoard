@@ -52,8 +52,21 @@ def main():
         sys.exit("RF-DETR checkpoint not found: pass --ckpt or set DEEPHOARD_RFDETR_CKPT "
                  "(or download Kansallisarkisto/rfdetr-textline-textregion-detection-2xl into the Hugging Face cache)")
     import torch
-    dev = os.environ.get("DEEPHOARD_DEVICE") or (
-        "cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu")
+    # same rule as deephoard/device.py (this script imports nothing from the package): gpu = CUDA, else MPS; the CPU
+    # only when asked for
+    want = (os.environ.get("DEEPHOARD_DEVICE") or "gpu").strip().lower()
+    cuda, mps = torch.cuda.is_available(), torch.backends.mps.is_available()
+    if want not in ("gpu", "cuda", "mps", "cpu"):
+        sys.exit(f"DEEPHOARD_DEVICE={want!r}: expected one of gpu, cuda, mps, cpu")
+    if want == "cpu":
+        dev = "cpu"
+    elif want in ("gpu", "cuda") and cuda:
+        dev = "cuda"
+    elif want in ("gpu", "mps") and mps:
+        dev = "mps"
+    else:
+        sys.exit(f"DEEPHOARD_DEVICE={want}: not available here (CUDA {'yes' if cuda else 'no'}, MPS {'yes' if mps else 'no'}). "
+                 "Check the torch build and the driver, or set DEEPHOARD_DEVICE=cpu to run on the CPU (slow).")
     sync = torch.cuda.synchronize if dev == "cuda" else torch.mps.synchronize if dev == "mps" else (lambda: None)
     if dev == "cuda":
         torch.cuda.set_per_process_memory_fraction(a.mem)

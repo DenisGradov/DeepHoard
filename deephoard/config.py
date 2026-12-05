@@ -25,6 +25,8 @@ environment.
     DEEPHOARD_POWER_FILE    power level written by the scan panel         default <out>/scan_power.json
     DEEPHOARD_EXTRA_RUNS    more run folders for the panel and scan_all   default none (os.pathsep-separated)
     DEEPHOARD_GIVEN_NAMES   optional JSON list of given names, used only by --new-forms (lite set)
+    DEEPHOARD_DEVICE        compute device: gpu / cuda / mps / cpu                 default gpu (CUDA, else Apple MPS;
+                            never the CPU unless asked for: see deephoard/device.py)
 """
 from __future__ import annotations
 
@@ -65,6 +67,8 @@ SCOPE = _p("DEEPHOARD_SCOPE", REPO / "scan_scope.json")
 POWER_FILE = _p("DEEPHOARD_POWER_FILE", OUT / "scan_power.json")
 GIVEN_NAMES = _p("DEEPHOARD_GIVEN_NAMES", REPO / "data" / "given_names.json")
 EXTRA_RUNS = [Path(x).expanduser() for x in os.environ.get("DEEPHOARD_EXTRA_RUNS", "").split(os.pathsep) if x.strip()]
+
+DEVICE = (os.environ.get("DEEPHOARD_DEVICE") or "gpu").strip().lower()
 
 RFDETR_REPO = "models--Kansallisarkisto--rfdetr-textline-textregion-detection-2xl"
 

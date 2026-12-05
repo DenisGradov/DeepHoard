@@ -80,9 +80,10 @@ The search is resumable per frame and surname: a stopped run continues where it 
 
 - An NVIDIA GPU with CUDA. The search refuses to start with less than about 4.5 GB of free video memory and caps
   its own share (`--max-frac`, default 0.45). The models in memory take about 8–12 GB during a scan.
-- Apple Silicon (M1 or later) works too, through PyTorch's MPS backend: the device is picked automatically
-  (CUDA, else MPS, else CPU; `DEEPHOARD_DEVICE=cuda|mps|cpu` overrides). Install the plain PyPI torch wheels
-  (no CUDA index). There is no free-memory guard and `--max-frac` is ignored on MPS: the models share system
+- Apple Silicon (M1 or later) works too, through PyTorch's MPS backend: the device is a setting,
+  `DEEPHOARD_DEVICE=gpu|cuda|mps|cpu` (see `deephoard/config.py`). The default `gpu` takes CUDA, else MPS, and stops
+  with a message when there is neither: the CPU is used only when asked for (`DEEPHOARD_DEVICE=cpu`, slow).
+  Install the plain PyPI torch wheels (no CUDA index). There is no free-memory guard and `--max-frac` is ignored on MPS: the models share system
   memory, so 16 GB of RAM or more is advised. On MPS the keyword Viterbi runs on the CPU (faster there: many tiny
   steps). Measured on an M1 Pro without the e10 recogniser: line detection about 0.55 s per half-page, CTC reader
   plus keyword pass about 1.6 s per frame for 4 surnames; e10 time comes on top.
