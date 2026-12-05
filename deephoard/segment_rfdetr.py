@@ -78,9 +78,22 @@ def main():
     done = set()
     if a.out.exists():
         done = {json.loads(l)["image"] for l in a.out.open(encoding="utf-8") if l.strip()}
+    n_all = len(ims)
     ims = [i for i in ims if i not in done]
     if a.limit:
         ims = ims[:a.limit]
+    if not n_all:  # as before: an empty boxes file, so the caller finds one
+        print(f"no images to segment in {a.pages} (jpg, jpeg, png, tif, tiff)", flush=True)
+        a.out.parent.mkdir(parents=True, exist_ok=True)
+        a.out.touch()
+        return
+    if not ims:
+        print(f"all {n_all} images already segmented: {a.out}", flush=True)
+        return
+    import warnings
+    # rf-detr traces the model once at load; the tracer's notes about Python branches are expected
+    warnings.filterwarnings("ignore", category=torch.jit.TracerWarning)
+    warnings.filterwarnings("ignore", message="`is_gradient_checkpointing` is deprecated")
     t0 = time.time()
     model = load_rfdetr_model(ckpt, device=dev, batch_size=1, fp16=a.fp16)
     t_load = time.time() - t0
