@@ -709,6 +709,9 @@ def main():
     if not qs:
         ap.error("give --q or --queries")
     sns = {q: nrm(q) for q in qs}
+    # fail before the long line detection, not after it
+    if not a.report_only and not config.E10.exists():
+        sys.exit(f"recogniser not found: {config.E10} (set DEEPHOARD_E10 or put the model folder there)")
     if a.pages:
         boxes = a.boxes
         if a.segmenter == "rfdetr":
