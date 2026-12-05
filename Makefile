@@ -64,7 +64,7 @@ search: ## search PAGES for Q=<surname> (space-separated) or QUERIES=<file>; NAM
 	@test -n "$(PAGES)" || { echo "set PAGES=<folder of frames (or panels with BOXES)>"; exit 1; }
 	@test -n "$(Q)$(QUERIES)" || { echo "set Q=<surname> or QUERIES=<file>"; exit 1; }
 	@p="$(call home,$(PAGES))"; p="$${p%/}"; p="$${p%/frames}"; name="$(NAME)"; name="$${name:-$${p##*/}}"; \
-	set -x; $(RUN).search $(SEARCH_ARGS)
+	$(RUN).search $(SEARCH_ARGS)
 
 report: ## rebuild the reports of a finished search (same Q/QUERIES/PAGES/NAME)
 	$(MAKE) search ARGS="--report-only $(ARGS)"
