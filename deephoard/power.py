@@ -53,8 +53,8 @@ def gate(busy_s: float) -> float:
     if lv == "pause":
         print("[power] pause", flush=True)
         try:
-            import torch
-            torch.cuda.empty_cache()
+            from .device import empty_cache
+            empty_cache()
         except Exception:  # noqa: BLE001
             pass
         while level() == "pause":

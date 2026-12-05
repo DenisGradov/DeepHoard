@@ -80,6 +80,13 @@ The search is resumable per frame and surname: a stopped run continues where it 
 
 - An NVIDIA GPU with CUDA. The search refuses to start with less than about 4.5 GB of free video memory and caps
   its own share (`--max-frac`, default 0.45). The models in memory take about 8–12 GB during a scan.
+- Apple Silicon (M1 or later) works too, through PyTorch's MPS backend: the device is a setting,
+  `DEEPHOARD_DEVICE=gpu|cuda|mps|cpu` (see `deephoard/config.py`). The default `gpu` takes CUDA, else MPS, and stops
+  with a message when there is neither: the CPU is used only when asked for (`DEEPHOARD_DEVICE=cpu`, slow).
+  Install the plain PyPI torch wheels (no CUDA index). There is no free-memory guard and `--max-frac` is ignored on MPS: the models share system
+  memory, so 16 GB of RAM or more is advised. On MPS the keyword Viterbi runs on the CPU (faster there: many tiny
+  steps). Measured on an M1 Pro without the e10 recogniser: line detection about 0.55 s per half-page, CTC reader
+  plus keyword pass about 1.6 s per frame for 4 surnames; e10 time comes on top.
 - Python 3.12 (development was on Windows 11; the code has no Windows-only parts except the default venv paths).
 - Two virtual environments:
   - the main one (`requirements.txt`): torch 2.11.0, torchvision 0.26.0 (CUDA 12.8 builds), transformers 5.23.0,
@@ -119,6 +126,19 @@ can be changed by an environment variable, see `deephoard/config.py`):
 - `examples/`: a queries file, a scope file, a surname profile and a `books.json`, with neutral surnames.
 
 ## How to run
+
+**With make (macOS, Linux).** `make` lists the targets. Typical use:
+
+```
+make setup models                                        # both environments, public models (e10 on request)
+make search Q="Иванов Петров" PAGES=~/films/004001234/frames
+make search QUERIES=my_surnames.txt PAGES=<panels> BOXES=<boxes.jsonl> NAME="My film" ARGS="--alt-margin 3"
+make report Q=Иванов PAGES=~/films/004001234/frames     # rebuild reports only
+make scan-list; make scan; make panel; make power LEVEL=half
+```
+
+Without `BOXES` the search runs line detection first. The film name is `NAME`, else the folder above `frames/`.
+For CUDA on Linux, pass the PyTorch wheel index to setup: `make setup TORCH_INDEX=https://download.pytorch.org/whl/cu128`.
 
 All commands are run from the repository folder with the main environment's python
 (`.venv-htr\Scripts\python.exe -X utf8 ...`). `-X utf8` matters on Windows: surnames are in Cyrillic.

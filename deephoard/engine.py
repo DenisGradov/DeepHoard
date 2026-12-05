@@ -17,6 +17,7 @@ from transformers import TrOCRProcessor, VisionEncoderDecoderModel
 from transformers.modeling_outputs import BaseModelOutput
 
 from . import config
+from .device import DEVICE, synchronize
 
 
 class Proc(TrOCRProcessor):
@@ -35,6 +36,9 @@ def gpu_free_mib() -> tuple[int, int]:
 
 def guard(max_frac: float = 0.6, need_mib: int = 6000) -> float:
     """Refuse to start when the GPU has too little free memory; cap this process's share of it."""
+    if DEVICE != "cuda":  # nvidia-smi and the memory fraction are CUDA-only; MPS/CPU share system memory
+        print(f"device {DEVICE}: no GPU memory guard", flush=True)
+        return 1.0
     free, total = gpu_free_mib()
     if free < need_mib + 1500:
         sys.exit(f"GPU free {free} MiB < {need_mib + 1500}: not starting")
@@ -59,14 +63,14 @@ class Engine:
                  need_mib: int = 6000):
         model_path = Path(model_path or config.E10)
         if not model_path.exists():
-            sys.exit(f"recogniser not found: {model_path} (set DEEPHOARD_E10 or put the model folder there)")
+            sys.exit(f"recogniser not found: {model_path}\nthe e10 weights are not public: request them at https://github.com/DenisGradov/DeepHoard/issues, then put the model folder there or set DEEPHOARD_E10")
         guard(max_frac, need_mib)
         try:
             self.proc = Proc.from_pretrained(str(model_path))
         except Exception:
             self.proc = TrOCRProcessor.from_pretrained(str(model_path))
         self.tok = self.proc.tokenizer
-        self.model = VisionEncoderDecoderModel.from_pretrained(str(model_path), torch_dtype=torch.bfloat16).cuda().eval()
+        self.model = VisionEncoderDecoderModel.from_pretrained(str(model_path), torch_dtype=torch.bfloat16).to(DEVICE).eval()
         size = self.proc.image_processor.size
         self.tw, self.th = size["width"], size["height"]
         self.enc_batch = enc_batch
@@ -78,18 +82,18 @@ class Engine:
         self.n_dec = 0
 
     def pixel(self, ims):
-        return self.proc(images=ims, return_tensors="pt").pixel_values.to(dtype=torch.bfloat16, device="cuda")
+        return self.proc(images=ims, return_tensors="pt").pixel_values.to(dtype=torch.bfloat16, device=DEVICE)
 
     @torch.no_grad()
     def encode(self, ims: list[Image.Image]) -> torch.Tensor:
-        torch.cuda.synchronize()
+        synchronize()
         t0 = time.time()
         outs = []
         for i in range(0, len(ims), self.enc_batch):
             px = self.pixel(ims[i:i + self.enc_batch])
-            with torch.autocast("cuda", dtype=torch.bfloat16):
+            with torch.autocast(DEVICE, dtype=torch.bfloat16):
                 outs.append(self.model.encoder(pixel_values=px).last_hidden_state)
-        torch.cuda.synchronize()
+        synchronize()
         self.t_enc += time.time() - t0
         self.n_enc += len(ims)
         return torch.cat(outs) if outs else None
@@ -99,7 +103,7 @@ class Engine:
         """items: (line index into enc, prefix text ending with the surname, c0, c1). Returns sum of surname-token logp."""
         if not items:
             return []
-        torch.cuda.synchronize()
+        synchronize()
         t0 = time.time()
         res = [0.0] * len(items)
         order = sorted(range(len(items)), key=lambda i: len(items[i][1]))
@@ -127,19 +131,19 @@ class Engine:
                 o = offs[r]
                 sel[r] = (o[:, 1] > o[:, 0]) & ~((o[:, 1] <= c0) | (o[:, 0] >= c1))
             # only positions that carry a surname token are needed
-            lines_idx = torch.tensor([items[i][0] for i in idx], device="cuda")
+            lines_idx = torch.tensor([items[i][0] for i in idx], device=DEVICE)
             hs = enc.index_select(0, lines_idx)
-            with torch.autocast("cuda", dtype=torch.bfloat16):
-                logits = self.model(encoder_outputs=BaseModelOutput(last_hidden_state=hs), decoder_input_ids=dec_in.cuda()).logits
-            selc = sel.cuda()
+            with torch.autocast(DEVICE, dtype=torch.bfloat16):
+                logits = self.model(encoder_outputs=BaseModelOutput(last_hidden_state=hs), decoder_input_ids=dec_in.to(DEVICE)).logits
+            selc = sel.to(DEVICE)
             lg = logits[selc].float()  # n_sel x V
-            tg = labels.cuda()[selc]
+            tg = labels.to(DEVICE)[selc]
             ll = lg.gather(-1, tg.unsqueeze(-1)).squeeze(-1) - torch.logsumexp(lg, -1)
-            rowid = torch.arange(labels.shape[0], device="cuda").unsqueeze(1).expand_as(labels)[selc]
-            sums = torch.zeros(labels.shape[0], device="cuda").index_add_(0, rowid, ll).cpu().tolist()
+            rowid = torch.arange(labels.shape[0], device=DEVICE).unsqueeze(1).expand_as(labels)[selc]
+            sums = torch.zeros(labels.shape[0], device=DEVICE).index_add_(0, rowid, ll).cpu().tolist()
             for r, i in enumerate(idx):
                 res[i] = sums[r]
-        torch.cuda.synchronize()
+        synchronize()
         self.t_dec += time.time() - t0
         self.n_dec += len(items)
         return res
