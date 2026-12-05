@@ -81,6 +81,14 @@ A — знайомий почерк, 1890-ті; B — ранній незнай�
 
 - Відеокарта NVIDIA з CUDA. Пошук не стартує, якщо вільної відеопам'яті менше приблизно 4,5 ГБ, і обмежує
   власну частку (`--max-frac`, типово 0,45). Під час сканування моделі займають близько 8–12 ГБ.
+- Apple Silicon (M1 і новіші) теж працює, через бекенд MPS у PyTorch. Пристрій — це налаштування
+  `DEEPHOARD_DEVICE=gpu|cuda|mps|cpu` (див. `deephoard/config.py`). Типове `gpu` бере CUDA, інакше MPS, і
+  зупиняється з повідомленням, якщо немає жодного: процесор використовується лише на явну вимогу
+  (`DEEPHOARD_DEVICE=cpu`, повільно). Ставте звичайні колеса torch з PyPI (без індексу CUDA). На MPS немає
+  перевірки вільної пам'яті і `--max-frac` не діє: моделі ділять системну пам'ять, тому радимо 16 ГБ ОЗП і
+  більше. На MPS прохід за ключовими словами (Viterbi) рахується на процесорі (там швидше: багато дрібних
+  кроків). Виміряно на M1 Pro без розпізнавача e10: пошук рядків близько 0,55 с на півсторінку, CTC-читач
+  разом із проходом за ключовими словами близько 1,6 с на кадр для 4 прізвищ; час e10 додається зверху.
 - Python 3.12 (розробка велася на Windows 11; специфічні для Windows лише типові шляхи до venv).
 - Два віртуальні середовища:
   - основне (`requirements.txt`): torch 2.11.0, torchvision 0.26.0 (збірки для CUDA 12.8), transformers 5.23.0,
@@ -120,6 +128,19 @@ python -m venv .venv-rfdetr
 - `examples/`: файл запитів, файл охоплення, профіль прізвища і `books.json` з нейтральними прізвищами.
 
 ## Як запускати
+
+**Через make (macOS, Linux).** `make` показує список цілей. Типове використання:
+
+```
+make setup models                                        # обидва середовища, публічні моделі (e10 на запит)
+make search Q="Иванов Петров" PAGES=~/films/004001234/frames
+make search QUERIES=my_surnames.txt PAGES=<панелі> BOXES=<boxes.jsonl> NAME="My film" ARGS="--alt-margin 3"
+make report Q=Иванов PAGES=~/films/004001234/frames     # лише перебудувати звіти
+make scan-list; make scan; make panel; make power LEVEL=half
+```
+
+Без `BOXES` пошук спершу шукає рядки. Назва плівки — `NAME`, інакше тека над `frames/`. Для CUDA на Linux
+передайте індекс колес PyTorch: `make setup TORCH_INDEX=https://download.pytorch.org/whl/cu128`.
 
 Усі команди виконуються з теки репозиторію python-ом основного середовища (`.venv-htr\Scripts\python.exe -X utf8 ...`).
 `-X utf8` у Windows важливий: прізвища кирилицею.
@@ -235,6 +256,7 @@ python -X utf8 -m deephoard.scope <плівка>     # які прізвища �
 - Набір рядків YeniseiGovReports-HWR, використаний у донавчанні.
 - Волонтерський індекс [FamilySearch](https://www.familysearch.org) — джерело всієї навчальної розмітки і
   тестової істини.
+- Myroslav Holyak ([vbhjckfd](https://github.com/vbhjckfd)): запуск на Apple Silicon (MPS) і Makefile.
 - Ідеї під час розробки обговорювалися з кількома ШІ-асистентами.
 
 ## Ліцензія

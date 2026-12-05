@@ -253,6 +253,7 @@ All measured on the same tests:
 - The YeniseiGovReports-HWR line dataset, used in fine-tuning.
 - The [FamilySearch](https://www.familysearch.org) volunteer index, the source of all training labels and of the
   test truth.
+- Myroslav Holyak ([vbhjckfd](https://github.com/vbhjckfd)): the Apple Silicon (MPS) port and the Makefile.
 - Ideas were reviewed with several AI assistants during development.
 
 ## Licence
