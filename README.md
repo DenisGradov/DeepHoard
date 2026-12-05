@@ -80,6 +80,10 @@ The search is resumable per frame and surname: a stopped run continues where it 
 
 - An NVIDIA GPU with CUDA. The search refuses to start with less than about 4.5 GB of free video memory and caps
   its own share (`--max-frac`, default 0.45). The models in memory take about 8–12 GB during a scan.
+- Apple Silicon (M1 or later) works too, through PyTorch's MPS backend: the device is picked automatically
+  (CUDA, else MPS, else CPU; `DEEPHOARD_DEVICE=cuda|mps|cpu` overrides). Install the plain PyPI torch wheels
+  (no CUDA index). There is no free-memory guard and `--max-frac` is ignored on MPS: the models share system
+  memory, so 16 GB of RAM or more is advised. Speed on MPS has not been measured.
 - Python 3.12 (development was on Windows 11; the code has no Windows-only parts except the default venv paths).
 - Two virtual environments:
   - the main one (`requirements.txt`): torch 2.11.0, torchvision 0.26.0 (CUDA 12.8 builds), transformers 5.23.0,

@@ -58,6 +58,7 @@ from . import power as SP
 from . import v3core as V
 from .crnn_model import CRNN
 from .ctc import viterbi_lines
+from .device import DEVICE, synchronize
 from .textnorm import frame_of, nrm
 
 PKG = Path(__file__).resolve().parent
@@ -75,7 +76,7 @@ NOTE = ("Это кандидаты на проверку по изображен
 
 
 def sync():
-    torch.cuda.synchronize()
+    synchronize()
     return time.time()
 
 
@@ -166,7 +167,7 @@ class FastSearch:
         self.C = len(self.i2c) if max(self.i2c) + 1 == len(self.i2c) else max(self.i2c) + 1
         self.crnn = CRNN(num_classes=ck["model_state_dict"]["fc.weight"].shape[0])
         self.crnn.load_state_dict(ck["model_state_dict"])
-        self.crnn = self.crnn.cuda().eval()
+        self.crnn = self.crnn.to(DEVICE).eval()
         self.crnn_batch = crnn_batch
         self.kw_chunk = kw_chunk
         w = json.loads(WEIGHTS.read_text(encoding="utf-8"))
@@ -184,7 +185,7 @@ class FastSearch:
         self.T = defaultdict(float)
         self.N = defaultdict(int)
         with torch.no_grad():
-            self.crnn(torch.zeros(1, 1, 128, 512, device="cuda"))
+            self.crnn(torch.zeros(1, 1, 128, 512, device=DEVICE))
 
     def forms(self, sn):
         if sn not in self._forms:
@@ -211,18 +212,18 @@ class FastSearch:
             ch = order[b:b + self.crnn_batch]
             W = max(arrs[i].shape[1] for i in ch)
             if self.crnn_batch == 1:
-                lp = self.crnn(torch.from_numpy(arrs[ch[0]][None, None].copy()).cuda())
+                lp = self.crnn(torch.from_numpy(arrs[ch[0]][None, None].copy()).to(DEVICE))
                 res[ch[0]] = lp[:, 0] - lp[:, 0].max(-1).values[:, None]
                 continue
             x = np.zeros((len(ch), 1, 128, W), np.float32)
             for j, i in enumerate(ch):
                 x[j, 0, :, :arrs[i].shape[1]] = arrs[i]
-            outs = V.crnn_exact(self.crnn, torch.from_numpy(x).cuda(), [arrs[i].shape[1] for i in ch])  # masked: = batch 1
+            outs = V.crnn_exact(self.crnn, torch.from_numpy(x).to(DEVICE), [arrs[i].shape[1] for i in ch])  # masked: = batch 1
             for j, i in enumerate(ch):
                 l = outs[j]
                 res[i] = l - l.max(-1).values[:, None]
         lens = [r.shape[0] for r in res]
-        Z = torch.full((L, max(lens), res[0].shape[1]), NEG, device="cuda")
+        Z = torch.full((L, max(lens), res[0].shape[1]), NEG, device=DEVICE)
         for i, r in enumerate(res):
             Z[i, :lens[i]] = r
         return Z, lens
@@ -245,7 +246,7 @@ class FastSearch:
         best = {}
         for c0 in range(0, len(kws), self.kw_chunk):
             ch = kws[c0:c0 + self.kw_chunk]
-            end, ta, tb = viterbi_lines(Z, [e for _, _, e in ch], self.C, "cuda")
+            end, ta, tb = viterbi_lines(Z, [e for _, _, e in ch], self.C, DEVICE)
             end, ta, tb = end.cpu(), ta.cpu(), tb.cpu()
             for j, (sn, f, _) in enumerate(ch):
                 col = end[:, j]
@@ -288,7 +289,7 @@ class FastSearch:
             pairs = V.line_pairs([(m["image"], m["bbox"]) for m in meta])
             if pairs:
                 lps = [Z[i, :lens[i]] for i in range(len(lens))]
-                splits = V.split_best(lps, pairs, {sn: self.forms(sn) for sn in sns}, self.c2i, self.C, "cuda", self.hy)
+                splits = V.split_best(lps, pairs, {sn: self.forms(sn) for sn in sns}, self.c2i, self.C, DEVICE, self.hy)
         top = {}  # sn -> ("single"|"split", q_ctc, line for traps, ta, tb)
         traps = {}
         for sn, (v, li, ta, tb, f, v2) in spans.items():
@@ -300,7 +301,7 @@ class FastSearch:
             tf = self._traps.get(sn)
             if tf:
                 _k, qc, l_, a_, b_ = top[sn]
-                traps[sn] = V.trap_ctc(Z[l_, :lens[l_]], a_, b_, tf, self.c2i, self.C, "cuda")
+                traps[sn] = V.trap_ctc(Z[l_, :lens[l_]], a_, b_, tf, self.c2i, self.C, DEVICE)
         t2 = sync()
         ids = Z.argmax(-1).cpu().tolist()
         self._lps = [Z[i, :lens[i]].float().cpu() for i in range(len(lens))] if keep_lp else None

@@ -44,7 +44,7 @@ def main():
     ap.add_argument("--max-size", type=int, default=768)
     ap.add_argument("--conf", type=float, default=0.15)
     ap.add_argument("--fp16", action="store_true")
-    ap.add_argument("--mem", type=float, default=0.35, help="share of GPU memory this process may use")
+    ap.add_argument("--mem", type=float, default=0.35, help="share of GPU memory this process may use (CUDA only)")
     ap.add_argument("--limit", type=int, default=0)
     a = ap.parse_args()
     ckpt = a.ckpt or default_ckpt()
@@ -52,7 +52,11 @@ def main():
         sys.exit("RF-DETR checkpoint not found: pass --ckpt or set DEEPHOARD_RFDETR_CKPT "
                  "(or download Kansallisarkisto/rfdetr-textline-textregion-detection-2xl into the Hugging Face cache)")
     import torch
-    torch.cuda.set_per_process_memory_fraction(a.mem)
+    dev = os.environ.get("DEEPHOARD_DEVICE") or (
+        "cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu")
+    sync = torch.cuda.synchronize if dev == "cuda" else torch.mps.synchronize if dev == "mps" else (lambda: None)
+    if dev == "cuda":
+        torch.cuda.set_per_process_memory_fraction(a.mem)
     from nafrec.seg_inference import load_rfdetr_model, masks_to_polygons, predict_masks
     ims = sorted(p.name for p in a.pages.iterdir() if p.suffix.lower() in (".jpg", ".jpeg", ".png", ".tif", ".tiff"))
     if a.frames_from:
@@ -65,7 +69,7 @@ def main():
     if a.limit:
         ims = ims[:a.limit]
     t0 = time.time()
-    model = load_rfdetr_model(ckpt, device="cuda", batch_size=1, fp16=a.fp16)
+    model = load_rfdetr_model(ckpt, device=dev, batch_size=1, fp16=a.fp16)
     t_load = time.time() - t0
     # warm-up (compilation) on the first image, not timed
     if ims:
@@ -76,10 +80,10 @@ def main():
     a.out.parent.mkdir(parents=True, exist_ok=True)
     with a.out.open("a", encoding="utf-8") as fh:
         for k, im in enumerate(ims, 1):
-            torch.cuda.synchronize()
+            sync()
             t1 = time.time()
             lm, lc, rm, rc, shape = predict_masks(model, str(a.pages / im), max_size=a.max_size, confidence_threshold=a.conf)
-            torch.cuda.synchronize()
+            sync()
             t2 = time.time()
             lp, lconf, lbox, *_ = masks_to_polygons(lm, lc, rm, rc, shape)
             t3 = time.time()
