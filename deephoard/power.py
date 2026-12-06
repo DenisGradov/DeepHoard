@@ -16,6 +16,7 @@ models stay in video memory (about 8-12 GB); to free the memory stop the scanner
 from __future__ import annotations
 
 import json
+import os
 import sys
 import time
 
@@ -42,7 +43,9 @@ def set_level(lv: str) -> None:
     if lv not in LEVELS:
         raise ValueError(lv)
     FILE.parent.mkdir(parents=True, exist_ok=True)
-    FILE.write_text(json.dumps({"level": lv, "at": time.strftime("%Y-%m-%d %H:%M:%S")}), encoding="utf-8")
+    tmp = FILE.with_name(FILE.name + ".tmp")          # whole or not at all: the search reads this file every 2 s
+    tmp.write_text(json.dumps({"level": lv, "at": time.strftime("%Y-%m-%d %H:%M:%S")}), encoding="utf-8")
+    os.replace(tmp, FILE)
     _cache[1] = 0.0
 
 

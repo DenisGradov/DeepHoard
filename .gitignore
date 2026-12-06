@@ -1,4 +1,7 @@
-# environments
+# environments and the bundled package manager
+/bin/
+/dist/
+/app.log
 .venv*/
 venv*/
 env/
@@ -43,3 +46,10 @@ __pycache__/
 .idea/
 .DS_Store
 Thumbs.db
+
+# the logo and the window icon are part of the program
+!/deephoard/logo.png
+!/deephoard/icon.png
+
+# pictures of the README
+!/docs/*.png

@@ -1,0 +1,70 @@
+{
+ "e10": {
+  "files": [
+   {
+    "name": "config.json",
+    "sha256": "a751371bcbc7ba11306679d90dc794d5bfd0605566019851595e51f68fa6945f",
+    "parts": [
+     {
+      "url": "https://github.com/DenisGradov/DeepHoard/releases/download/models-v1/e10-config.json",
+      "size": 2579
+     }
+    ]
+   },
+   {
+    "name": "generation_config.json",
+    "sha256": "e5c180ec982a3a012679b8bbfb6932a7b285a49571dc42278b07cd2bfe7bc96a",
+    "parts": [
+     {
+      "url": "https://github.com/DenisGradov/DeepHoard/releases/download/models-v1/e10-generation_config.json",
+      "size": 1020
+     }
+    ]
+   },
+   {
+    "name": "model.safetensors",
+    "sha256": "2b79021d37654f7a0ca9a47bee049527a10a15ca9685de5bcd98787336920261",
+    "parts": [
+     {
+      "url": "https://github.com/DenisGradov/DeepHoard/releases/download/models-v1/e10-model.safetensors.001",
+      "size": 1900000000
+     },
+     {
+      "url": "https://github.com/DenisGradov/DeepHoard/releases/download/models-v1/e10-model.safetensors.002",
+      "size": 542307584
+     }
+    ]
+   },
+   {
+    "name": "processor_config.json",
+    "sha256": "8a43ac7ef38e1ec9f97baa1fa593f1b390733f679102acfe9c91fe0000c6cba4",
+    "parts": [
+     {
+      "url": "https://github.com/DenisGradov/DeepHoard/releases/download/models-v1/e10-processor_config.json",
+      "size": 626
+     }
+    ]
+   },
+   {
+    "name": "tokenizer.json",
+    "sha256": "6556f13f6467c1be98adebf415a22bde199e784d733c0d0a03c17ebb4be40a6a",
+    "parts": [
+     {
+      "url": "https://github.com/DenisGradov/DeepHoard/releases/download/models-v1/e10-tokenizer.json",
+      "size": 5384437
+     }
+    ]
+   },
+   {
+    "name": "tokenizer_config.json",
+    "sha256": "7d85ee1a8720728774440fe27f1929a0846a11a78ac7c1752b12d1f604ea2b98",
+    "parts": [
+     {
+      "url": "https://github.com/DenisGradov/DeepHoard/releases/download/models-v1/e10-tokenizer_config.json",
+      "size": 571
+     }
+    ]
+   }
+  ]
+ }
+}

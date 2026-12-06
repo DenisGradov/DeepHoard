@@ -1,0 +1,1415 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DeepHoard</title>
+<link rel="icon" href="/icon.png">
+<style>
+:root{
+  --serif:"Iowan Old Style","Palatino Linotype","Book Antiqua",Palatino,Georgia,"Times New Roman",serif;
+  --sans:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --bg:#f4efe5; --surface:#fffcf6; --surface-2:#ece4d4; --sunk:#e7dfcf;
+  --ink:#201b15; --ink-2:#51483e; --ink-3:#665b4f; --line:#ddd3c1; --line-2:#c7bba6;
+  --accent:#8b2e1e; --accent-2:#74241a; --accent-ink:#fffaf3; --accent-soft:#f3e2d9;
+  --sure:#2c6436; --sure-soft:#e0ecdc; --cand:#80540a; --cand-soft:#f5e8cc; --low:#5f574e; --low-soft:#e9e3d8;
+  --bad:#a3271b; --bad-soft:#f7dfd9; --mark:#f3d68a; --mark-ink:#201b15;
+  --focus:#1d5fb8; --shadow:0 1px 2px rgba(60,40,20,.06),0 8px 24px -12px rgba(60,40,20,.2);
+  --radius:14px;
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --bg:#15120e; --surface:#1d1914; --surface-2:#27211a; --sunk:#110e0b;
+    --ink:#efe6d6; --ink-2:#c9bca8; --ink-3:#ad9f8b; --line:#332b22; --line-2:#4a4034;
+    --accent:#e48a70; --accent-2:#f09d84; --accent-ink:#1a0e09; --accent-soft:#3a2018;
+    --sure:#93d39d; --sure-soft:#1c3020; --cand:#e9c272; --cand-soft:#372b12; --low:#b3a796; --low-soft:#2a251f;
+    --bad:#ff9d8c; --bad-soft:#3d1a14; --mark:#7a5d17; --mark-ink:#fff3d6;
+    --focus:#8ab8ff; --shadow:0 1px 2px rgba(0,0,0,.4),0 10px 30px -14px rgba(0,0,0,.7);
+  }
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--ink);font:17px/1.5 var(--sans);-webkit-font-smoothing:antialiased;min-width:340px;display:flex}
+h1,h2,h3{font-family:var(--serif);font-weight:600;margin:0;line-height:1.15}
+h1{font-size:38px;letter-spacing:-.01em}
+h2{font-size:25px;overflow-wrap:anywhere}
+h3{font-size:19px}
+p{margin:0}
+button,input{font:inherit;color:inherit}
+[hidden]{display:none!important}
+:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.num{font-variant-numeric:tabular-nums}
+.muted{color:var(--ink-3)}
+.small{font-size:14.5px}
+.label{font-size:13px;letter-spacing:.09em;text-transform:uppercase;color:var(--ink-3);font-weight:600;margin:0 0 10px}
+
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:52px;padding:0 24px;border-radius:999px;border:1.5px solid var(--line-2);background:var(--surface);font-weight:600;cursor:pointer;white-space:nowrap}
+.btn:hover{border-color:var(--ink-3)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.btn.primary:hover{background:var(--accent-2);border-color:var(--accent-2)}
+.btn.big{min-height:60px;padding:0 34px;font-size:19px}
+.btn.sm{min-height:40px;padding:0 16px;font-size:15px}
+.btn.ghost{background:transparent;border-color:transparent}
+.btn.ghost:hover{background:var(--surface-2)}
+.btn.danger{color:var(--bad)}
+.btn.ico{min-height:40px;width:40px;padding:0}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+.link{background:none;border:0;padding:0;color:var(--accent);text-decoration:underline;cursor:pointer;font-weight:600}
+
+/* side menu */
+aside{flex:none;width:232px;display:flex;flex-direction:column;gap:6px;padding:22px 14px 16px;border-right:1px solid var(--line);background:var(--surface)}
+.logo{font-family:var(--serif);font-size:26px;font-weight:700;padding:0 12px 18px;letter-spacing:-.01em}
+.logo img{display:block;width:176px;height:auto}
+.pic{display:block;width:360px;max-width:100%;margin-top:10px;padding:0;border:1px solid var(--line-2);border-radius:10px;overflow:hidden;cursor:zoom-in;background:var(--sunk)}
+.pic:hover{border-color:var(--accent)}
+.pic svg,#picBig svg{display:block;width:100%;height:auto}
+#picBig{border:1px solid var(--line-2);border-radius:10px;overflow:hidden}
+#dPic{width:min(940px,94vw);max-width:none}
+#dLog{width:min(820px,94vw);max-width:none}
+#dLog pre{flex:1;min-height:120px}
+#dPic .dlg{width:auto;max-width:none}
+#wizTop,#wizFoot{display:none}
+body.wiz aside{display:none}
+body.wiz main{max-width:660px;padding-top:34px;min-height:100%;display:flex;flex-direction:column}
+body.wiz #wizTop{display:flex;align-items:center;margin-bottom:44px}
+body.wiz #wizTop .logo{padding:0;flex:1}
+body.wiz #wizFoot{display:block;margin-top:auto;padding-top:40px;font-size:14.5px;color:var(--ink-3)}
+.dots{display:flex;gap:8px}
+.dots i{width:26px;height:5px;border-radius:3px;background:var(--line-2)}
+.dots i.on{background:var(--accent)}
+.langs .choice{min-height:76px;font-size:21px;font-weight:600}
+.okmark{width:76px;height:76px;border-radius:50%;background:var(--accent);color:var(--accent-ink);display:grid;place-items:center;font-size:40px;font-weight:700;margin-bottom:26px}
+aside nav{display:flex;flex-direction:column;gap:4px;flex:1}
+aside nav button{min-height:50px;padding:0 16px;border-radius:12px;border:0;background:transparent;font-weight:600;cursor:pointer;display:flex;align-items:center;gap:10px;text-align:left;font-size:17px}
+aside nav button:hover{background:var(--surface-2)}
+aside nav button.on{background:var(--accent-soft);color:var(--accent)}
+aside nav button:disabled{opacity:.4;cursor:default;background:transparent}
+.count{background:var(--accent);color:var(--accent-ink);border-radius:999px;font-size:13px;min-width:24px;height:24px;display:inline-flex;align-items:center;justify-content:center;padding:0 7px;margin-left:auto}
+.foot-a{padding:0 12px;font-size:14px;color:var(--ink-3)}
+#scroll{flex:1;min-width:0;overflow:auto}
+main{width:100%;max-width:900px;margin:0 auto;padding:40px 30px 50px}
+main.wide{max-width:1100px}
+@media (max-width:820px){
+  body{flex-direction:column}
+  aside{width:auto;flex-direction:row;align-items:center;padding:10px 14px;border-right:0;border-bottom:1px solid var(--line)}
+  .logo{padding:0 10px 0 4px;font-size:22px}
+  aside nav{flex-direction:row}
+  aside nav button{min-height:44px;padding:0 12px;font-size:15.5px}
+  .foot-a{display:none}
+}
+
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:24px}
+.warn{background:var(--cand-soft);color:var(--ink);border-radius:12px;padding:14px 18px;margin-top:16px}
+.err{background:var(--bad-soft);color:var(--ink);border-radius:12px;padding:14px 18px;margin-top:16px}
+.err b{color:var(--bad)}
+.badge{display:inline-flex;align-items:center;height:26px;padding:0 11px;border-radius:999px;background:var(--sure-soft);color:var(--sure);font-size:13.5px;font-weight:700;white-space:nowrap}
+.badge.risk{background:var(--bad-soft);color:var(--bad)}
+.lead{font-size:19px;color:var(--ink-2);margin-top:12px}
+.sect{margin-top:34px}
+details{margin-top:12px}
+summary{cursor:pointer;color:var(--ink-3);font-size:14.5px}
+pre{white-space:pre-wrap;word-break:break-word;font:13px/1.45 ui-monospace,Consolas,monospace;background:var(--sunk);border-radius:10px;padding:12px;max-height:220px;overflow:auto;margin:8px 0 0}
+
+.choice{display:flex;align-items:center;gap:16px;width:100%;text-align:left;padding:16px 20px;border-radius:var(--radius);border:1.5px solid var(--line-2);background:var(--surface);cursor:pointer;margin-bottom:10px}
+.choice .dot{flex:none;width:22px;height:22px;border-radius:50%;border:2px solid var(--line-2);display:grid;place-items:center}
+.choice.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
+.choice.on .dot{border-color:var(--accent)}
+.choice.on .dot::after{content:"";width:11px;height:11px;border-radius:50%;background:var(--accent)}
+.choice .t{flex:1;min-width:0}
+.choice .t b{display:block;font-size:18px}
+.choice .t span{color:var(--ink-3);font-size:15px}
+.choice:disabled{cursor:default}
+
+.steps{list-style:none;margin:0;padding:0}
+.steps li{display:flex;align-items:center;gap:14px;padding:13px 0;border-bottom:1px solid var(--line);font-size:18px}
+.steps li:last-child{border-bottom:0}
+.ic{flex:none;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-size:15px;font-weight:700;background:var(--surface-2);color:var(--ink-3)}
+.ic.done{background:var(--sure-soft);color:var(--sure)}
+.ic.error{background:var(--bad-soft);color:var(--bad)}
+.ic.run{background:transparent;border:3px solid var(--accent-soft);border-top-color:var(--accent);animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.steps li.wait{color:var(--ink-3)}
+.steps li{flex-wrap:wrap}
+.steps .live{flex-basis:100%;display:flex;align-items:center;gap:14px;padding-left:42px}
+.steps .live .bar{flex:1}
+.steps .live .bar i{transition:width 2s linear}
+.bar.any i{width:35%;animation:slide 1.6s ease-in-out infinite}
+@keyframes slide{0%{transform:translateX(-100%)}100%{transform:translateX(290%)}}
+@media (prefers-reduced-motion:reduce){.bar.any i{animation-duration:6s}}
+ol.todo{margin:16px 0 0;padding:0;list-style:none;counter-reset:n}
+ol.todo li{counter-increment:n;display:flex;gap:16px;padding:16px 0;border-bottom:1px solid var(--line)}
+ol.todo li:last-child{border-bottom:0}
+ol.todo li::before{content:counter(n);flex:none;width:34px;height:34px;border-radius:50%;background:var(--accent);color:var(--accent-ink);display:grid;place-items:center;font-weight:700}
+ol.todo li>div{flex:1;min-width:0}
+ol.todo p{color:var(--ink-2);font-size:15.5px;margin-top:4px}
+.path{font:14.5px/1.4 ui-monospace,Consolas,monospace;background:var(--sunk);border-radius:8px;padding:8px 11px;margin:8px 0;word-break:break-all}
+
+.field{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-height:68px;padding:10px 14px;background:var(--surface);border:1.5px solid var(--line-2);border-radius:20px;box-shadow:var(--shadow);cursor:text}
+.field:focus-within{border-color:var(--accent)}
+.field.bad{border-color:var(--bad)}
+.field input{flex:1;min-width:190px;border:0;outline:0;background:transparent;font-family:var(--serif);font-size:23px;padding:6px}
+.chip{display:inline-flex;align-items:center;gap:6px;background:var(--surface-2);border-radius:999px;padding:5px 6px 5px 15px;font-family:var(--serif);font-size:21px}
+.chip button{border:0;background:transparent;width:28px;height:28px;border-radius:50%;cursor:pointer;font-size:17px;color:var(--ink-3)}
+.chip button:hover{background:var(--line)}
+.rules{margin:10px 0 0;padding:0;list-style:none;color:var(--ink-2);font-size:15.5px}
+.rules li{padding:3px 0 3px 20px;position:relative}
+.rules li::before{content:"";position:absolute;left:4px;top:13px;width:6px;height:6px;border-radius:50%;background:var(--accent)}
+.rules b{font-family:var(--serif);font-size:17px}
+.go{display:flex;align-items:center;gap:18px;margin-top:26px;flex-wrap:wrap}
+.head{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.sp{flex:1}
+
+.run{display:grid;grid-template-columns:170px 1fr;gap:28px;align-items:center}
+@media (max-width:720px){.run{grid-template-columns:1fr}}
+.ring{position:relative;width:170px;height:170px;margin:0 auto}
+.ring svg{transform:rotate(-90deg)}
+.ring circle{fill:none;stroke-width:13}
+.ring .bg{stroke:var(--surface-2)}
+.ring.ok .fg{stroke:var(--sure)}
+.ring .fg{stroke:var(--accent);stroke-linecap:round;transition:stroke-dashoffset 1s}
+.ring .in{position:absolute;inset:0;display:grid;place-items:center;text-align:center}
+.ring .in b{font-family:var(--serif);font-size:42px;line-height:1}
+.ring .in span{display:block;font-size:14px;color:var(--ink-3);margin-top:4px}
+.stage{display:grid;grid-template-columns:190px 1fr 120px;gap:14px;align-items:center;padding:6px 0;font-size:15.5px}
+@media (max-width:720px){.stage{grid-template-columns:1fr 90px}.stage .bar{grid-column:1/-1;order:3}}
+.stage.now{font-weight:700}
+.stage .spn{display:inline-block;width:13px;height:13px;margin-right:8px;vertical-align:-1px;border-radius:50%;border:2px solid var(--accent-soft);border-top-color:var(--accent);animation:spin 1s linear infinite}
+.stage.now .bar:not(.any) i{background-image:linear-gradient(90deg,transparent,rgba(255,255,255,.38),transparent);background-size:70px 100%;background-repeat:no-repeat;animation:shine 1.6s linear infinite}
+@keyframes shine{0%{background-position:-70px 0}100%{background-position:calc(100% + 70px) 0}}
+.stage .r{text-align:right;color:var(--ink-3);font-weight:400}
+.bar{height:10px;border-radius:999px;background:var(--surface-2);overflow:hidden}
+.bar i{display:block;height:100%;background:var(--accent);border-radius:999px;transition:width 1s}
+.bar.done i{background:var(--sure)}
+.stats{display:flex;flex-wrap:wrap;gap:12px;margin-top:18px}
+.stat{flex:1;min-width:140px;background:var(--sunk);border-radius:12px;padding:11px 15px}
+.stat span{display:block;font-size:13.5px;color:var(--ink-3)}
+.stat b{font-family:var(--serif);font-size:22px}
+.seg{display:inline-flex;flex-wrap:wrap;background:var(--surface-2);border-radius:999px;padding:4px;gap:2px}
+.seg button{min-height:42px;padding:0 15px;white-space:nowrap;border:0;border-radius:999px;background:transparent;cursor:pointer;font-weight:600}
+.seg button.on{background:var(--surface);box-shadow:var(--shadow);color:var(--accent)}
+.row{display:flex;align-items:center;gap:12px;padding:14px 16px 14px 8px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);margin-top:8px}
+.row.fixed{padding-left:18px}
+.row .t{flex:1;min-width:0}
+.row .t b{display:block;font-size:17.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row .acts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;align-items:center}
+.row.drag{opacity:.4}
+.row.over{box-shadow:0 -3px 0 var(--accent)}
+.row.over.below{box-shadow:0 3px 0 var(--accent)}
+.grip{flex:none;width:26px;height:40px;display:grid;place-items:center;color:var(--ink-3);cursor:grab;font-size:18px;letter-spacing:-2px;user-select:none}
+.st{flex:none;width:12px;height:12px;border-radius:50%;background:var(--line-2)}
+.st.done{background:var(--sure)} .st.error{background:var(--bad)} .st.stopped{background:var(--cand)} .st.queued{background:transparent;border:2px solid var(--ink-3)} .st.live{background:var(--accent)}
+.empty{text-align:center;padding:50px 20px}
+
+.tabs{display:flex;flex-wrap:wrap;gap:8px;margin:22px 0 6px}
+.tabs button{min-height:48px;padding:0 20px;border-radius:999px;border:1.5px solid var(--line-2);background:var(--surface);cursor:pointer;font-family:var(--serif);font-size:19px}
+.tabs button.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.tabs button small{font-family:var(--sans);font-size:13.5px;opacity:.8;margin-left:6px}
+.find{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:18px 20px;margin-top:12px}
+.find.low{opacity:.75}
+.find .h{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+.find img{display:block;max-width:100%;border-radius:8px;border:1px solid var(--line);background:#fff}
+.find .tx{font-family:var(--serif);font-size:20px;margin-top:10px;word-break:break-word}
+mark{background:var(--mark);color:var(--mark-ink);border-radius:4px;padding:0 3px}
+.lvl{display:inline-flex;align-items:center;height:26px;padding:0 11px;border-radius:999px;font-size:13.5px;font-weight:700}
+.lvl.sure{background:var(--sure-soft);color:var(--sure)} .lvl.cand{background:var(--cand-soft);color:var(--cand)} .lvl.low{background:var(--low-soft);color:var(--low)}
+
+.inp{flex:1;min-width:0;min-height:52px;padding:0 18px;border-radius:999px;border:1.5px solid var(--line-2);background:var(--surface);outline:0}
+.inp:focus{border-color:var(--accent)}
+.inp.n{flex:none;width:110px;text-align:center}
+.line{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:10px}
+.files{border:1px solid var(--line);border-radius:12px;margin-top:12px;max-height:220px;overflow:auto;background:var(--surface)}
+.files label{display:flex;gap:12px;align-items:center;padding:11px 14px;border-bottom:1px solid var(--line);cursor:pointer}
+.files label:last-child{border-bottom:0}
+.files input{width:20px;height:20px;flex:none}
+.files span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+table.best{width:100%;border-collapse:collapse;margin-top:8px;font-size:15.5px}
+table.best th{text-align:left;font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-3);padding:8px 10px 8px 0;border-bottom:1px solid var(--line-2)}
+table.best td{padding:10px 10px 10px 0;border-bottom:1px solid var(--line);vertical-align:top}
+table.best td:first-child{font-weight:600}
+table.best .n{color:var(--ink-3)}
+
+dialog{border:0;border-radius:20px;padding:0;background:var(--surface);color:var(--ink);box-shadow:0 30px 80px -20px rgba(0,0,0,.5);width:min(620px,calc(100vw - 32px));max-height:calc(100vh - 40px)}
+dialog::backdrop{background:rgba(30,20,10,.5)}
+.dlg{padding:26px;display:flex;flex-direction:column;max-height:calc(100vh - 40px);overflow:auto}
+.dlg .foot{display:flex;gap:10px;justify-content:flex-end;margin-top:22px;flex-wrap:wrap}
+#dAdd{width:min(760px,calc(100vw - 32px))}
+.dirs{flex:none;height:min(300px,36vh);overflow:auto;border:1px solid var(--line);border-radius:12px;margin-top:12px}
+.dirs button{display:flex;align-items:center;gap:12px;width:100%;text-align:left;min-height:46px;padding:0 16px;border:0;border-bottom:1px solid var(--line);background:transparent;cursor:pointer}
+.dirs button:hover{background:var(--surface-2)}
+.fico{flex:none;width:22px;height:16px;border-radius:3px;background:var(--cand);opacity:.55;position:relative}
+.fico::before{content:"";position:absolute;left:0;top:-4px;width:10px;height:5px;border-radius:3px 3px 0 0;background:inherit}
+.hint{position:relative;flex:none;display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;border:1.5px solid var(--line-2);color:var(--ink-3);font:700 14px/1 var(--sans);cursor:help;letter-spacing:0;text-transform:none}
+.hint:hover,.hint:focus{border-color:var(--accent);color:var(--accent);outline:0}
+.tip{display:none;position:absolute;z-index:5;top:calc(100% + 8px);left:-12px;width:min(400px,76vw);padding:14px 16px;border-radius:12px;background:var(--ink);color:var(--bg);font:400 15px/1.45 var(--sans);text-align:left;box-shadow:var(--shadow);cursor:default}
+.tip b{font-weight:700}
+.tip .link{color:var(--bg)}
+.hint.r .tip{left:auto;right:-12px}
+.hint::after{content:"";position:absolute;top:100%;left:-12px;width:80px;height:10px}
+.hint:hover .tip,.hint:focus .tip,.hint:focus-within .tip{display:block}
+.chip.has{cursor:pointer}
+.chip.has:hover{background:var(--accent-soft)}
+.cnt{font:700 13.5px/1 var(--sans);background:var(--sure-soft);color:var(--sure);border-radius:999px;padding:5px 9px}
+.srcs{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:16px}
+.src{padding:14px 10px;border-radius:var(--radius);border:1.5px solid var(--line-2);background:var(--surface);cursor:pointer;text-align:center}
+.src b{display:block;font-size:17.5px}
+.src span{color:var(--ink-3);font-size:14px}
+.src.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset;background:var(--accent-soft)}
+.pane{margin-top:18px}
+.switch{position:relative;flex:none;width:58px;height:32px;cursor:pointer}
+.switch input{position:absolute;opacity:0;inset:0;width:100%;height:100%;margin:0;cursor:pointer}
+.switch i{position:absolute;inset:0;border-radius:999px;background:var(--line-2);transition:background .15s}
+.switch i::after{content:"";position:absolute;left:4px;top:4px;width:24px;height:24px;border-radius:50%;background:var(--surface);transition:transform .15s}
+.switch input:checked+i{background:var(--sure)}
+.switch input:checked+i::after{transform:translateX(26px)}
+.switch input:focus-visible+i{outline:3px solid var(--focus);outline-offset:2px}
+pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
+#viewer{width:min(1200px,calc(100vw - 24px));height:calc(100vh - 24px);max-height:none}
+#viewer .dlg{height:100%;max-height:none;padding:16px}
+#viewer .pg{flex:1;overflow:auto;background:var(--sunk);border-radius:10px;margin-top:12px;text-align:center}
+#viewer img{max-width:100%}
+#viewer img.zoom{max-width:none}
+#off{position:fixed;inset:0;background:var(--bg);display:grid;place-items:center;text-align:center;padding:30px;z-index:10}
+</style>
+</head>
+<body>
+<aside>
+  <div class="logo"><img src="/logo.png" alt="DeepHoard"></div>
+  <nav id="nav">
+    <button data-v="home"><span data-t="nav_home"></span><span class="count num" id="navN" hidden></span></button>
+    <button data-v="agent"><span data-t="nav_agent"></span></button>
+    <button data-v="set"><span data-t="nav_set"></span></button>
+  </nav>
+  <div class="foot-a"><span data-t="author"></span> <button class="link" data-open="contact">Денис Градов</button></div>
+</aside>
+
+<div id="scroll"><main id="main">
+  <div id="wizTop"><div class="logo"><img src="/logo.png" alt="DeepHoard"></div><div class="dots" id="wizDots"></div></div>
+  <section id="vBoot"><p class="muted" data-t="boot"></p></section>
+
+  <!-- first run: language, what the program is -->
+  <section id="vLang" hidden>
+    <h1>Мова / Language / Taal</h1>
+    <div class="langs sect" id="wzLang" style="margin-top:26px">
+      <button class="choice" data-lang="uk">Українська</button>
+      <button class="choice" data-lang="en">English</button>
+      <button class="choice" data-lang="nl">Nederlands</button>
+    </div>
+  </section>
+  <section id="vAbout" hidden>
+    <h1 data-t="wz_h"></h1>
+    <p class="lead" data-t="wz_lead"></p>
+    <ol class="todo"><li><div><b data-t="wz_1"></b></div></li><li><div><b data-t="wz_2"></b></div></li><li><div><b data-t="wz_3"></b></div></li></ol>
+    <p class="muted" style="margin-top:14px" data-t="wz_local"></p><p class="muted" style="margin-top:6px" data-t="wz_agent"></p>
+    <div class="go"><button class="btn primary big" id="wzNext" data-t="next"></button><button class="btn ghost" data-back="lang" data-t="back"></button></div>
+  </section>
+  <section id="vDone" hidden>
+    <div class="okmark">✓</div>
+    <h1 data-t="wz_done_h"></h1>
+    <p class="lead" data-t="wz_done"></p>
+    <div class="go"><button class="btn primary big" id="wzStart" data-t="wz_start"></button></div>
+  </section>
+
+  <!-- first run -->
+  <section id="vSetup" hidden>
+    <div id="suAsk">
+      <h1 data-t="su_h"></h1>
+      <div class="sect" id="suDev" style="margin-top:26px"></div>
+      <div class="sect" id="suDiskBox"><p class="label" data-t="su_inst"></p><p id="suLead0" data-t="su_lead"></p><p class="muted" id="suDisk" style="margin-top:6px"></p></div>
+      <div class="go"><button class="btn primary big" id="suGo"></button><button class="btn ghost" id="suBack" data-back="about" data-t="back"></button><span class="muted small" id="suWhy"></span></div>
+    </div>
+    <div id="suRun" hidden>
+      <h1 id="suTitle"></h1>
+      <p class="lead" id="suLead"></p>
+      <div class="card sect"><ul class="steps" id="suSteps"></ul></div>
+      <p class="muted small" id="suLine" style="margin-top:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></p>
+      <p style="margin-top:6px"><button class="link small" data-log data-t="lg_h"></button></p>
+      <div class="err" id="suErr" hidden>
+        <span data-t="su_err"></span>
+        <div class="go" style="margin-top:14px"><button class="btn primary" id="suRetry" data-t="retry"></button><button class="btn" data-open="contact" data-t="write_author"></button></div>
+        <details><summary data-t="details"></summary><pre id="suLog"></pre></details>
+      </div>
+    </div>
+  </section>
+
+  <!-- the reading model is not there -->
+  <section id="vModel" hidden>
+    <h1 data-t="mo_h"></h1>
+    <p class="lead" data-t="mo_lead"></p>
+    <ol class="todo">
+      <li><div><b data-t="mo_1"></b><div class="path" id="moLink"></div><button class="btn primary" data-open="contact" data-t="write_author"></button></div></li>
+      <li><div><b data-t="mo_2"></b><div class="path" id="moPath"></div><button class="btn" data-open="models" data-t="open_folder"></button></div></li>
+      <li><div><b data-t="mo_3"></b><div style="margin-top:8px"><button class="btn" id="moCheck" data-t="check"></button></div><p class="small" id="moMsg" style="margin-top:8px;color:var(--bad)"></p></div></li>
+    </ol>
+  </section>
+  <div id="wizFoot"><span data-t="author"></span> <button class="link" data-open="contact">Денис Градов</button></div>
+
+  <!-- home: surnames and the one list of books -->
+  <section id="vHome" hidden>
+    <div class="head"><h1 data-t="q_h"></h1><span class="hint" tabindex="0">?<span class="tip" data-t="q_tip"></span></span></div>
+    <div style="margin-top:18px">
+      <div class="field" id="qField"><span id="qChips" style="display:contents"></span><input id="qIn" autocomplete="off" spellcheck="false" maxlength="60"></div>
+      <p class="small" id="qMsg" style="margin-top:8px;min-height:1.4em"></p>
+    </div>
+
+    <div class="sect" style="margin-top:22px">
+      <div class="head"><h2 data-t="b_h"></h2><span class="sp"></span><button class="btn sm ghost" id="allBtn" data-t="b_all" hidden></button><button class="btn sm ghost" id="tblBtn" data-open="finds" data-t="b_table" hidden></button><button class="btn primary" id="addBtn" data-t="b_add"></button></div>
+      <div id="bRun"></div>
+      <div id="bQueue"></div>
+      <div id="bDone"></div>
+    </div>
+  </section>
+
+  <!-- finds -->
+  <section id="vFinds" hidden>
+    <button class="btn sm ghost" id="fiBack" style="margin-left:-16px" data-t="fi_back"></button>
+    <div class="head" style="margin-top:8px"><h1 id="fiTitle"></h1><span class="hint" tabindex="0">?<span class="tip" data-t="fi_note"></span></span></div>
+    <div class="tabs" id="fiTabs"></div>
+    <label class="small muted" style="display:inline-flex;gap:8px;align-items:center;margin-top:8px;cursor:pointer"><input type="checkbox" id="fiAll" style="width:18px;height:18px"> <span data-t="fi_all"></span></label>
+    <div id="fiCards"></div>
+  </section>
+
+  <!-- agent -->
+  <section id="vAgent" hidden>
+    <h1 data-t="ag_h"></h1>
+    <p class="lead" data-t="ag_lead"></p>
+    <ul class="rules" style="margin-top:14px;font-size:16.5px"><li data-t="ag_h1"></li><li data-t="ag_h2"></li><li data-t="ag_h3"></li></ul>
+    <div class="card sect" id="agBox" style="margin-top:22px"></div>
+    <div class="sect">
+      <div class="head"><h2 data-t="ag_best_l"></h2><span class="hint" tabindex="0">?<span class="tip" data-t="ag_tip"></span></span><span class="sp"></span><button class="btn sm" data-open="bench" data-t="ag_bench"></button></div>
+      <p class="small muted" style="margin-top:6px" data-t="ag_date"></p>
+      <table class="best"><thead><tr><th data-t="ag_th1"></th><th data-t="ag_th2"></th><th data-t="ag_th3"></th></tr></thead><tbody id="agBest"></tbody></table>
+    </div>
+  </section>
+
+  <!-- settings -->
+  <section id="vSet" hidden>
+    <h1 data-t="nav_set"></h1>
+    <div class="sect"><p class="label" data-t="se_lang"></p><div class="seg" id="seLang"><button data-lang="uk">Українська</button><button data-lang="en">English</button><button data-lang="nl">Nederlands</button></div></div>
+    <div class="sect"><p class="label" data-t="dev_label"></p><div id="seDev"></div></div>
+    <div class="sect"><p class="label" data-t="se_pow"></p><div class="seg" id="sePow"></div><p class="small muted" id="sePowT" style="margin-top:8px"></p></div>
+    <div class="sect"><p class="label" data-t="se_lean_l"></p><div class="head"><label class="switch"><input type="checkbox" id="seLean"><i></i></label><span data-t="se_lean"></span><span class="hint" tabindex="0">?<span class="tip" data-t="se_lean_t"></span></span></div></div>
+    <div class="sect"><p class="label">FamilySearch</p><div class="line" id="seFs" style="margin-top:0"></div></div>
+    <div class="sect"><p class="label" data-t="se_about_l"></p>
+      <p data-t="se_about"></p>
+      <p style="margin-top:8px" data-t="se_oss"></p>
+      <p style="margin-top:8px"><span data-t="author"></span> <b>Денис Градов</b>. <button class="link" data-open="contact" data-t="se_tg"></button> · <button class="link" data-open="github" data-t="se_gh"></button> · <button class="link" data-log data-t="lg_h"></button></p>
+      <p class="small muted" id="seLink" style="margin-top:6px"></p>
+    </div>
+    <div class="go"><button class="btn danger" id="seQuit" data-t="se_quit"></button></div>
+  </section>
+</main></div>
+
+<!-- add books -->
+<dialog id="dAdd"><div class="dlg">
+  <div class="head"><h2 data-t="ad_h"></h2><span class="hint" tabindex="0">?<span class="tip" data-t="ad_tip"></span></span></div>
+  <div class="srcs">
+    <button class="src" data-src="folder"><b data-t="src_folder"></b><span data-t="src_folder_t"></span></button>
+    <button class="src" data-src="wiki"><b data-t="src_wiki"></b><span data-t="src_wiki_t"></span></button>
+    <button class="src" data-src="fs"><b>FamilySearch</b><span data-t="src_fs_t"></span></button>
+  </div>
+
+  <div class="pane" id="gFolder" hidden>
+    <div style="display:flex;gap:8px;align-items:center"><button class="btn sm" id="dUp" data-t="f_up"></button><button class="btn sm" id="dHome" data-t="f_home"></button><div class="path" id="dPath" style="flex:1;margin:0"></div></div>
+    <div class="dirs" id="dDirs"></div>
+    <p class="small" id="dMsg" style="margin-top:8px;min-height:1.4em"></p>
+    <div class="line" style="margin-top:0"><button class="btn primary" id="dOk" data-t="f_add"></button><span class="small muted" id="dInfo"></span></div>
+  </div>
+
+  <div class="pane" id="gWiki" hidden>
+    <div class="head"><b data-t="w_lab"></b><span class="hint" tabindex="0">?<span class="tip" data-t="w_tip"></span></span></div>
+    <div class="line"><input class="inp" id="wUrl" placeholder="https://commons.wikimedia.org/wiki/File:..." autocomplete="off" spellcheck="false"><button class="btn" id="wCheck" data-t="check"></button></div>
+    <p class="small" id="wMsg" style="margin-top:8px;min-height:1.4em"></p>
+    <div id="wRes" hidden><div class="files" id="wFiles"></div><div class="line"><button class="btn primary" id="wGo" data-t="to_list"></button><span class="muted small" id="wSum"></span></div></div>
+  </div>
+
+  <div class="pane" id="gFs" hidden>
+    <div class="err" style="margin-top:0"><span data-t="fs_warn"></span>
+      <label style="display:flex;gap:10px;align-items:center;margin-top:10px;cursor:pointer;font-weight:600"><input type="checkbox" id="fsRisk" style="width:20px;height:20px"> <span data-t="fs_risk"></span></label></div>
+    <div class="line" id="fsLogin" style="margin-top:16px"></div>
+    <div class="head" style="margin-top:18px"><b data-t="fs_lab"></b><span class="hint" tabindex="0">?<span class="tip" data-t="fs_tip"></span></span></div>
+    <div class="line"><input class="inp" id="fUrl" placeholder="007801098" autocomplete="off" spellcheck="false"><button class="btn" id="fCheck" data-t="check"></button></div>
+    <p class="small" id="fsMsg" style="margin-top:8px;min-height:1.4em"></p>
+    <div id="fRes" hidden>
+      <div class="head"><b id="fInfoN"></b><span class="hint" tabindex="0">?<span class="tip" data-t="fs_range"></span></span></div>
+      <div class="line"><span data-t="fs_from"></span> <input class="inp n num" id="fFrom" inputmode="numeric"> <span data-t="fs_to"></span> <input class="inp n num" id="fTo" inputmode="numeric"><button class="btn primary" id="fGo" data-t="to_list"></button></div>
+      <p id="fTime" class="small" style="margin-top:8px"></p>
+    </div>
+  </div>
+  <div class="foot"><button class="btn" id="adClose" data-t="close"></button></div>
+</div></dialog>
+
+<dialog id="dFs"><div class="dlg">
+  <h2 data-t="fp_h"></h2><p class="lead" data-t="fp_lead" style="font-size:17px"></p>
+  <ol class="todo">
+    <li><div><b data-t="fp_s1"></b><div style="margin-top:8px"><button class="btn sm" data-open="fs_home" data-t="fp_open"></button></div></div></li>
+    <li><div><b id="fpS2"></b><div id="fpP1"></div></div></li>
+    <li><div><b data-t="fp_s3"></b><div id="fpP2"></div></div></li>
+    <li><div><b data-t="fp_s4"></b><div id="fpP3"></div></div></li>
+    <li><div><b id="fpS5"></b><div id="fpP4"></div></div></li>
+    <li><div><b data-t="fp_s6"></b><div class="field" style="margin-top:8px"><input id="fpIn" type="password" autocomplete="off" spellcheck="false"></div>
+      <p class="small" id="fpMsg" style="margin-top:8px;color:var(--bad);min-height:1.4em"></p><button class="btn primary" id="fpGo" data-t="fp_go"></button></div></li>
+  </ol>
+  <p class="muted small" data-t="fp_note"></p><p class="muted small" id="fpSaf" data-t="fp_saf" style="margin-top:6px" hidden></p>
+  <div class="foot"><button class="btn" id="fpNo" data-t="close"></button></div>
+</div></dialog>
+<dialog id="dPic"><div class="dlg"><div id="picBig"></div><div class="foot"><button class="btn primary" id="picNo" data-t="close"></button></div></div></dialog>
+
+<dialog id="dLog"><div class="dlg">
+  <h2 data-t="lg_h"></h2><p class="muted" data-t="lg_t"></p>
+  <pre id="lgText" style="max-height:52vh"></pre>
+  <div class="foot"><button class="btn" id="lgNo" data-t="close"></button><button class="btn primary" id="lgCopy" data-t="ag_copy"></button></div>
+</div></dialog>
+
+<dialog id="dAsk"><div class="dlg">
+  <h2 id="aTitle"></h2><p class="lead" id="aText" style="font-size:17px"></p>
+  <div class="foot"><button class="btn" id="aNo" data-t="cancel"></button><button class="btn primary" id="aYes"></button></div>
+</div></dialog>
+
+<dialog id="viewer"><div class="dlg">
+  <div style="display:flex;gap:10px;align-items:center"><h3 id="vwT" style="flex:1"></h3><button class="btn sm" id="vwZoom"></button><button class="btn sm primary" id="vwClose" data-t="close"></button></div>
+  <div class="pg"><img id="vwImg" alt=""></div>
+</div></dialog>
+
+<div id="off" hidden><div><h1 data-t="off_h"></h1><p class="lead" id="offT"></p></div></div>
+
+<script>
+(function () {
+  'use strict';
+  // ------------------------------------------------------------ texts: [Ukrainian, English]
+  var L = {
+    nav_home: ['Головна', 'Home', 'Start'],
+    nav_agent: ['Агент', 'Agent', 'Agent'],
+    nav_set: ['Налаштування', 'Settings', 'Instellingen'],
+    author: ['Автор:', 'Author:', 'Auteur:'],
+    boot: ['Запускаємо…', 'Starting…', 'Bezig met starten…'],
+    rec: ['Рекомендовано', 'Recommended', 'Aanbevolen'],
+    cancel: ['Скасувати', 'Cancel', 'Annuleren'],
+    close: ['Закрити', 'Close', 'Sluiten'],
+    ok: ['Зрозуміло', 'Got it', 'Begrepen'],
+    check: ['Перевірити', 'Check', 'Controleren'],
+    retry: ['Спробувати ще раз', 'Try again', 'Opnieuw proberen'],
+    write_author: ['Написати автору', 'Write to the author', 'Schrijf de auteur'],
+    details: ['Подробиці для автора', 'Details for the author', 'Details voor de auteur'],
+    open_folder: ['Відкрити цю папку', 'Open this folder', 'Deze map openen'],
+    counting: ['рахуємо…', 'counting…', 'bezig met tellen…'],
+    err: ['Помилка', 'Error', 'Fout'],
+    no_answer: ['Програма не відповідає. Спробуйте ще раз.', 'The program is not responding. Try again.', 'Het programma reageert niet. Probeer het opnieuw.'],
+    failed: ['Не вийшло', 'It did not work', 'Het is niet gelukt'],
+    su_time: ['Зазвичай 15-50 хвилин, минуло {0} хв.', 'Usually 15-50 minutes, {0} min so far.', 'Meestal 15-50 minuten, tot nu toe {0} min.'],
+    stt_uv: ['кілька секунд', 'a few seconds', 'enkele seconden'],
+    stt_main: ['5-20 хв', '5-20 min', '5-20 min'],
+    stt_rf: ['5-15 хв', '5-15 min', '5-15 min'],
+    stt_models: ['5-20 хв', '5-20 min', '5-20 min'],
+    su_inst: ['Встановлення', 'Installation', 'Installatie'],
+    su_h: ['На чому шукати?', 'What should run the search?', 'Waarmee zoeken?'],
+    next: ['Далі', 'Next', 'Volgende'],
+    back: ['Назад', 'Back', 'Terug'],
+    wz_h: ['Пошук прізвищ у старих книгах', 'Surname search in old books', 'Achternamen zoeken in oude boeken'],
+    wz_lead: ['DeepHoard читає скани рукописних метричних книг і показує рядки, де написано потрібне прізвище.', 'DeepHoard reads scans of handwritten parish registers and shows the lines where the surname you need is written.', 'DeepHoard leest scans van handgeschreven kerkboeken en toont de regels waar de gezochte achternaam staat.'],
+    wz_1: ['Додаєте книги: з папки, Вікісховища або FamilySearch', 'You add books: from a folder, Wikimedia Commons or FamilySearch', 'U voegt boeken toe: uit een map, Wikimedia Commons of FamilySearch'],
+    wz_2: ['Вписуєте прізвища', 'You type the surnames', 'U typt de achternamen'],
+    wz_3: ['Перевіряєте знахідки на зображенні сторінки', 'You check the finds on the image of the page', 'U controleert de vondsten op de afbeelding van de pagina'],
+    wz_local: ['Усе працює на вашому комп\'ютері. Скани нікуди не надсилаються.', 'Everything runs on your computer. The scans are not sent anywhere.', 'Alles draait op uw computer. De scans worden nergens naartoe gestuurd.'],
+    wz_agent: ['Роботу можна доручити ШІ-агенту (Claude Code, Codex та інші): він сам керуватиме програмою. Як підключити - у вкладці «Агент».', 'You can hand the work to an AI agent (Claude Code, Codex and others): it will run the program itself. How to connect one is in the Agent tab.', 'U kunt het werk aan een AI-agent overlaten (Claude Code, Codex en andere): die bedient het programma zelf. Hoe u die koppelt, staat op het tabblad Agent.'],
+    wz_done_h: ['Усе готово', 'All set', 'Alles is klaar'],
+    wz_done: ['Додайте першу книгу і впишіть прізвище.', 'Add your first book and type a surname.', 'Voeg uw eerste boek toe en typ een achternaam.'],
+    wz_start: ['Почати', 'Start', 'Beginnen'],
+    su_lead: ['Завантажимо близько 8 ГБ: зазвичай це 15-50 хвилин. Потрібен інтернет.', 'About 8 GB is downloaded: usually 15-50 minutes. Internet is needed.', 'Er wordt ongeveer 8 GB gedownload. Dat duurt meestal 15-50 minuten. Internet is nodig.'],
+    dev_label: ['На чому шукати', 'Search runs on', 'Waarmee wordt gezocht'],
+    su_go: ['Встановити', 'Install', 'Installeren'],
+    su_keep: ['Не закривайте це вікно. Комп\'ютером можна користуватися.', 'Do not close this window. You can keep using the computer.', 'Sluit dit venster niet. U kunt de computer gewoon blijven gebruiken.'],
+    su_err: ['<b>Не вдалося встановити.</b> Найчастіше причина - інтернет або брак місця на диску. Спробуйте ще раз: завантажене не пропаде.', '<b>The installation failed.</b> Most often the reason is the internet or a full disk. Try again: what is downloaded is kept.', '<b>De installatie is mislukt.</b> Meestal ligt het aan het internet of aan een volle schijf. Probeer het opnieuw: wat al gedownload is, blijft bewaard.'],
+    su_t_run: ['Встановлюємо', 'Installing', 'Bezig met installeren'],
+    su_t_err: ['Встановлення зупинилося', 'The installation stopped', 'De installatie is gestopt'],
+    su_here: ['Програма лежить тут:', 'The program is here:', 'Het programma staat hier:'],
+    su_free: ['Вільно {0} ГБ, потрібно {1} ГБ.', '{0} GB free, {1} GB needed.', '{0} GB vrij, {1} GB nodig.'],
+    su_low: ['<b>Мало місця.</b> Звільніть на цьому диску ще {0} ГБ.', '<b>Not enough space.</b> Free {0} GB more on this disk.', '<b>Te weinig ruimte.</b> Maak op deze schijf nog {0} GB vrij.'],
+    su_low2: ['Спершу звільніть місце на диску.', 'Free some disk space first.', 'Maak eerst schijfruimte vrij.'],
+    st_uv: ['Встановлювач', 'Installer', 'Installatieprogramma'],
+    st_main: ['Основні компоненти', 'Main components', 'Hoofdonderdelen'],
+    st_rf: ['Компоненти для пошуку рядків', 'Line detection components', 'Onderdelen voor het vinden van regels'],
+    st_models: ['Моделі', 'Models', 'Modellen'],
+    dev_card: ['Відеокарта {0}', 'Graphics card {0}', 'Videokaart {0}'],
+    dev_apple: ['Чип Apple', 'Apple chip', 'Apple-chip'],
+    dev_fast: ['Швидко', 'Fast', 'Snel'],
+    dev_cpu: ['Процесор', 'Processor', 'Processor'],
+    dev_cpu_t: ['У 10-20 разів повільніше. Лише якщо з відеокартою щось не так.', '10-20 times slower. Only if something is wrong with the graphics card.', '10-20 keer langzamer. Alleen als er iets mis is met de videokaart.'],
+    dev_cpu_only: ['Працює на будь-якому комп\'ютері, але повільно.', 'Works on any computer, but slowly.', 'Werkt op elke computer, maar langzaam.'],
+    dev_broken: ['Відеокарта є, але програма не може нею користуватися. Оновіть драйвер NVIDIA і перезапустіть програму.', 'There is a graphics card, but the program cannot use it. Update the NVIDIA driver and restart the program.', 'Er is een videokaart, maar het programma kan die niet gebruiken. Werk het NVIDIA-stuurprogramma bij en start het programma opnieuw.'],
+    dev_none: ['Швидкої відеокарти (NVIDIA або чип Apple) не знайдено. Пошук працюватиме, але одна книга може тривати кілька годин.', 'No fast graphics card (NVIDIA or an Apple chip) was found. The search will work, but one book can take several hours.', 'Geen snelle videokaart (NVIDIA of een Apple-chip) gevonden. Zoeken werkt wel, maar één boek kan enkele uren duren.'],
+    dev_busy_h: ['Зараз триває пошук', 'A search is running', 'Er wordt nu gezocht'],
+    dev_busy: ['Зміна запрацює з наступної книги або після «Зупинити» і «Продовжити».', 'The change applies from the next book, or after Stop and Resume.', 'De wijziging geldt vanaf het volgende boek, of na Stoppen en Hervatten.'],
+    mo_h: ['Потрібна модель читання', 'The reading model is needed', 'Het leesmodel is nodig'],
+    mo_lead: ['Це файли на 2,4 ГБ, без них програма не прочитає почерк. Їх видає автор програми.', 'These are 2.4 GB of files; without them the program cannot read handwriting. The author gives them out.', 'Dit zijn bestanden van 2,4 GB; zonder kan het programma geen handschrift lezen. De auteur verstrekt ze.'],
+    mo_1: ['Напишіть автору в Telegram', 'Write to the author in Telegram', 'Schrijf de auteur in Telegram'],
+    mo_2: ['Отримані файли покладіть у цю папку', 'Put the files you get into this folder', 'Zet de ontvangen bestanden in deze map'],
+    mo_3: ['Натисніть «Перевірити»', 'Press Check', 'Klik op Controleren'],
+    mo_no: ['Моделі в цій папці ще немає. У ній мають лежати файли model.safetensors і config.json.', 'The model is not in this folder yet. It must contain model.safetensors and config.json.', 'Het model staat nog niet in deze map. Er moeten model.safetensors en config.json in staan.'],
+    q_h: ['Кого шукаємо?', 'Who are we looking for?', 'Wie zoeken we?'],
+    q_ph: ['Иванов', 'Иванов', 'Иванов'],
+    q_ph2: ['Ще прізвище', 'One more surname', 'Nog een achternaam'],
+    q_lat: ['Латинські літери. Книги писані кирилицею, впишіть прізвище кирилицею.', 'Latin letters. The books are in Cyrillic: type the surname in Cyrillic.', 'Latijnse letters. De boeken zijn in cyrillisch schrift: typ de achternaam in het cyrillisch.'],
+    q_space: ['Лише прізвище, одним словом, без імені та по батькові.', 'The surname only, one word, no first name or patronymic.', 'Alleen de achternaam, één woord, zonder voornaam of vadersnaam.'],
+    q_chars: ['У прізвищі можуть бути лише літери та дефіс.', 'A surname may contain only letters and a hyphen.', 'Een achternaam mag alleen letters en een koppelteken bevatten.'],
+    q_short: ['Надто коротко: потрібно щонайменше 3 літери.', 'Too short: at least 3 letters are needed.', 'Te kort: minstens 3 letters zijn nodig.'],
+    q_long: ['Надто довго для прізвища.', 'Too long for a surname.', 'Te lang voor een achternaam.'],
+    q_many: ['Не більше 300 прізвищ.', 'No more than 300 surnames.', 'Niet meer dan 300 achternamen.'],
+    q_dup: ['«{0}» вже є у списку.', '"{0}" is already in the list.', '"{0}" staat al in de lijst.'],
+    q_ukr: ['Книги писані російською. Якщо не знайдеться, спробуйте російське написання.', 'The books are in Russian. If nothing is found, try the Russian spelling.', 'De boeken zijn in het Russisch. Wordt er niets gevonden, probeer dan de Russische schrijfwijze.'],
+    q_fem: ['Схоже на жіночу форму. Досить чоловічої: жіночу програма знайде сама.', 'This looks like a feminine form. The masculine one is enough: the feminine is found automatically.', 'Dit lijkt een vrouwelijke vorm. De mannelijke is genoeg: de vrouwelijke wordt vanzelf gevonden.'],
+    q_again: ['Збережено. Готові книги дошукаємо за новим прізвищем.', 'Saved. Finished books will be searched for the new surname.', 'Opgeslagen. Afgeronde boeken worden op de nieuwe achternaam doorzocht.'],
+    q_rm: ['Прибрати {0}', 'Remove {0}', '{0} verwijderen'],
+    b_h: ['Книги', 'Books', 'Boeken'],
+    b_add: ['Додати книги', 'Add books', 'Boeken toevoegen'],
+    b_empty_h: ['Книг ще немає', 'No books yet', 'Nog geen boeken'],
+    b_empty: ['Натисніть «Додати книги».', 'Press Add books.', 'Klik op Boeken toevoegen.'],
+    b_table: ['Таблиця знахідок', 'Table of finds', 'Tabel met vondsten'],
+    b_noq: ['Впишіть угорі хоча б одне прізвище - і пошук почнеться.', 'Type at least one surname above and the search starts.', 'Typ hierboven minstens één achternaam en het zoeken begint.'],
+    b_done: ['Готові', 'Done', 'Klaar'],
+    k_folder: ['Папка', 'Folder', 'Map'],
+    k_pdf: ['PDF', 'PDF', 'PDF'],
+    k_wiki: ['Вікісховище', 'Wikimedia Commons', 'Wikimedia'],
+    k_fs: ['FamilySearch', 'FamilySearch', 'FamilySearch'],
+    s_queued: ['у черзі', 'in the queue', 'in de wachtrij'],
+    s_noq: ['чекає на прізвища', 'waiting for surnames', 'wacht op achternamen'],
+    s_stopped: ['зупинено на {0}%', 'stopped at {0}%', 'gestopt op {0}%'],
+    s_stopped0: ['зупинено', 'stopped', 'gestopt'],
+    s_error: ['сталася помилка', 'an error occurred', 'er is een fout opgetreden'],
+    s_done: ['готово', 'done', 'klaar'],
+    s_stopping: ['зупиняємо…', 'stopping…', 'bezig met stoppen…'],
+    s_wait_dl: ['чекає на завантаження', 'waiting for download', 'wacht op download'],
+    s_pdf: ['розкладаємо на сторінки: {0}', 'splitting into pages: {0}', 'opsplitsen in pagina\'s: {0}'],
+    s_mb: ['завантажено {0} з {1}', 'downloaded {0} of {1}', '{0} van {1} gedownload'],
+    s_frames: ['кадрів {0} з {1}', 'frames {0} of {1}', 'beelden {0} van {1}'],
+    s_files: ['файлів {0} з {1}', 'files {0} of {1}', 'bestanden {0} van {1}'],
+    of: ['{0} з {1}', '{0} of {1}', '{0} van {1}'],
+    a_resume: ['Продовжити', 'Resume', 'Hervatten'],
+    a_stop: ['Зупинити', 'Stop', 'Stoppen'],
+    a_del: ['Видалити', 'Delete', 'Verwijderen'],
+    a_up: ['Вище', 'Move up', 'Omhoog'],
+    a_down: ['Нижче', 'Move down', 'Omlaag'],
+    r_search: ['шукаємо', 'searching', 'bezig met zoeken'],
+    r_again: ['Книгу вже прочитано. Дошукуємо в ній нові прізвища: це швидко.', 'The book is already read. Looking in it for the new surnames: this is quick.', 'Het boek is al gelezen. De nieuwe achternamen worden erin gezocht: dat gaat snel.'],
+    r_pause: ['пауза', 'paused', 'gepauzeerd'],
+    r_pdf: ['Розкладаємо PDF', 'Splitting the PDF into pages', 'PDF wordt opgesplitst'],
+    r_0: ['Завантажуємо сторінки', 'Downloading the pages', 'Pagina\'s downloaden'],
+    r_eta: ['Залишилось приблизно {0}', 'About {0} left', 'Nog ongeveer {0}'],
+    r_eta0: ['Рахуємо, скільки залишилось…', 'Working out the time left…', 'Resterende tijd wordt berekend…'],
+    b_all: ['Усі знахідки', 'All finds', 'Alle vondsten'],
+    i_h: ['Усе прочитано', 'Everything is read', 'Alles is gelezen'],
+    i_f: ['знахідок', 'finds', 'vondsten'],
+    i_books: ['Книг: {0}', 'Books: {0}', 'Boeken: {0}'],
+    i_pages: ['Сторінок: {0}', 'Pages: {0}', 'Pagina\'s: {0}'],
+    i_more: ['Додайте прізвище або книгу - пошук почнеться сам.', 'Add a surname or a book - the search starts by itself.', 'Voeg een achternaam of boek toe - het zoeken start vanzelf.'],
+    fi_org: ['Оригінал на сайті', 'Original on the site', 'Origineel op de site'],
+    se_lean_l: ['Місце на диску', 'Disk space', 'Schijfruimte'],
+    se_lean: ['Видаляти завантажені сторінки після пошуку', 'Delete downloaded pages after the search', 'Gedownloade pagina\'s na het zoeken verwijderen'],
+    se_lean_t: ['Лише для книг, які завантажила програма. Знахідки та сторінки для перегляду лишаються, оригінал відкривається на сайті.', 'Only for books the program downloaded. The finds and the pages for viewing stay; the original opens on the site.', 'Alleen voor boeken die het programma heeft gedownload. De vondsten en de pagina\'s om te bekijken blijven; het origineel opent op de site.'],
+    r_1: ['Готуємо сторінки', 'Preparing the pages', 'Pagina\'s voorbereiden'],
+    r_2: ['Шукаємо рядки', 'Finding the lines', 'Regels zoeken'],
+    r_3: ['Читаємо почерк', 'Reading the handwriting', 'Handschrift lezen'],
+    r_wait: ['чекає', 'waiting', 'wacht'],
+    r_ready: ['готово', 'done', 'klaar'],
+    r_note: ['Знахідки з\'являться, коли книга дійде до кінця. Вікно не закривайте: закрите вікно зупиняє пошук.', 'Finds appear when the book is finished. Keep the window open: closing it stops the search.', 'De vondsten verschijnen zodra het boek klaar is. Houd het venster open: sluiten stopt het zoeken.'],
+    e_search: ['Пошук зупинився через помилку. Натисніть «Спробувати ще раз»: він продовжить з того ж місця. Якщо не допоможе, ', 'The search stopped with an error. Press Try again: it goes on from the same place. If that does not help, ', 'Het zoeken is gestopt door een fout. Klik op Opnieuw proberen: het gaat verder waar het gebleven was. Helpt dat niet, '],
+    e_write: ['напишіть автору', 'write to the author', 'schrijf dan de auteur'],
+    del_h: ['Видалити книгу зі списку?', 'Remove the book from the list?', 'Het boek uit de lijst verwijderen?'],
+    del_own: ['«{0}»: знахідки зникнуть. Ваші скани залишаться на місці.', '"{0}": its finds will be gone. Your scans stay where they are.', '"{0}": de vondsten verdwijnen. Uw scans blijven staan waar ze zijn.'],
+    del_dl: ['«{0}»: знахідки й завантажені сторінки буде стерто з диска.', '"{0}": its finds and the downloaded pages will be erased from the disk.', '"{0}": de vondsten en de gedownloade pagina\'s worden van de schijf gewist.'],
+    stop_h: ['Зупинити?', 'Stop?', 'Stoppen?'],
+    stop_t: ['Зроблене збережеться. Потім можна натиснути «Продовжити», і робота піде з того ж місця.', 'What is done is kept. Later press Resume and the work goes on from the same place.', 'Wat al gedaan is, blijft bewaard. Klik later op Hervatten en het werk gaat verder waar het gebleven was.'],
+    min: ['хв', 'min', 'min'],
+    hr: ['год', 'h', 'u'],
+    lt1: ['< 1 хв', '< 1 min', '< 1 min'],
+    gb: ['ГБ', 'GB', 'GB'],
+    mb: ['МБ', 'MB', 'MB'],
+    pow_auto: ['Авто', 'Auto', 'Auto'],
+    pow_low: ['Тихо', 'Quiet', 'Stil'],
+    pow_half: ['Половина', 'Half', 'Half'],
+    pow_max: ['Максимум', 'Maximum', 'Maximaal'],
+    pow_pause: ['Пауза', 'Pause', 'Pauze'],
+    pow_auto_t: ['Поки ви за комп\'ютером - половина потужності, коли відійшли - вся.', 'Half power while you are at the computer, all of it when you are away.', 'Half vermogen zolang u aan de computer zit, vol vermogen als u weg bent.'],
+    pow_low_t: ['Повільно, комп\'ютер майже не відчує.', 'Slow; the computer hardly notices.', 'Langzaam; de computer merkt er bijna niets van.'],
+    pow_half_t: ['Половина потужності: можна працювати поруч.', 'Half power: you can work alongside.', 'Half vermogen: u kunt ernaast doorwerken.'],
+    pow_max_t: ['Найшвидше. Комп\'ютер може гальмувати.', 'Fastest. The computer may feel slow.', 'Het snelst. De computer kan traag aanvoelen.'],
+    pow_pause_t: ['Пошук чекає, поки ви не знімете паузу.', 'The search waits until you unpause it.', 'Het zoeken wacht tot u de pauze opheft.'],
+    pow_now: [' Зараз: {0}.', ' Now: {0}.', ' Nu: {0}.'],
+    now_max: ['максимум', 'maximum', 'maximaal'],
+    now_half: ['половина', 'half', 'half'],
+    now_low: ['тихо', 'quiet', 'stil'],
+    now_pause: ['пауза', 'pause', 'pauze'],
+    ad_h: ['Додати книги', 'Add books', 'Boeken toevoegen'],
+    to_list: ['Додати до списку', 'Add to the list', 'Aan de lijst toevoegen'],
+    src_folder: ['Папка', 'Folder', 'Map'],
+    src_folder_t: ['з цього комп\'ютера', 'on this computer', 'op deze computer'],
+    src_wiki: ['Вікісховище', 'Wikimedia', 'Wikimedia'],
+    src_wiki_t: ['за посиланням', 'by a link', 'via een link'],
+    src_fs_t: ['потрібен акаунт', 'an account is needed', 'account nodig'],
+    f_up: ['↑', '↑', '↑'],
+    f_home: ['Мої файли', 'My files', 'Mijn bestanden'],
+    f_add: ['Додати цю папку', 'Add this folder', 'Deze map toevoegen'],
+    f_pc: ['Цей комп\'ютер', 'This computer', 'Deze computer'],
+    f_img: ['зображень тут: {0}', 'images here: {0}', 'afbeeldingen hier: {0}'],
+    f_pdf: ['PDF тут: {0}', 'PDFs here: {0}', 'PDF\'s hier: {0}'],
+    f_nosub: ['Вкладених папок немає.', 'No folders inside.', 'Geen submappen.'],
+    f_none: ['У цій папці та в її підпапках немає сканів: ні зображень jpg чи png, ні PDF.', 'This folder and its subfolders contain no scans: no jpg or png images, no PDF.', 'In deze map en de submappen staan geen scans: geen jpg- of png-afbeeldingen en geen PDF.'],
+    f_many_h: ['Багато книг', 'Many books', 'Veel boeken'],
+    f_many: ['У цій папці книг: {0}. Усі стануть у чергу одна за одною. Це може тривати довго.', 'Books in this folder: {0}. All of them join the queue one after another. It can take long.', 'Boeken in deze map: {0}. Ze komen allemaal na elkaar in de wachtrij. Dat kan lang duren.'],
+    f_many_y: ['Додати всі', 'Add all', 'Alles toevoegen'],
+    w_checking: ['Перевіряємо…', 'Checking…', 'Controleren…'],
+    w_one: ['Знайдено файл.', 'One file found.', 'Eén bestand gevonden.'],
+    w_n: ['Знайдено файлів: {0}. Зніміть позначки з непотрібних.', 'Files found: {0}. Untick the ones you do not need.', 'Bestanden gevonden: {0}. Vink uit wat u niet nodig hebt.'],
+    w_sel: ['Вибрано: {0}, {1}', 'Chosen: {0}, {1}', 'Gekozen: {0}, {1}'],
+    w_pick: ['Позначте хоча б один файл.', 'Tick at least one file.', 'Vink minstens één bestand aan.'],
+    fs_warn: ['<b>Ризик для акаунта.</b> Правила <button class="link" data-open="fs_home">FamilySearch</button> забороняють завантажувати знімки програмами: акаунт можуть заблокувати. Програма качає повільно і зупиняється після першої відмови сайту.', '<b>Risk for the account.</b> The rules of <button class="link" data-open="fs_home">FamilySearch</button> forbid downloading images with programs: the account can be blocked. The program downloads slowly and stops at the first refusal of the site.', '<b>Risico voor het account.</b> De regels van <button class="link" data-open="fs_home">FamilySearch</button> verbieden het downloaden van afbeeldingen met programma\'s: het account kan worden geblokkeerd. Het programma downloadt langzaam en stopt bij de eerste weigering van de site.'],
+    fs_risk: ['Я розумію ризик і беру його на себе', 'I understand the risk and take it on myself', 'Ik begrijp het risico en neem het op mij'],
+    fs_in: ['Увійти у FamilySearch', 'Sign in to FamilySearch', 'Aanmelden bij FamilySearch'],
+    fs_ok: ['Вхід виконано', 'Signed in', 'Aangemeld'],
+    fs_out: ['Вийти', 'Sign out', 'Afmelden'],
+    fs_range: ['На одній плівці часто кілька книг. Номер кадру видно у вікні перегляду FamilySearch (поле «Image»): знайдіть, де ваша книга починається і закінчується.', 'One film often holds several books. The frame number is shown in the FamilySearch viewer (the Image field): find where your book starts and ends.', 'Op één film staan vaak meerdere boeken. Het beeldnummer staat in de viewer van FamilySearch (het veld Image): zoek waar uw boek begint en eindigt.'],
+    fp_lead: ['Увійдіть у FamilySearch у своєму браузері й скопіюйте програмі один рядок. Пароля програма не бачить.', 'Sign in to FamilySearch in your own browser and copy one line for the program. The program never sees the password.', 'Meld u aan bij FamilySearch in uw eigen browser en kopieer één regel voor het programma. Het programma ziet uw wachtwoord niet.'],
+    fp_s1: ['Увійдіть у FamilySearch у своєму браузері', 'Sign in to FamilySearch in your own browser', 'Meld u aan bij FamilySearch in uw eigen browser'],
+    fp_s2: ['На сторінці сайту натисніть праву кнопку миші й виберіть «Перевірити». Або натисніть {0}.', 'On a page of the site click the right mouse button and choose Inspect. Or press {0}.', 'Klik op een pagina van de site met de rechtermuisknop en kies Inspecteren. Of druk op {0}.'],
+    fp_ins: ['Перевірити (Inspect)', 'Inspect', 'Inspecteren'],
+    fp_s3: ['Угорі відкрийте вкладку Application. Не видно? Натисніть ».', 'At the top open the Application tab. Not there? Click ».', 'Open bovenaan het tabblad Application. Niet te zien? Klik op ».'],
+    fp_s4: ['Зліва розгорніть Cookies і натисніть https://www.familysearch.org', 'On the left expand Cookies and click https://www.familysearch.org', 'Vouw links Cookies uit en klik op https://www.familysearch.org'],
+    fp_s5: ['У рядку fssessionid двічі клацніть значення (Value) і скопіюйте його: {0}', 'In the row fssessionid double-click the value and copy it: {0}', 'Dubbelklik in de rij fssessionid op de waarde (Value) en kopieer die: {0}'],
+    fp_s6: ['Вставте значення сюди', 'Paste the value here', 'Plak de waarde hier'],
+    fp_note: ['Малюнки - схема: у вашому браузері вигляд може трохи відрізнятися, порядок той самий. У Firefox і Safari вкладка називається Storage. Значення - ключ до акаунта: нікому його не надсилайте.', 'The pictures are a sketch: your browser may look a little different, the order is the same. In Firefox and Safari the tab is called Storage. The value is a key to the account: do not send it to anyone.', 'De afbeeldingen zijn een schets: uw browser kan er iets anders uitzien, de volgorde is dezelfde. In Firefox en Safari heet het tabblad Storage. De waarde is een sleutel tot het account: stuur haar naar niemand.'],
+    fp_saf: ['У Safari спершу ввімкніть панель: Safari - Параметри - Додатково - «Показувати функції для веброзробників».', 'In Safari switch the panel on first: Safari - Settings - Advanced - Show features for web developers.', 'Zet in Safari eerst het paneel aan: Safari - Instellingen - Geavanceerd - Toon functies voor webontwikkelaars.'],
+    fp_zoom: ['Збільшити малюнок', 'Enlarge the picture', 'Afbeelding vergroten'],
+    fp_h: ['Вхід у FamilySearch', 'Sign in to FamilySearch', 'Aanmelden bij FamilySearch'],
+    fp_open: ['Відкрити FamilySearch', 'Open FamilySearch', 'FamilySearch openen'],
+    fp_go: ['Перевірити й зберегти', 'Check and save', 'Controleren en opslaan'],
+    fp_done_h: ['Вхід виконано', 'Signed in', 'Aangemeld'],
+    fp_done: ['Програма отримала вхід у FamilySearch. Можна додавати плівки.', 'The program has the FamilySearch sign-in. You can add films.', 'Het programma heeft de aanmelding bij FamilySearch. U kunt films toevoegen.'],
+    fs_from: ['з кадру', 'from frame', 'vanaf beeld'],
+    fs_to: ['по кадр', 'to frame', 'tot en met beeld'],
+    fs_film: ['Плівка {0}, кадрів: {1}', 'Film {0}, frames: {1}', 'Film {0}, beelden: {1}'],
+    fs_time: ['Кадрів: {0}, приблизно {1}.', 'Frames: {0}, about {1}.', 'Beelden: {0}, ongeveer {1}.'],
+    fs_bad: ['Кадри мають бути в межах від 1 до {0}.', 'Frames must be between 1 and {0}.', 'De beelden moeten tussen 1 en {0} liggen.'],
+    fs_tick: ['Спершу позначте вгорі, що розумієте ризик для свого акаунта.', 'First tick above that you understand the risk for your account.', 'Vink eerst hierboven aan dat u het risico voor uw account begrijpt.'],
+    fi_back: ['← Назад', '← Back', '← Terug'],
+    fi_note: ['Це машинне читання: воно підказує, де дивитися. Кожну знахідку перевірте очима на сторінці.<br><br><b>Упевнено</b> - майже напевно це прізвище. <b>Можливо</b> - схоже, варто глянути. <b>Слабко</b> - найчастіше інше слово.', 'This is machine reading: it tells you where to look. Check every find with your own eyes on the page.<br><br><b>Sure</b> - almost certainly this surname. <b>Maybe</b> - similar, worth a look. <b>Weak</b> - most often another word.', 'Dit is machinaal lezen: het wijst u waar u moet kijken. Controleer elke vondst met eigen ogen op de pagina.<br><br><b>Zeker</b> - vrijwel zeker deze achternaam. <b>Mogelijk</b> - lijkt erop, het bekijken waard. <b>Zwak</b> - meestal een ander woord.'],
+    fi_all: ['показати й слабкі збіги', 'show weak matches too', 'ook zwakke overeenkomsten tonen'],
+    lv_sure: ['упевнено', 'sure', 'zeker'],
+    lv_cand: ['можливо', 'maybe', 'mogelijk'],
+    lv_low: ['слабко', 'weak', 'zwak'],
+    fi_page: ['сторінка {0}', 'page {0}', 'pagina {0}'],
+    fi_split: [' · слово перенесене на наступний рядок', ' · the word is carried over to the next line', ' · het woord loopt door op de volgende regel'],
+    fi_trap: [' · схоже на інше слово', ' · looks like another word', ' · lijkt op een ander woord'],
+    fi_open: ['Відкрити сторінку', 'Open the page', 'Pagina openen'],
+    fi_none_h: ['Нічого не знайдено', 'Nothing found', 'Niets gevonden'],
+    fi_none: ['Упевнених збігів для цього прізвища в книзі немає.', 'There are no sure matches for this surname in the book.', 'Er zijn in het boek geen zekere overeenkomsten voor deze achternaam.'],
+    fi_weak: [' Можна глянути слабкі збіги: поставте позначку вище.', ' You can look at the weak matches: tick the box above.', ' U kunt de zwakke overeenkomsten bekijken: zet het vinkje hierboven aan.'],
+    fi_err: ['Не вдалося відкрити знахідки', 'The finds could not be opened', 'De vondsten konden niet worden geopend'],
+    vw_page: ['Сторінка {0}', 'Page {0}', 'Pagina {0}'],
+    zoom: ['Збільшити', 'Zoom in', 'Inzoomen'],
+    unzoom: ['Зменшити', 'Zoom out', 'Uitzoomen'],
+    ag_h: ['Агент', 'Agent', 'Agent'],
+    ag_lead: ['Агент - це ШІ, який робить усю роботу замість вас: сам шукає й додає книги, міняє прізвища та чергу, перевіряє знахідки.', 'An agent is an AI that does all the work for you: it finds and adds books, changes the surnames and the queue, checks the finds.', 'Een agent is een AI die al het werk voor u doet: hij zoekt en voegt boeken toe, wijzigt de achternamen en de wachtrij en controleert de vondsten.'],
+    ag_h1: ['<b>Який агент потрібен.</b> Той, що запускається на вашому комп\'ютері: Claude Code, Codex, Antigravity та подібні.', '<b>Which agent you need.</b> One that runs on your computer: Claude Code, Codex, Antigravity and the like.', '<b>Welke agent u nodig hebt.</b> Een agent die op uw computer draait: Claude Code, Codex, Antigravity en dergelijke.'],
+    ag_h2: ['<b>Що не підійде.</b> Чат у браузері (ChatGPT, сайт Claude): він не бачить програм на вашому комп\'ютері.', '<b>What will not work.</b> A chat in the browser (ChatGPT, the Claude site): it cannot see programs on your computer.', '<b>Wat niet werkt.</b> Een chat in de browser (ChatGPT, de site van Claude): die ziet de programma\'s op uw computer niet.'],
+    ag_h3: ['<b>Як почати.</b> Увімкніть доступ нижче, скопіюйте текст і вставте його агенту.', '<b>How to start.</b> Switch access on below, copy the text and paste it to the agent.', '<b>Hoe te beginnen.</b> Zet hieronder de toegang aan, kopieer de tekst en plak die bij de agent.'],
+    copied: ['Скопійовано', 'Copied', 'Gekopieerd'],
+    ag_best_l: ['Які моделі справляються найкраще', 'Which models do best', 'Welke modellen het best presteren'],
+    ag_th1: ['Завдання', 'Task', 'Taak'],
+    ag_th2: ['Найкраще', 'Best', 'Beste'],
+    ag_th3: ['Теж добре', 'Also good', 'Ook goed'],
+    ag_t1: ['Читати почерк з кадру', 'Reading handwriting from a frame', 'Handschrift lezen van een beeld'],
+    ag_t2: ['Знаходити потрібні сторінки', 'Finding the right pages', 'De juiste pagina\'s vinden'],
+    ag_t3: ['Зв\'язувати людей у родини', 'Linking people into families', 'Personen tot gezinnen koppelen'],
+    ag_t4: ['Не вигадувати', 'Not making things up', 'Niets verzinnen'],
+    ag_t5: ['Вибирати книги архіву', 'Choosing archive books', 'Archiefboeken kiezen'],
+    ag_t6: ['Усе дерево від початку до кінця', 'The whole tree end to end', 'De hele stamboom van begin tot eind'],
+    ag_b4: ['(на 8 завданнях із 31)', '(on 8 of 31 tasks)', '(op 8 van de 31 taken)'],
+    se_lang: ['Мова', 'Language', 'Taal'],
+    se_pow: ['Потужність під час пошуку', 'Power during the search', 'Vermogen tijdens het zoeken'],
+    se_about_l: ['Про програму', 'About', 'Over'],
+    se_about: ['DeepHoard шукає прізвища в сканах метричних книг. Усе працює на вашому комп\'ютері, скани нікуди не надсилаються. Знахідки зберігаються самі.', 'DeepHoard finds surnames in scans of parish registers. Everything runs on your computer; the scans are not sent anywhere. The finds are saved automatically.', 'DeepHoard zoekt achternamen in scans van kerkboeken. Alles draait op uw computer; de scans worden nergens naartoe gestuurd. De vondsten worden vanzelf opgeslagen.'],
+    se_tg: ['Написати в Telegram', 'Write in Telegram', 'Schrijven in Telegram'],
+    se_gh: ['Код на GitHub', 'Code on GitHub', 'Code op GitHub'],
+    lg_h: ['Журнал', 'Log', 'Logboek'],
+    lg_t: ['Якщо щось не працює, надішліть цей текст авторові.', 'If something does not work, send this text to the author.', 'Werkt er iets niet, stuur deze tekst dan naar de auteur.'],
+    se_quit: ['Вимкнути програму', 'Quit the program', 'Programma afsluiten'],
+    quit_h: ['Вимкнути програму?', 'Quit the program?', 'Programma afsluiten?'],
+    quit_busy: ['Зараз триває робота. Вона зупиниться, а після наступного запуску продовжиться з того ж місця.', 'Work is in progress. It will stop and resume from the same place after the next start.', 'Er wordt nu gewerkt. Het werk stopt en gaat na de volgende start verder waar het gebleven was.'],
+    quit_t: ['Щоб користуватися далі, запустіть DeepHoard знову.', 'To go on, start DeepHoard again.', 'Start DeepHoard opnieuw om verder te gaan.'],
+    quit_y: ['Вимкнути', 'Quit', 'Afsluiten'],
+    q_tip: ['<b>Одне прізвище, одним словом.</b> Після кожного натисніть Enter.<br><br>Пишіть російською, як у книзі, у чоловічій формі: Иванов, Шевченко. Відмінки, жіночу форму і стару орфографію (Иванова, Ивановымъ) програма знайде сама.<br><br>Інше написання (Градов і Гродов) додайте окремо.<br><br>Список один для всіх книг. Число біля прізвища - упевнені знахідки: натисніть, щоб переглянути.', '<b>One surname, one word.</b> Press Enter after each.<br><br>Write in Russian, as in the book, in the masculine form: Иванов, Шевченко. Cases, the feminine form and the old spelling (Иванова, Ивановымъ) are found automatically.<br><br>Add another spelling (Градов and Гродов) separately.<br><br>One list serves all books. The number next to a surname is its sure finds: click to look at them.', '<b>Eén achternaam, één woord.</b> Druk na elke naam op Enter.<br><br>Schrijf in het Russisch, zoals in het boek, in de mannelijke vorm: Иванов, Шевченко. Naamvallen, de vrouwelijke vorm en de oude spelling (Иванова, Ивановымъ) vindt het programma zelf.<br><br>Voeg een andere schrijfwijze (Градов en Гродов) apart toe.<br><br>Er is één lijst voor alle boeken. Het getal naast een achternaam is het aantal zekere vondsten: klik om ze te bekijken.'],
+    b_queue2: ['Черга', 'Queue', 'Wachtrij'],
+    b_queue_tip: ['Книги йдуть згори донизу. Перетягніть рядок або натисніть стрілку, щоб змінити порядок.', 'Books run from top to bottom. Drag a line or press an arrow to change the order.', 'De boeken worden van boven naar beneden verwerkt. Sleep een regel of klik op een pijl om de volgorde te wijzigen.'],
+    fi_all_h: ['Усі книги', 'All books', 'Alle boeken'],
+    fi_book: ['{0} · сторінка {1}', '{0} · page {1}', '{0} · pagina {1}'],
+    fi_n: ['Знахідки {0}', 'Finds {0}', 'Vondsten {0}'],
+    ad_tip: ['Скани - це фото сторінок метричних книг, сповідних відомостей чи ревізьких казок: файли jpg, png або PDF. Програма читає рукописні книги, писані російською (здебільшого до 1920-х років).', 'Scans are photographs of the pages of parish registers, confession lists or census revisions: jpg, png or PDF files. The program reads handwritten books in Russian (mostly before the 1920s).', 'Scans zijn foto\'s van pagina\'s uit kerkboeken, biechtlijsten of revisielijsten: jpg-, png- of PDF-bestanden. Het programma leest handgeschreven boeken in het Russisch (meestal van vóór de jaren 1920).'],
+    w_lab: ['Посилання на книгу', 'A link to the book', 'Link naar het boek'],
+    w_tip: ['У <button class="link" data-open="wiki">переліку архівів</button> відкрийте свій архів, фонд, опис і справу. На сторінці файлу книги (PDF) скопіюйте адресу з рядка браузера.<br><br>Можна дати й адресу категорії: програма покаже всі її файли.', 'In the <button class="link" data-open="wiki">list of archives</button> open your archive, fond, inventory and file. On the page of the book file (PDF) copy the address from the browser.<br><br>A category address works too: the program shows all its files.', 'Open in de <button class="link" data-open="wiki">lijst met archieven</button> uw archief, het fonds, de inventaris en het dossier. Kopieer op de pagina van het boekbestand (PDF) het adres uit de browser.<br><br>Het adres van een categorie kan ook: het programma toont dan alle bestanden erin.'],
+    fs_lab: ['Номер плівки або посилання на неї', 'The film number or a link to it', 'Het filmnummer of een link ernaar'],
+    fs_tip: ['У <button class="link" data-open="fs">каталозі FamilySearch</button> впишіть своє село чи місто, відкрийте книгу і натисніть фотоапарат біля плівки. Скопіюйте адресу з рядка браузера або номер плівки (7-9 цифр).<br><br>Ключ замість фотоапарата: плівку видно лише в читальнях FamilySearch.', 'In the <button class="link" data-open="fs">FamilySearch catalog</button> type your village or town, open the book and click the camera next to the film. Copy the address from the browser, or the film number (7-9 digits).<br><br>A key instead of a camera: the film is visible only in FamilySearch reading rooms.', 'Typ in de <button class="link" data-open="fs">catalogus van FamilySearch</button> uw dorp of stad, open het boek en klik op de camera naast de film. Kopieer het adres uit de browser, of het filmnummer (7-9 cijfers).<br><br>Een sleutel in plaats van een camera: de film is alleen te zien in leeszalen van FamilySearch.'],
+    ag_sw: ['Доступ для агента', 'Agent access', 'Toegang voor de agent'],
+    ag_paste: ['Скопіюйте цей текст і вставте агенту в чат або термінал:', 'Copy this text and paste it to the agent, in a chat or a terminal:', 'Kopieer deze tekst en plak die bij de agent, in een chat of een terminal:'],
+    ag_copy: ['Скопіювати текст', 'Copy the text', 'Tekst kopiëren'],
+    ag_off2: ['Увімкніть, щоб отримати текст для агента. Доступ лише з цього комп\'ютера.', 'Switch it on to get the text for the agent. Access is from this computer only.', 'Zet de toegang aan om de tekst voor de agent te krijgen. Toegang kan alleen vanaf deze computer.'],
+    ag_key_tip: ['У тексті є адреса з ключем: не публікуйте його. Вимкнули доступ - стара адреса перестає працювати назавжди, після ввімкнення буде нова.', 'The text contains an address with a key: do not publish it. Switching access off kills the old address for good; switching it on gives a new one.', 'In de tekst staat een adres met een sleutel: maak die niet openbaar. Zet u de toegang uit, dan werkt het oude adres nooit meer; bij het aanzetten krijgt u een nieuw adres.'],
+    ag_tip: ['<b>Що це.</b> Genealogy Agent Bench - відкритий тест: ШІ-агент отримує скани рукописних книг і має сам зібрати родовід. 31 завдання, 194 предки.<br><br><b>Як рахують.</b> +1 за правильного предка, -2 за хибного, якого агент назвав доведеним. У таблиці бали зі 100 за окремі вміння.<br><br><b>Застереження.</b> Більшість рядків - один прогін; еталон звіряли моделі, а не генеалог. Дешеві моделі (Claude Haiku, DeepSeek Flash, GPT-4o) почерк не читають: 6-30 балів.', '<b>What it is.</b> The Genealogy Agent Bench is an open test: an AI agent gets scans of handwritten books and has to build a family tree on its own. 31 tasks, 194 ancestors.<br><br><b>How it is scored.</b> +1 for a right ancestor, -2 for a wrong one the agent called proven. The table shows points out of 100 for separate skills.<br><br><b>Caveats.</b> Most rows are a single run; the reference was checked by models, not by a genealogist. Cheap models (Claude Haiku, DeepSeek Flash, GPT-4o) do not read handwriting: 6-30 points.', '<b>Wat het is.</b> De Genealogy Agent Bench is een open test: een AI-agent krijgt scans van handgeschreven boeken en moet zelf een stamboom opbouwen. 31 taken, 194 voorouders.<br><br><b>Hoe er wordt geteld.</b> +1 voor een juiste voorouder, -2 voor een onjuiste die de agent bewezen noemde. De tabel toont punten op 100 per vaardigheid.<br><br><b>Kanttekeningen.</b> De meeste rijen zijn één run; de referentie is gecontroleerd door modellen, niet door een genealoog. Goedkope modellen (Claude Haiku, DeepSeek Flash, GPT-4o) lezen geen handschrift: 6-30 punten.'],
+    ag_bench: ['Відкрити бенчмарк на GitHub', 'Open the benchmark on GitHub', 'Benchmark openen op GitHub'],
+    ag_date: ['Станом на 5 грудня 2026 року. Бали зі 100.', 'As of 5 December 2026. Points out of 100.', 'Stand per 5 december 2026. Punten op 100.'],
+    se_oss: ['Код відкритий. Хочете щось покращити - зробіть форк на <button class="link" data-open="github">GitHub</button> і надішліть pull request.', 'The code is open. Want to improve something? Fork it on <button class="link" data-open="github">GitHub</button> and send a pull request.', 'De code is open. Wilt u iets verbeteren? Maak een fork op <button class="link" data-open="github">GitHub</button> en stuur een pull request.'],
+    off_h: ['Програму вимкнено', 'The program is off', 'Het programma is afgesloten'],
+    off_t: ['Це вікно можна закрити. Щоб продовжити, запустіть DeepHoard знову.', 'You can close this window. To go on, start DeepHoard again.', 'U kunt dit venster sluiten. Start DeepHoard opnieuw om verder te gaan.'],
+    off_lost: ['Програма не відповідає. Якщо ви її закрили, запустіть DeepHoard знову.', 'The program is not responding. If you closed it, start DeepHoard again.', 'Het programma reageert niet. Hebt u het afgesloten, start DeepHoard dan opnieuw.'],
+  };
+  var PL = { book: [['книга', 'книги', 'книг'], ['book', 'books'], ['boek','boeken']] };
+  // messages of the program itself, for the English interface
+  var ERR_EN = [[/^Папку не знайдено: /, 'Folder not found: '], [/^У цій папці та в її підпапках немає сканів.*/, 'This folder and its subfolders hold no scans (jpg, png or PDF).'],
+    [/^Спершу увійдіть у FamilySearch.*/, 'Sign in to FamilySearch first (step 1).'], [/^Вставте посилання\.$/, 'Paste a link.'], [/^Це не схоже на сесію FamilySearch.*/, 'This does not look like a FamilySearch session. Copy the whole value of the fssessionid row.'],
+    [/^FamilySearch не прийняв цю сесію.*/, 'FamilySearch did not accept this session. Sign in on the site again and copy the value anew.'], [/^Спершу перевірте посилання на плівку\.$/, 'Check the film link first.'],
+    [/^Спершу зупиніть.*/, 'Stop it first.'], [/^Позначте хоча б один файл\.$/, 'Tick at least one file.'], [/^Для входу потрібен браузер.*/, 'Signing in needs the Chrome or Edge browser. Install one of them and try again.']];
+
+  
+  var LANGS = ['uk', 'en', 'nl'], LOC = ['uk-UA', 'en-US', 'nl-NL'];
+  var LANG = 0, $ = function (id) { return document.getElementById(id); };
+  function T(k) {
+    var e = L[k] || [k, k], s = e[LANG] || e[1], a = arguments;
+    return s.replace(/\{(\d)\}/g, function (_, i) { return a[+i + 1]; });
+  }
+  function plural(n, key) {
+    var f = PL[key][LANG] || PL[key][1];
+    if (LANG) return n === 1 ? f[0] : f[1];
+    var m = n % 100, k = n % 10; return (m > 10 && m < 20) ? f[2] : k === 1 ? f[0] : (k > 1 && k < 5) ? f[1] : f[2];
+  }
+  var S = null, VIEW = '', Q = null, qBusy = 0, CUR = null, RES = null, off = false, lost = 0, cache = {}, DRAG = null;
+  var nf = new Intl.NumberFormat('uk-UA');
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  // the phase of an animation is not a change: without this a running card would be drawn anew on every poll
+  function put(id, html) { var k = html.replace(/animation-delay:-\d+ms/g, ''); if (cache[id] !== k) { cache[id] = k; $(id).innerHTML = html; } }
+  function setLang(l) {
+    var n = Math.max(0, LANGS.indexOf(l));
+    if (n === LANG && cache._lang) return;
+    LANG = n; cache = { _lang: 1 }; document.documentElement.lang = LANGS[n]; nf = new Intl.NumberFormat(LOC[n]);
+    [].forEach.call(document.querySelectorAll('[data-t]'), function (e) { e.innerHTML = T(e.dataset.t); });
+    $('offT').textContent = T('off_t'); $('vwZoom').textContent = T('zoom');
+    [].forEach.call($('seLang').children, function (b) { b.className = b.dataset.lang === LANGS[n] ? 'on' : ''; });
+    put('agBest', bestHtml());
+    if (RES && VIEW === 'finds') showQuery(RES.q);
+  }
+  function api(url, body) {
+    return fetch(url, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-DeepHoard': '1' }, body: JSON.stringify(body) })
+      .catch(function () { throw new Error(T('no_answer')); })
+      .then(function (r) { return r.json().then(function (d) {
+        if (r.ok) return d;
+        var m = d.error || T('err');
+        if (LANG) ERR_EN.forEach(function (p) { m = m.replace(p[0], p[1]); });
+        throw new Error(m);
+      }); });
+  }
+  function dur(s) {
+    if (s == null) return T('counting');
+    if (s < 60) return T('lt1');
+    var m = Math.round(s / 60), h = Math.floor(m / 60);
+    return h ? h + ' ' + T('hr') + ' ' + (m % 60) + ' ' + T('min') : m + ' ' + T('min');
+  }
+  function mb(n) { return n >= 1e9 ? (n / 1e9).toFixed(1).replace('.', LANG === 1 ? '.' : ',') + ' ' + T('gb') : Math.max(1, Math.round(n / 1e6)) + ' ' + T('mb'); }
+  function ask(title, text, yes) {
+    return new Promise(function (ok) {
+      $('aTitle').textContent = title; $('aText').textContent = text; $('aYes').textContent = yes;
+      var d = $('dAsk'), done = function (v) { d.close(); ok(v); };
+      $('aYes').onclick = function () { done(true); }; $('aNo').onclick = function () { done(false); }; d.oncancel = function () { ok(false); };
+      d.showModal(); $('aNo').focus();
+    });
+  }
+  function oops(e) { ask(T('failed'), e.message, T('ok')); }
+  function live(x) { return x.status === 'running' || x.status === 'stopping'; }
+  function item(id) { return S.queue.filter(function (x) { return x.id === id; })[0]; }
+  function busy() { return S && S.queue.some(live); }
+
+  // ------------------------------------------------------------ views
+  var W = 'lang';                      // where the person is in the first-run screens: lang, about, dev, go
+  try { W = localStorage.getItem('dh_w') || 'lang'; } catch (e) {}
+  function setW(w) { W = w; try { localStorage.setItem('dh_w', w); } catch (e) {} if (S) render(); }
+  function forced() {
+    var i = S.install, work = i.status === 'running' || i.status === 'error';
+    if (!S.intro && !work) {
+      if (W === 'lang' || W === 'about') return W;
+      if (W === 'dev') return 'setup';
+    }
+    if (!i.ready || work) return 'setup';
+    if (!i.have.e10) return 'model';
+    if (!S.intro) return 'done';
+    return '';
+  }
+  function dots(f) {
+    var i = S.install, n = { lang: 0, about: 1, setup: i.status === 'running' || i.status === 'error' ? 3 : 2, model: 3, done: 4 }[f], h = '';
+    for (var k = 0; k < 5; k++) h += '<i' + (k <= n ? ' class="on"' : '') + '></i>';
+    return S.intro ? '' : h;
+  }
+  function show(v) {
+    VIEW = v;
+    ['Boot', 'Lang', 'About', 'Done', 'Setup', 'Model', 'Home', 'Finds', 'Agent', 'Set'].forEach(function (n) { $('v' + n).hidden = n.toLowerCase() !== v; });
+    $('main').className = v === 'finds' ? 'wide' : '';
+    var tab = v === 'agent' || v === 'set' ? v : 'home';
+    [].forEach.call($('nav').children, function (b) { b.className = b.dataset.v === tab ? 'on' : ''; });
+    $('scroll').scrollTo(0, 0);
+  }
+  function render() {
+    setLang(S.lang);
+    var f = forced();
+    document.body.className = f ? 'wiz' : '';
+    if (f) { if (VIEW !== f) show(f); put('wizDots', dots(f)); }
+    else if (!VIEW || ['boot', 'lang', 'about', 'done', 'setup', 'model'].indexOf(VIEW) >= 0) show('home');
+    var n = S.queue.filter(function (x) { return live(x) || x.status === 'queued'; }).length;
+    $('navN').hidden = !n; $('navN').textContent = n;
+    if (VIEW === 'setup') renderSetup();
+    if (VIEW === 'model') { $('moLink').textContent = S.contact; $('moPath').textContent = S.install.e10_dir; }
+    if (VIEW === 'home') renderHome();
+    if (VIEW === 'agent') renderAgent();
+    if (VIEW === 'set') renderSet();
+    if ($('dAdd').open) renderAdd();
+  }
+
+  // ------------------------------------------------------------ device
+  function devHtml() {
+    var d = S.device, h = '';
+    if (d.gpu) {
+      h += '<button class="choice' + (d.choice === 'gpu' ? ' on' : '') + '" data-dev="gpu"><span class="dot"></span><span class="t"><b>' + esc(d.gpu === 'mps' ? T('dev_apple') : T('dev_card', d.name)) + '</b><span>' + T('dev_fast') + '</span></span><span class="badge">' + T('rec') + '</span></button>';
+      h += '<button class="choice' + (d.choice === 'cpu' ? ' on' : '') + '" data-dev="cpu"><span class="dot"></span><span class="t"><b>' + T('dev_cpu') + '</b><span>' + T('dev_cpu_t') + '</span></span></button>';
+    } else {
+      h += '<button class="choice on" disabled><span class="dot"></span><span class="t"><b>' + T('dev_cpu') + '</b><span>' + esc(T('dev_cpu_only')) + '</span></span></button>';
+      h += '<div class="warn small">' + T(d.broken ? 'dev_broken' : 'dev_none') + '</div>';
+    }
+    return h;
+  }
+  function devClick(e) {
+    var b = e.target.closest('[data-dev]'); if (!b) return;
+    if (busy()) ask(T('dev_busy_h'), T('dev_busy'), T('ok'));
+    api('/api/device', { choice: b.dataset.dev }).then(pull);
+  }
+  $('suDev').onclick = devClick; $('seDev').onclick = devClick;
+
+  // ------------------------------------------------------------ first run
+  function renderSetup() {
+    var i = S.install, work = i.status === 'running' || i.status === 'error';
+    $('suAsk').hidden = work; $('suRun').hidden = !work;
+    if (!work) {
+      put('suDev', devHtml());
+      $('suDiskBox').hidden = i.ready; $('suBack').hidden = S.intro;
+      $('suGo').textContent = T(i.ready ? 'next' : 'su_go');
+      var low = !i.ready && i.free_gb != null && i.free_gb < i.need_gb;
+      put('suDisk', T('su_here') + ' <span class="muted">' + esc(i.root) + '</span><br>' + (i.free_gb == null ? '' :
+        T('su_free', nf.format(Math.floor(i.free_gb)), i.need_gb) + (low ? '<div class="err">' + T('su_low', Math.ceil(i.need_gb - i.free_gb)) + '</div>' : '')));
+      $('suGo').disabled = low; $('suWhy').textContent = low ? T('su_low2') : '';
+      return;
+    }
+    var err = i.status === 'error';
+    $('suTitle').textContent = T(err ? 'su_t_err' : 'su_t_run');
+    $('suLead').hidden = err;
+    $('suLead').textContent = T('su_keep') + ' ' + T('su_time', Math.floor(i.elapsed / 60));
+    put('suSteps', i.steps.map(function (s) {
+      var ic = s.status === 'done' ? '<span class="ic done">✓</span>' : s.status === 'run' ? '<span class="ic run"></span>' : s.status === 'error' ? '<span class="ic error">!</span>' : '<span class="ic"></span>';
+      return '<li class="' + s.status + '">' + ic + '<span style="flex:1">' + esc(T('st_' + s.id)) + '</span>' + (s.status === 'done' ? '' : '<span class="muted small">' + T('stt_' + s.id) + '</span>') +
+        (s.status === 'run' ? '<div class="live"><span class="bar' + (i.dl ? '' : ' any') + '"><i id="suBar"></i></span><span class="muted small num" id="suBarT"></span></div>' : '') + '</li>';
+    }).join(''));
+    // the running step always moves: megabytes while a file is downloaded, a moving stripe otherwise
+    if ($('suBar')) { $('suBar').style.width = i.dl ? Math.min(100, 100 * i.dl.done / Math.max(1, i.dl.total)).toFixed(1) + '%' : ''; $('suBarT').textContent = i.dl ? T('of', mb(i.dl.done), mb(i.dl.total)) : ''; }
+    $('suLine').textContent = err || i.dl ? '' : (i.log[i.log.length - 1] || '');
+    $('suErr').hidden = !err;
+    if (err) $('suLog').textContent = i.log.slice(-25).join('\n');
+  }
+  $('suGo').onclick = function () { if (S.install.ready) return setW('go'); W = 'go'; setW('go'); api('/api/install', {}).then(pull, oops); };
+  $('suRetry').onclick = function () { api('/api/install', {}).then(pull, oops); };
+  $('wzLang').onclick = function (e) { var b = e.target.closest('[data-lang]'); if (b) api('/api/lang', { lang: b.dataset.lang }).then(pull).then(function () { setW('about'); }, oops); };
+  $('wzNext').onclick = function () { setW('dev'); };
+  $('wzStart').onclick = function () { api('/api/intro', {}).then(pull, oops); };
+  document.addEventListener('click', function (e) { var b = e.target.closest('[data-back]'); if (b) setW(b.dataset.back); });
+  $('fpNo').onclick = function () { $('dFs').close(); };
+  $('picNo').onclick = function () { $('dPic').close(); };
+  $('dFs').addEventListener('click', function (e) { var b = e.target.closest('[data-pic]'); if (b) { $('picBig').innerHTML = fsPic(+b.dataset.pic); $('dPic').showModal(); } });
+  // sketches of the browser's developer panel for the four steps (drawn, not screenshots: they follow the theme and the language)
+  function fsPic(n) {
+    var hl = 'fill="none" stroke="var(--accent)" stroke-width="3" rx="6"';
+    var bar = function (x, y, w) { return '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="10" rx="5" fill="var(--line-2)"/>'; };
+    var txt = function (x, y, t, o) {
+      o = o || {};
+      return '<text x="' + x + '" y="' + y + '" font-size="' + (o.s || 15) + '" fill="var(--' + (o.c || 'ink') + ')"' + (o.b ? ' font-weight="700"' : '') + (o.m ? ' font-family="monospace"' : '') + '>' + esc(t) + '</text>';
+    };
+    var h = '<svg viewBox="0 0 640 290" xmlns="http://www.w3.org/2000/svg" font-family="sans-serif"><rect width="640" height="290" fill="var(--sunk)"/>';
+    if (n === 1) {
+      h += bar(30, 34, 300) + bar(30, 64, 220) + bar(30, 94, 260);
+      h += '<rect x="230" y="62" width="280" height="206" rx="8" fill="var(--surface)" stroke="var(--line-2)"/>';
+      h += bar(250, 90, 150) + bar(250, 122, 120) + bar(250, 154, 170) + bar(250, 186, 100);
+      h += '<line x1="240" y1="212" x2="500" y2="212" stroke="var(--line-2)"/>' + txt(252, 246, T('fp_ins'), { b: 1 }) + '<rect x="238" y="223" width="264" height="36" ' + hl + '/>';
+    } else if (n === 2) {
+      h += '<rect width="640" height="48" fill="var(--surface)"/><line x1="0" y1="48" x2="640" y2="48" stroke="var(--line-2)"/>';
+      h += txt(20, 30, 'Elements', { c: 'ink-2' }) + txt(104, 30, 'Console', { c: 'ink-2' }) + txt(180, 30, 'Sources', { c: 'ink-2' }) + txt(258, 30, 'Network', { c: 'ink-2' });
+      h += txt(342, 30, 'Application', { b: 1 }) + txt(456, 30, '\u00bb', { c: 'ink-2', s: 18 }) + '<rect x="330" y="8" width="112" height="32" ' + hl + '/>';
+      h += bar(30, 90, 320) + bar(30, 122, 240) + bar(30, 154, 280) + bar(30, 186, 200);
+    } else if (n === 3) {
+      h += '<rect width="250" height="290" fill="var(--surface)"/><line x1="250" y1="0" x2="250" y2="290" stroke="var(--line-2)"/>';
+      h += txt(18, 36, 'Storage', { c: 'ink-3', s: 13 }) + txt(32, 68, 'Local storage', { c: 'ink-2' }) + txt(32, 100, 'Session storage', { c: 'ink-2' }) + txt(32, 132, '\u25be Cookies', { b: 1 });
+      h += txt(50, 165, 'https://www.familysearch.org', { s: 13 }) + '<rect x="42" y="145" width="200" height="30" ' + hl + '/>';
+      h += bar(280, 60, 300) + bar(280, 92, 220) + bar(280, 124, 260);
+    } else {
+      h += txt(20, 34, 'Name', { c: 'ink-3', s: 13 }) + txt(240, 34, 'Value', { c: 'ink-3', s: 13 }) + '<line x1="0" y1="48" x2="640" y2="48" stroke="var(--line-2)"/><line x1="224" y1="0" x2="224" y2="290" stroke="var(--line-2)"/>';
+      h += bar(20, 72, 120) + bar(240, 72, 220) + bar(20, 106, 90) + bar(240, 106, 160);
+      h += txt(20, 150, 'fssessionid', { b: 1, m: 1 }) + txt(240, 150, 'p0-4f1c9a\u2026e27b', { m: 1 }) + '<rect x="230" y="127" width="270" height="36" ' + hl + '/>';
+      h += bar(20, 190, 140) + bar(240, 190, 260) + bar(20, 224, 100) + bar(240, 224, 180);
+    }
+    return h + '</svg>';
+  }
+  $('fpGo').onclick = function () {
+    var b = $('fpGo'); b.disabled = true; $('fpMsg').textContent = T('w_checking');
+    api('/api/fs/paste', { session: $('fpIn').value }).then(function () { $('fpIn').value = ''; $('dFs').close(); ask(T('fp_done_h'), T('fp_done'), T('ok')); return pull(); },
+      function (e) { $('fpMsg').textContent = e.message; }).then(function () { b.disabled = false; });
+  };
+  $('moCheck').onclick = function () { pull().then(function () { $('moMsg').textContent = S.install.have.e10 ? '' : T('mo_no'); }); };
+
+  // ------------------------------------------------------------ surnames: one list for all books, saved at once
+  function badQuery(q) {
+    if (/[A-Za-z]/.test(q)) return T('q_lat');
+    if (/\s/.test(q)) return T('q_space');
+    if (!/^[\p{L}]+(-[\p{L}]+)*$/u.test(q)) return T('q_chars');
+    if (q.length < 3) return T('q_short');
+    if (q.length > 40) return T('q_long');
+    return '';
+  }
+  function softQuery(q) {
+    if (/[єґЄҐ]/.test(q)) return T('q_ukr');
+    if (/(ова|ева|ёва|ина|іна|ская|цкая|ська|цька)$/i.test(q)) return T('q_fem');
+    return '';
+  }
+  function qMsg(t, bad) { $('qMsg').textContent = t; $('qMsg').style.color = bad ? 'var(--bad)' : 'var(--cand)'; $('qField').className = 'field' + (bad ? ' bad' : ''); }
+  function saveQ(note) {
+    qBusy++;
+    api('/api/queries', { queries: Q }).then(function () {
+      var again = S.queue.some(function (x) { return x.status === 'done'; });
+      if (note !== undefined) qMsg(note || (again && note === '' ? T('q_again') : ''), false);
+    }).catch(function (e) { qMsg(e.message, true); }).then(function () { qBusy--; return pull(); });
+  }
+  function addQuery() {
+    var parts = $('qIn').value.split(/[,;\n]+/).map(function (x) { return x.trim(); }).filter(Boolean), soft = '', n = 0;
+    if (!parts.length) return;
+    for (var k = 0; k < parts.length; k++) {
+      var q = parts[k], e = badQuery(q);
+      if (e) { qMsg(e, true); $('qIn').value = parts.slice(k).join(', '); break; }
+      if (Q.length >= 300) { qMsg(T('q_many'), true); break; }
+      if (Q.some(function (x) { return x.toLowerCase() === q.toLowerCase(); })) { soft = T('q_dup', q); continue; }
+      Q.push(q.charAt(0).toUpperCase() + q.slice(1)); n++;
+      soft = softQuery(q);
+      if (k === parts.length - 1) $('qIn').value = '';
+    }
+    if (k === parts.length) $('qIn').value = '';
+    renderQ();
+    if (n) saveQ(soft); else if (soft && k === parts.length) qMsg(soft, false);
+  }
+  function renderQ() {
+    put('qChips', Q.map(function (q, i) {
+      var n = S && S.found[q] ? S.found[q][0] : 0, any = S && S.found[q] && S.found[q][1];
+      return '<span class="chip' + (any ? ' has' : '') + '" data-q="' + esc(q) + '">' + esc(q) + (any ? '<b class="cnt num">' + n + '</b>' : '') + '<button data-i="' + i + '" aria-label="' + esc(T('q_rm', q)) + '">✕</button></span>';
+    }).join(''));
+    $('qIn').placeholder = T(Q.length ? 'q_ph2' : 'q_ph');
+  }
+  $('qField').onclick = function (e) {
+    var b = e.target.closest('button[data-i]'), c = e.target.closest('.chip.has');
+    if (b) { Q.splice(+b.dataset.i, 1); renderQ(); saveQ(); }
+    else if (c) return openFinds('', c.dataset.q);
+    $('qIn').focus();
+  };
+  $('qIn').onkeydown = function (e) {
+    if (e.key === 'Enter' || e.key === ',' || e.key === ';') { e.preventDefault(); addQuery(); }
+    else if (e.key === 'Backspace' && !this.value && Q.length) { Q.pop(); renderQ(); saveQ(); }
+  };
+  $('qIn').oninput = function () { if ($('qField').className !== 'field') qMsg('', false); };
+  $('qIn').onblur = function () { addQuery(); };
+
+  // ------------------------------------------------------------ the list of books
+  var POW = ['auto', 'low', 'half', 'max', 'pause'];
+  function powHtml() { return POW.map(function (p) { return '<button data-l="' + p + '" class="' + (S.power === p ? 'on' : '') + '">' + T('pow_' + p) + (p === 'auto' ? ' <span class="badge" style="height:22px;margin-left:4px">' + T('rec') + '</span>' : '') + '</button>'; }).join(''); }
+  function powText() { return T('pow_' + S.power + '_t') + (S.power === 'auto' ? T('pow_now', T('now_' + S.power_now)) : ''); }
+  function powClick(e) { var b = e.target.closest('[data-l]'); if (b) api('/api/power', { level: b.dataset.l }).then(pull); }
+  function stage(name, n, total, now, right) {
+    if (!total) return '<div class="stage"><span>' + name + '</span><span class="bar"><i style="width:0"></i></span><span class="r">' + T('r_wait') + '</span></div>';
+    var p = Math.min(100, 100 * n / total), done = n >= total, on = now && !done, any = on && !n;
+    // the running stage always moves; the animations keep their phase when the card is drawn again (every 2 s)
+    var t = Date.now(), d1 = 'animation-delay:-' + (t % 1000) + 'ms', d2 = 'animation-delay:-' + (t % 1600) + 'ms';
+    return '<div class="stage' + (on ? ' now' : '') + '"><span>' + (on ? '<i class="spn" style="' + d1 + '"></i>' : '') + name + '</span><span class="bar' + (done ? ' done' : any ? ' any' : '') + '"><i style="' + (any ? '' : 'width:' + p.toFixed(1) + '%;') + (on ? d2 : '') + '"></i></span><span class="r num">' + (done ? T('r_ready') : right || T('of', nf.format(n), nf.format(total))) + '</span></div>';
+  }
+  function stop0(j) { return j.status === 'stopping' || S.power_now === 'pause'; }
+  function etaHtml(s, off) { return off ? '' : '<p class="muted" style="margin:-4px 0 12px">' + (s == null ? T('r_eta0') : T('r_eta', dur(s))) + '</p>'; }
+  function runHtml(j) {
+    // the stage at work: the first one not finished (models load before its first page, so it may stand at 0 for a while)
+    var q = j.progress, act = stop0(j) ? '' : q.stage === 'pdf' ? 'pdf' : q.read > 0 || (q.seg > 0 && q.seg >= q.total) ? 'read' : q.seg > 0 || q.cut >= q.total ? 'seg' : 'cut';
+    var p = j.progress, c = 2 * Math.PI * 72, stop = j.status === 'stopping', paused = S.power_now === 'pause', N = p.stage === 'pdf' ? 0 : p.total, again = p.total > 0 && p.read >= p.total && p.stage !== 'pdf';
+    return '<div class="card" style="margin-top:14px"><div class="run">' +
+      '<div class="ring"><svg width="170" height="170" viewBox="0 0 170 170"><circle class="bg" cx="85" cy="85" r="72"/><circle class="fg" cx="85" cy="85" r="72" stroke-dasharray="' + c.toFixed(1) + '" stroke-dashoffset="' + (c * (1 - p.pct / 100)).toFixed(1) + '"/></svg>' +
+      '<div class="in"><div><b class="num">' + (again ? '…' : Math.floor(p.pct) + '%') + '</b><span>' + (stop ? T('s_stopping') : paused ? T('r_pause') : T('r_search')) + '</span></div></div></div>' +
+      '<div><h2 style="margin-bottom:12px">' + esc(j.name) + '</h2>' + etaHtml(p.eta_s, again || stop || paused || p.stage === 'pdf') +
+      (again ? '<p>' + T('r_again') + '</p>' : (j.kind === 'wiki' || j.kind === 'fs' ? stage(T('r_0'), 1, 1, false) : '') + (p.pdf_total !== undefined ? stage(T('r_pdf'), p.pdf_done, p.pdf_total || (p.stage === 'pdf' ? 1 : 0), p.stage === 'pdf') : '') +
+      stage(T('r_1'), p.cut, N, act === 'cut') + stage(T('r_2'), p.seg, N, act === 'seg') + stage(T('r_3'), p.read, N, act === 'read')) +
+      '</div></div>' +
+      '<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:18px"><div class="seg" data-pow>' + powHtml() + '</div><span class="hint" tabindex="0">?<span class="tip">' + esc(powText()) + '<br><br>' + esc(T('r_note')) + '</span></span><span class="sp"></span>' +
+      '<button class="btn" data-a="stop" data-id="' + j.id + '"' + (stop ? ' disabled' : '') + '>' + T('a_stop') + '</button></div></div>';
+  }
+  // a book that is being downloaded and nothing is searched meanwhile: the same big card, the download as its first stage
+  function dlHtml(x) {
+    var d = x.download, c = 2 * Math.PI * 72, stop = x.status === 'stopping', pdf = d.stage === 'pdf', done = d.done || 0, tot = d.total || 0;
+    var pct = tot ? Math.min(100, 100 * done / tot) : 0;
+    return '<div class="card" style="margin-top:14px"><div class="run">' +
+      '<div class="ring"><svg width="170" height="170" viewBox="0 0 170 170"><circle class="bg" cx="85" cy="85" r="72"/><circle class="fg" cx="85" cy="85" r="72" stroke-dasharray="' + c.toFixed(1) + '" stroke-dashoffset="' + (c * (1 - pct / 100)).toFixed(1) + '"/></svg>' +
+      '<div class="in"><div><b class="num">' + Math.floor(pct) + '%</b><span>' + (stop ? T('s_stopping') : T(pdf ? 'r_pdf' : 'r_0')) + '</span></div></div></div>' +
+      '<div><h2 style="margin-bottom:12px">' + esc(x.name) + '</h2>' + etaHtml(d.eta_s, stop) +
+      (pdf ? stage(T('r_0'), 1, 1, false) + stage(T('r_pdf'), done, tot || 1, true)
+        : stage(T('r_0'), done, tot || 1, true, d.unit === 'mb' ? T('of', mb(done), mb(tot)) : '') + (x.kind === 'wiki' && d.unit === 'mb' ? stage(T('r_pdf'), 0, 0) : '')) +
+      stage(T('r_1'), 0, 0) + stage(T('r_2'), 0, 0) + stage(T('r_3'), 0, 0) + '</div></div>' +
+      '<div style="display:flex;margin-top:18px"><span class="sp"></span><button class="btn" data-a="stop" data-id="' + x.id + '"' + (stop ? ' disabled' : '') + '>' + T('a_stop') + '</button></div></div>';
+  }
+  function dlText(x) {
+    var d = x.download;
+    return d.stage === 'pdf' ? T('s_pdf', d.total ? T('of', nf.format(d.done || 0), nf.format(d.total)) : nf.format(d.done || 0))
+      : d.unit === 'mb' ? T('s_mb', mb(d.done || 0), mb(d.total || 0))
+      : T(d.unit === 'frames' ? 's_frames' : 's_files', nf.format(d.done || 0), nf.format(d.total || 0));
+  }
+  function statusText(x) {
+    if (x.phase === 'download') return x.status === 'queued' ? T('s_wait_dl') : (x.status === 'stopping' ? T('s_stopping') + ' ' : x.status === 'error' ? T('s_error') + ': ' : x.status === 'stopped' ? T('s_stopped0') + ': ' : '') + dlText(x);
+    if (x.status === 'done') return T('s_done');
+    if (x.status === 'stopped') return x.progress.pct >= 99.5 ? T('s_stopped0') : T('s_stopped', Math.floor(x.progress.pct));
+    if (x.status === 'error') return T('s_error');
+    return S.queries.length ? T('s_queued') : T('s_noq');
+  }
+  function rowHtml(x, movable, first, last) {
+    var lv = live(x), a = '', d = x.download, pct = lv && d && d.total ? Math.min(100, 100 * (d.done || 0) / d.total) : 0;
+    if (x.has_results) a += '<button class="btn sm' + (x.finds.sure ? ' primary' : '') + '" data-a="open" data-id="' + x.id + '">' + T('fi_n', x.finds.sure) + '</button>';
+    if (x.status === 'stopped' || x.status === 'error') a += '<button class="btn sm" data-a="run" data-id="' + x.id + '">' + T(x.status === 'error' && x.phase === 'search' ? 'retry' : 'a_resume') + '</button>';
+    if (lv || x.status === 'queued') a += '<button class="btn sm" data-a="stop" data-id="' + x.id + '"' + (x.status === 'stopping' ? ' disabled' : '') + '>' + T('a_stop') + '</button>';
+    if (movable) a += '<button class="btn sm ico ghost" data-a="up" data-id="' + x.id + '" title="' + T('a_up') + '" aria-label="' + T('a_up') + '"' + (first ? ' disabled' : '') + '>▲</button><button class="btn sm ico ghost" data-a="down" data-id="' + x.id + '" title="' + T('a_down') + '" aria-label="' + T('a_down') + '"' + (last ? ' disabled' : '') + '>▼</button>';
+    if (!lv) a += '<button class="btn sm ico ghost danger" data-a="delete" data-id="' + x.id + '" title="' + T('a_del') + '" aria-label="' + T('a_del') + '">✕</button>';
+    var st = lv ? 'live' : x.status === 'new' ? 'queued' : x.status;
+    var h = '<div class="row' + (movable ? '' : ' fixed') + '"' + (movable ? ' draggable="true"' : '') + ' data-row="' + x.id + '">' + (movable ? '<span class="grip" aria-hidden="true">⋮⋮</span>' : '') +
+      '<span class="st ' + st + '"></span><div class="t"><b>' + esc(x.name) + '</b><span class="muted small">' + T('k_' + x.kind) + ' · ' + esc(statusText(x)) + '</span>' +
+      (lv && d ? '<div class="bar" style="margin-top:8px"><i style="width:' + pct.toFixed(1) + '%"></i></div>' : '') + '</div><div class="acts">' + a + '</div></div>';
+    if (x.status === 'error') h += '<div class="err small" style="margin-top:4px">' + (x.phase === 'download' ? esc(x.error) : T('e_search') + '<button class="link" data-open="contact">' + T('e_write') + '</button>.<details><summary>' + T('details') + '</summary><pre>' + esc(x.error) + '</pre></details>') + '</div>';
+    return h;
+  }
+  // nothing runs and nothing waits: what is already found, in the place of the running card
+  function idleHtml(done) {
+    var c = 2 * Math.PI * 72, f = 0, pg = 0;
+    done.forEach(function (x) { f += x.finds && x.finds.sure || 0; pg += x.progress && x.progress.total || 0; });
+    return '<div class="card" style="margin-top:14px"><div class="run">' +
+      '<div class="ring ok"><svg width="170" height="170" viewBox="0 0 170 170"><circle class="bg" cx="85" cy="85" r="72"/><circle class="fg" cx="85" cy="85" r="72" stroke-dasharray="' + c.toFixed(1) + '" stroke-dashoffset="0"/></svg>' +
+      '<div class="in"><div><b class="num">' + nf.format(f) + '</b><span>' + T('i_f') + '</span></div></div></div>' +
+      '<div><h2 style="margin-bottom:8px">' + T('i_h') + '</h2><p class="muted num">' + T('i_books', nf.format(done.length)) + (pg ? ' · ' + T('i_pages', nf.format(pg)) : '') + '</p>' +
+      '<p class="muted" style="margin-top:6px">' + T('i_more') + '</p>' +
+      '<div style="margin-top:16px"><button class="btn primary" data-a="all">' + T('b_all') + '</button></div></div></div></div>';
+  }
+  function bigOne() {
+    var q = S.queue;
+    return q.filter(function (x) { return x.phase === 'search' && live(x); })[0] || q.filter(function (x) { return x.phase === 'download' && live(x); })[0];
+  }
+  function waiting() { var b = bigOne(); return S.queue.filter(function (x) { return x.status !== 'done' && x !== b; }); }
+  function renderHome() {
+    if (!qBusy && document.activeElement !== $('qIn') || Q === null) { Q = S.queries.slice(); }
+    renderQ();
+    if (DRAG) return;
+    var q = S.queue, run = bigOne();
+    var wait = waiting(), done = q.filter(function (x) { return x.status === 'done'; });
+    var idle = !run && !wait.length && done.some(function (x) { return x.has_results; });
+    $('tblBtn').hidden = !q.some(function (x) { return x.has_results; }); $('allBtn').hidden = $('tblBtn').hidden || idle;
+    put('bRun', (q.length && !S.queries.length ? '<div class="warn">' + T('b_noq') + '</div>' : '') + (run ? (run.phase === 'download' ? dlHtml(run) : runHtml(run)) : idle ? idleHtml(done) : ''));
+    put('bQueue', wait.length ? '<div class="head" style="margin-top:22px"><p class="label" style="margin:0">' + T('b_queue2') + '</p>' + (wait.length > 1 ? '<span class="hint" tabindex="0">?<span class="tip">' + T('b_queue_tip') + '</span></span>' : '') + '</div>' + wait.map(function (x, i) { return rowHtml(x, wait.length > 1, i === 0, i === wait.length - 1); }).join('') : '');
+    put('bDone', done.length ? '<p class="label" style="margin:22px 0 0">' + T('b_done') + '</p>' + done.map(function (x) { return rowHtml(x, false); }).join('')
+      : !q.length ? '<div class="empty"><h2>' + T('b_empty_h') + '</h2><p class="lead">' + T('b_empty') + '</p></div>' : '');
+  }
+  $('allBtn').onclick = function () { openFinds(); };
+  document.addEventListener('click', function (e) {
+    if (!e.target.closest('[data-log]')) return;
+    $('lgText').textContent = '…'; $('lgCopy').textContent = T('ag_copy'); $('dLog').showModal();
+    api('/api/logs').then(function (d) { $('lgText').textContent = d.text; $('lgText').scrollTop = 1e9; }).catch(oops);
+  });
+  $('lgNo').onclick = function () { $('dLog').close(); };
+  $('lgCopy').onclick = function () {
+    var t = $('lgText').textContent, b = $('lgCopy'), ok = function () { b.textContent = T('copied'); };
+    (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(ok, function () {
+      var r = document.createRange(); r.selectNodeContents($('lgText')); var s = getSelection(); s.removeAllRanges(); s.addRange(r);
+      try { if (document.execCommand('copy')) ok(); } catch (x) {}
+    });
+  };
+  function sendOrder(ids) { api('/api/order', { ids: ids }).then(pull).catch(oops); }
+  $('vHome').addEventListener('click', function (e) {
+    if (e.target.closest('[data-pow]')) return powClick(e);
+    var b = e.target.closest('[data-a]'); if (!b) return;
+    var a = b.dataset.a, id = b.dataset.id, x = item(id);
+    if (a === 'all') return openFinds();
+    if (id && !x) return pull();
+    if (a === 'open') return openFinds(id);
+    if (a === 'up' || a === 'down') {
+      var ids = waiting().map(function (w) { return w.id; }), i = ids.indexOf(id), k = i + (a === 'up' ? -1 : 1);
+      if (i < 0 || k < 0 || k >= ids.length) return;
+      ids.splice(i, 1); ids.splice(k, 0, id);
+      return sendOrder(ids);
+    }
+    var sure = a === 'delete' ? ask(T('del_h'), T(x.kind === 'wiki' || x.kind === 'fs' ? 'del_dl' : 'del_own', x.name), T('a_del'))
+      : a === 'stop' && live(x) ? ask(T('stop_h'), T('stop_t'), T('a_stop')) : Promise.resolve(true);
+    sure.then(function (y) { if (y) api('/api/item', { id: id, action: a }).then(pull).catch(oops); });
+  });
+  // drag a line to change the order
+  var bq = $('bQueue');
+  function clearOver() { [].forEach.call(bq.querySelectorAll('.over'), function (r) { r.classList.remove('over', 'below'); }); }
+  bq.addEventListener('dragstart', function (e) {
+    var r = e.target.closest('[data-row]'); if (!r) return;
+    DRAG = r.dataset.row; r.classList.add('drag'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', DRAG);
+  });
+  bq.addEventListener('dragover', function (e) {
+    var r = e.target.closest('[data-row]'); if (!DRAG || !r) return;
+    e.preventDefault(); clearOver();
+    if (r.dataset.row === DRAG) return;
+    var b = r.getBoundingClientRect();
+    r.classList.add('over'); if (e.clientY > b.top + b.height / 2) r.classList.add('below');
+  });
+  bq.addEventListener('drop', function (e) {
+    var r = e.target.closest('[data-row]'); if (!DRAG || !r) return;
+    e.preventDefault();
+    var ids = waiting().map(function (w) { return w.id; }), from = DRAG, to = r.dataset.row, below = r.classList.contains('below');
+    if (from !== to) { ids.splice(ids.indexOf(from), 1); ids.splice(ids.indexOf(to) + (below ? 1 : 0), 0, from); sendOrder(ids); }
+  });
+  bq.addEventListener('dragend', function () { DRAG = null; delete cache.bQueue; if (S) renderHome(); });
+
+  // ------------------------------------------------------------ add books
+  var SRC = '', WF = [], FILM = null;
+  function gMsg(id, t, bad) { $(id).textContent = t; $(id).style.color = bad ? 'var(--bad)' : 'var(--ink-2)'; }
+  function fsHtml() {
+    var f = S.fs;
+    return f === 'in' ? '<span class="badge">' + T('fs_ok') + '</span><button class="link" data-fs="out">' + T('fs_out') + '</button>'
+      : '<button class="btn primary" data-fs="paste">' + T('fs_in') + '</button>';
+  }
+  function renderAdd() {
+    [].forEach.call($('dAdd').querySelectorAll('[data-src]'), function (b) { b.className = 'src' + (b.dataset.src === SRC ? ' on' : ''); });
+    $('gFolder').hidden = SRC !== 'folder'; $('gWiki').hidden = SRC !== 'wiki'; $('gFs').hidden = SRC !== 'fs';
+    put('fsLogin', fsHtml());
+  }
+  document.addEventListener('click', function (e) {
+    var t = e.target.closest('[data-fs]'); if (!t) return;
+
+    if (t.dataset.fs === 'paste') {
+      var mac = /Mac/i.test(navigator.platform || navigator.userAgent);
+      $('fpIn').value = ''; $('fpMsg').textContent = ''; $('fpSaf').hidden = !mac;
+      $('fpS2').textContent = T('fp_s2', mac ? 'Cmd+Option+I' : 'F12'); $('fpS5').textContent = T('fp_s5', mac ? 'Cmd+C' : 'Ctrl+C');
+      [1, 2, 3, 4].forEach(function (n) { $('fpP' + n).innerHTML = '<button class="pic" data-pic="' + n + '" aria-label="' + T('fp_zoom') + '">' + fsPic(n) + '</button>'; });
+      $('dFs').showModal(); return;
+    }
+    api('/api/fs/logout', {}).then(pull).catch(oops);
+  });
+  $('addBtn').onclick = function () {
+    SRC = 'folder'; $('fsRisk').checked = S.fs_risk; gMsg('wMsg', '', false); gMsg('fsMsg', '', false); $('dMsg').textContent = '';
+    renderAdd(); $('dAdd').showModal(); $('dAdd').querySelector('.src.on').focus(); if (!CUR) go('');
+  };
+  $('adClose').onclick = function () { $('dAdd').close(); };
+  $('dAdd').addEventListener('click', function (e) {
+    var c = e.target.closest('[data-src]'); if (!c) return;
+    SRC = c.dataset.src; renderAdd();
+    if (SRC === 'folder' && !CUR) go('');
+  });
+  function added() { $('dAdd').close(); show('home'); return pull(); }
+  // a folder
+  function go(path) {
+    $('dOk').disabled = true; $('dMsg').textContent = '';
+    api('/api/ls?path=' + encodeURIComponent(path)).then(function (d) {
+      CUR = d;
+      $('dPath').textContent = d.path || T('f_pc');
+      $('dInfo').textContent = d.images ? T('f_img', nf.format(d.images)) : d.pdfs ? T('f_pdf', d.pdfs) : '';
+      $('dUp').disabled = d.parent === null; $('dOk').disabled = !d.path;
+      $('dDirs').innerHTML = d.dirs.map(function (x, i) { return '<button data-i="' + i + '"><span class="fico"></span>' + esc(x.name) + '</button>'; }).join('') || '<p class="muted small" style="padding:14px 16px">' + T('f_nosub') + '</p>';
+      $('dDirs').scrollTop = 0;
+    }).catch(function (e) { if (path) go(''); else $('dInfo').textContent = e.message; });
+  }
+  $('dDirs').onclick = function (e) { var b = e.target.closest('button'); if (b) go(CUR.dirs[+b.dataset.i].path); };
+  $('dUp').onclick = function () { if (CUR.parent !== null) go(CUR.parent); };
+  $('dHome').onclick = function () { go(CUR.home || ''); };
+  $('dOk').onclick = function () {
+    var b = this, path = CUR.path, bad = function (e) { $('dMsg').style.color = 'var(--bad)'; $('dMsg').textContent = e.message || e; b.disabled = false; };
+    b.disabled = true;
+    api('/api/films?path=' + encodeURIComponent(path)).then(function (d) {
+      if (!d.n) return bad(T('f_none'));
+      return (d.n > 3 ? ask(T('f_many_h'), T('f_many', d.n), T('f_many_y')) : Promise.resolve(true)).then(function (y) {
+        if (!y) { b.disabled = false; return; }
+        return api('/api/add', { path: path }).then(function () { b.disabled = false; return added(); });
+      });
+    }).catch(bad);
+  };
+  // Wikimedia
+  function wSum() {
+    var on = [].filter.call($('wFiles').querySelectorAll('input'), function (i) { return i.checked; });
+    var size = on.reduce(function (n, i) { return n + WF[+i.value].size; }, 0);
+    $('wGo').disabled = !on.length;
+    $('wSum').textContent = on.length ? T('w_sel', on.length, mb(size)) : T('w_pick');
+  }
+  $('wCheck').onclick = function () {
+    var b = this; b.disabled = true; $('wRes').hidden = true; gMsg('wMsg', T('w_checking'), false);
+    api('/api/book/check', { kind: 'wiki', url: $('wUrl').value }).then(function (d) {
+      WF = d.files; gMsg('wMsg', d.files.length === 1 ? T('w_one') : T('w_n', d.files.length), false);
+      $('wFiles').innerHTML = WF.map(function (f, i) { return '<label><input type="checkbox" value="' + i + '" checked><span>' + esc(f.title) + '</span><small class="muted num">' + (f.pdf ? 'PDF, ' : '') + mb(f.size) + '</small></label>'; }).join('');
+      $('wRes').hidden = false; wSum();
+    }).catch(function (e) { gMsg('wMsg', e.message, true); }).then(function () { b.disabled = false; });
+  };
+  $('wFiles').onchange = wSum;
+  $('wUrl').onkeydown = function (e) { if (e.key === 'Enter') $('wCheck').click(); };
+  $('wGo').onclick = function () {
+    var urls = [].filter.call($('wFiles').querySelectorAll('input'), function (i) { return i.checked; }).map(function (i) { return WF[+i.value].url; });
+    api('/api/book/add', { kind: 'wiki', files: urls }).then(function () { $('wRes').hidden = true; $('wUrl').value = ''; return added(); })
+      .catch(function (e) { gMsg('wMsg', e.message, true); });
+  };
+  // FamilySearch
+  function fTime() {
+    var a = +$('fFrom').value, b = +$('fTo').value, n = b - a + 1;
+    var ok = FILM && a >= 1 && b >= a && b <= FILM.frames && a === Math.floor(a) && b === Math.floor(b);
+    $('fGo').disabled = !ok;
+    $('fTime').style.color = ok ? 'var(--ink-3)' : 'var(--bad)';
+    $('fTime').textContent = !FILM ? '' : ok ? T('fs_time', nf.format(n), dur(n * 4)) : T('fs_bad', FILM.frames);
+  }
+  $('fCheck').onclick = function () {
+    var b = this; b.disabled = true; $('fRes').hidden = true; gMsg('fsMsg', T('w_checking'), false);
+    api('/api/book/check', { kind: 'fs', url: $('fUrl').value }).then(function (d) {
+      FILM = d; gMsg('fsMsg', '', false);
+      $('fInfoN').textContent = T('fs_film', d.film, nf.format(d.frames));
+      $('fFrom').value = 1; $('fTo').value = d.frames; $('fRes').hidden = false; fTime();
+    }).catch(function (e) { gMsg('fsMsg', e.message, true); }).then(function () { b.disabled = false; pull(); });
+  };
+  $('fUrl').onkeydown = function (e) { if (e.key === 'Enter') $('fCheck').click(); };
+  $('fFrom').oninput = $('fTo').oninput = fTime;
+  $('fGo').onclick = function () {
+    if (!$('fsRisk').checked) return gMsg('fsMsg', T('fs_tick'), true);
+    api('/api/book/add', { kind: 'fs', film: FILM.film, first: +$('fFrom').value, last: +$('fTo').value, risk: true }).then(function () {
+      $('fRes').hidden = true; $('fUrl').value = ''; return added();
+    }).catch(function (e) { gMsg('fsMsg', e.message, true); });
+  };
+
+  // ------------------------------------------------------------ finds
+  function openFinds(id, q) {
+    api(id ? '/api/results?job=' + id : '/api/finds').then(function (d) {
+      RES = { sum: d, q: null, rows: [] };
+      $('fiTitle').textContent = id ? d.name : T('fi_all_h'); $('fiAll').checked = false;
+      show('finds');
+      var first = d.queries.slice().sort(function (a, b) { return b.n2 - a.n2 || b.n5 - a.n5; })[0];
+      showQuery(q || (first ? first.q : null));
+    }).catch(function (e) { ask(T('fi_err'), e.message, T('ok')); });
+  }
+  function showQuery(q) {
+    RES.q = q;
+    if (!RES.sum.id) $('fiTitle').textContent = T('fi_all_h');
+    $('fiTabs').innerHTML = RES.sum.queries.map(function (x) {
+      return '<button data-q="' + esc(x.q) + '" class="' + (x.q === q ? 'on' : '') + '">' + esc(x.q) + '<small class="num">' + x.n2 + '</small></button>';
+    }).join('');
+    $('fiCards').innerHTML = '';
+    if (q) api((RES.sum.id ? '/api/results?job=' + RES.sum.id + '&q=' : '/api/finds?q=') + encodeURIComponent(q)).then(function (d) { RES.rows = d.rows; cards(); });
+    else cards();
+  }
+  function cards() {
+    var s = RES.sum, all = $('fiAll').checked;
+    var rows = RES.rows.filter(function (r) { return all || r.score >= s.thr5; });
+    $('fiCards').innerHTML = rows.map(function (r) {
+      var t = r.text, m = r.mark, k = r.score >= s.thr2 ? 'sure' : r.score >= s.thr5 ? 'cand' : 'low', job = r.job || s.id;
+      return '<div class="find ' + k + '"><div class="h"><span class="lvl ' + k + '">' + T('lv_' + k) + '</span><span class="muted small">' + esc(r.book ? T('fi_book', r.book, r.frame) : T('fi_page', r.frame)) + (r.split ? T('fi_split') : '') + (r.trap ? T('fi_trap') : '') + '</span><span class="sp"></span>' +
+        (r.origin ? '<button class="btn sm ghost" data-org="' + esc(r.frame) + '" data-job="' + job + '">' + T('fi_org') + '</button>' : '') +
+        '<button class="btn sm" data-job="' + job + '" data-img="' + esc(r.image) + '" data-frame="' + esc(r.frame) + '">' + T('fi_open') + '</button></div>' +
+        (r.crop ? '<img loading="lazy" alt="" src="/img/' + job + '/crop/' + r.crop.split('/').map(encodeURIComponent).join('/') + '">' : '') +
+        '<div class="tx">' + esc(t.slice(0, m[0])) + '<mark>' + esc(t.slice(m[0], m[1])) + '</mark>' + esc(t.slice(m[1])) + '</div></div>';
+    }).join('') || '<div class="empty"><h2>' + T('fi_none_h') + '</h2><p class="lead">' + T('fi_none') + (RES.rows.length ? T('fi_weak') : '') + '</p></div>';
+  }
+  $('fiTabs').onclick = function (e) { var b = e.target.closest('button'); if (b) showQuery(b.dataset.q); };
+  $('fiAll').onchange = cards;
+  $('fiBack').onclick = function () { show('home'); renderHome(); };
+  $('fiCards').onclick = function (e) {
+    var o = e.target.closest('[data-org]');
+    if (o) return api('/api/origin', { job: o.dataset.job, frame: o.dataset.org }).catch(oops);
+    var b = e.target.closest('[data-img]'); if (!b) return;
+    $('vwT').textContent = T('vw_page', b.dataset.frame); $('vwImg').className = ''; $('vwZoom').textContent = T('zoom');
+    $('vwImg').src = '/img/' + b.dataset.job + '/panel/' + encodeURIComponent(b.dataset.img);
+    $('viewer').showModal();
+  };
+  $('vwClose').onclick = function () { $('viewer').close(); };
+  $('vwZoom').onclick = $('vwImg').onclick = function () { var z = $('vwImg').classList.toggle('zoom'); $('vwZoom').textContent = T(z ? 'unzoom' : 'zoom'); };
+
+  // ------------------------------------------------------------ agent
+  // Genealogy Agent Bench, runs up to 2026-12-05 (points out of 100)
+  var BEST = [['ag_t1', 'Claude Opus 5.5 <span class="n num">89.7</span>', 'Claude Fable 5.2 <span class="n num">88.5</span>, Gemini 4 Carbon <span class="n num">86.0</span>, Claude Sonnet 5.5 <span class="n num">83.0</span>'],
+    ['ag_t2', 'GPT-6.2 Sol <span class="n num">78.3</span>', 'Claude Fable 5.2 <span class="n num">70.6</span> {b4}, Claude Opus 5.5 <span class="n num">69.7</span>'],
+    ['ag_t3', 'GPT-6.2 Sol <span class="n num">87.9</span>', 'Gemini 4 Carbon <span class="n num">86.6</span>, Grok 4.7 <span class="n num">84.1</span>'],
+    ['ag_t4', 'Claude Opus 5.5 <span class="n num">94.4</span>', 'GPT-6.2 Sol, Claude Sonnet 5.5 <span class="n num">89.7</span>'],
+    ['ag_t5', 'Claude Fable 5.2, Gemini 3.8 Flash <span class="n num">95.8</span>', 'Claude Opus 5.5 <span class="n num">64.6</span>'],
+    ['ag_t6', 'GPT-6.2 Sol <span class="n num">68.4</span>', 'Claude Opus 5.5 <span class="n num">65.3</span>, Claude Sonnet 5.5 <span class="n num">43.7</span>']];
+  function bestHtml() { return BEST.map(function (r) { return '<tr><td>' + T(r[0]) + '</td><td>' + r[1] + '</td><td>' + r[2].replace('{b4}', T('ag_b4')) + '</td></tr>'; }).join(''); }
+  // the text for an agent is English in every language of the page: agents follow it best; it asks the agent to
+  // answer the person in the language of the page
+  function promptText(url) {
+    return ['You operate DeepHoard, a program running on my computer. It finds surnames in scans of handwritten parish registers (old Russian-language Cyrillic handwriting) and shows the lines where a surname may be written.',
+      '',
+      'Its MCP server (HTTP, this computer only): ' + url,
+      '',
+      'If you can add MCP servers, add this address. In Claude Code:',
+      'claude mcp add --transport http deephoard ' + url,
+      'If you cannot, send HTTP POST with JSON-RPC 2.0 to the same address (Content-Type: application/json):',
+      '{"jsonrpc":"2.0","id":1,"method":"tools/list"}',
+      '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"status","arguments":{}}}',
+      '',
+      'About the server: it speaks the Model Context Protocol over plain HTTP (the "streamable HTTP" transport, without a session and without a stream): every request is one POST and gets one JSON answer. There is no login and no header to add: the last part of the address is the key. It has tools only, no resources and no prompts; tools/list gives the exact arguments of each tool. A tool that fails answers with isError and a text that says why. The server answers only on this computer and only while DeepHoard is open; if it stops answering, ask me to open DeepHoard again.',
+      '',
+      'What you can do:',
+      '- status: the surnames we look for and the list of books with progress, time left and errors.',
+      '- set_surnames: change who we look for. Cyrillic, one word each, masculine form (the feminine form is found by itself). Finished books are searched again automatically.',
+      '- find_wikimedia, list_wikimedia, add_wikimedia: find scanned books on Wikimedia Commons (by archive call number, parish or year), look at their files and add them. The program downloads and searches them by itself.',
+      '- list_folder, add_folder: add scans that are already on this computer (folders of images, or PDF books).',
+      '- check_familysearch, add_familysearch: add frames of a FamilySearch film. Only I can sign in to FamilySearch and accept its risk, in the program: ask me when that is needed.',
+      '- move, stop, resume, set_power: order the queue and choose how much of the computer the search takes.',
+      '- get_finds: the finds, best first: the line as the model read it, the image files of the line and of the whole page, and a link to the original frame on its site.',
+      '- remove: delete a book together with its finds. Only when I ask for it.',
+      '',
+      'Rules:',
+      '- A find is a candidate line, not a proven record. Open the image of every find you report and read it yourself: the reading of the model is only a hint.',
+      '- Tell me what you are sure of and what you are not. Do not invent people, dates or kinship.',
+      '- A search takes from minutes to hours. Look at status from time to time; do not wait in a tight loop.',
+      '- Keep the address above to yourself: it holds the access key.',
+      '',
+      'Start with status and tell me what you see. Talk to me in ' + ['Ukrainian', 'English', 'Dutch'][LANG] + '.'].join('\n');
+  }
+  function renderAgent() {
+    var m = S.mcp;
+    put('agBox', '<div class="head"><label class="switch"><input type="checkbox" id="mcpOn"' + (m.on ? ' checked' : '') + ' aria-label="' + T('ag_sw') + '"><i></i></label><h3>' + T('ag_sw') + '</h3>' +
+      (m.on ? '<span class="hint" tabindex="0">?<span class="tip">' + T('ag_key_tip') + '</span></span>' : '') + '</div>' +
+      (m.on ? '<p style="margin-top:16px">' + T('ag_paste') + '</p><pre class="prompt" id="agPrompt">' + esc(promptText(m.url)) + '</pre><div class="go" style="margin-top:14px"><button class="btn primary" id="agCopy">' + T('ag_copy') + '</button></div>'
+        : '<p class="muted" style="margin-top:10px">' + esc(T('ag_off2')) + '</p>'));
+  }
+  $('agBox').onchange = function (e) { if (e.target.id === 'mcpOn') api('/api/mcp', { on: e.target.checked }).then(pull).catch(oops); };
+  $('agBox').onclick = function (e) {
+    var c = e.target.closest('#agCopy'); if (!c) return;
+    navigator.clipboard.writeText($('agPrompt').textContent).then(function () { c.textContent = T('copied'); setTimeout(function () { delete cache.agBox; renderAgent(); }, 1500); }).catch(function () {});
+  };
+
+  // ------------------------------------------------------------ settings, links, quit
+  $('seLean').onchange = function () { api('/api/lean', { on: this.checked }).then(pull).catch(oops); };
+  function renderSet() { $('seLean').checked = S.lean; $('seLean').setAttribute('aria-label', T('se_lean')); put('seDev', devHtml()); put('sePow', powHtml()); $('sePowT').textContent = powText(); put('seFs', S.fs === 'out' ? '<button class="btn sm" data-fs="paste">' + T('fs_in') + '</button>' : fsHtml()); }
+  $('sePow').onclick = powClick;
+  $('seLang').onclick = function (e) { var b = e.target.closest('[data-lang]'); if (b) api('/api/lang', { lang: b.dataset.lang }).then(pull); };
+  $('seQuit').onclick = function () {
+    ask(T('quit_h'), T(busy() ? 'quit_busy' : 'quit_t'), T('quit_y')).then(function (y) {
+      if (!y) return;
+      off = true;
+      api('/api/quit', {}).catch(function () {}).then(function () { $('off').hidden = false; });
+    });
+  };
+  document.addEventListener('click', function (e) {
+    var o = e.target.closest('[data-open]'), v = e.target.closest('[data-v]');
+    if (o) api('/api/open', { what: o.dataset.open }).then(function (d) { if (d.url) $('seLink').textContent = d.url; }).catch(function () {});
+    if (v && S && !v.disabled) { var f = forced(); show(v.dataset.v === 'home' && f ? f : v.dataset.v); render(); }
+  });
+  window.addEventListener('beforeunload', function (e) { if (!off && busy()) { e.preventDefault(); e.returnValue = ''; } });
+
+  function pull() {
+    return api('/api/state').then(function (d) { S = d; lost = 0; $('off').hidden = true; render(); })
+      .catch(function () { if (++lost >= 3 && !off) { $('offT').textContent = T('off_lost'); $('off').hidden = false; } });
+  }
+  setLang('uk'); show('boot'); pull(); setInterval(function () { if (!off) pull(); }, 2000);
+  // a window in the background is slowed down by the system: refresh at once when the person comes back
+  document.addEventListener('visibilitychange', function () { if (!document.hidden && !off) pull(); });
+})();
+</script>
+</body>
+</html>

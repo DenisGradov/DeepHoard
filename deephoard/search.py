@@ -677,6 +677,8 @@ def main():
     ap.add_argument("--pages", type=Path, help="explicit folder of panel/frame images instead of books.json")
     ap.add_argument("--boxes", type=Path, help="line boxes jsonl for --pages ({image, lines: [{bbox}]})")
     ap.add_argument("--name", default=None, help="display name (and run key) of the --pages film")
+    ap.add_argument("--key", default=None, help="run key of the --pages film: the name of its run, panel and boxes files "
+                    "(default: made from --name). Give a plain ASCII key when the film name is not one")
     ap.add_argument("--segmenter", choices=("boxes", "rfdetr"), default="boxes",
                     help="rfdetr: segment --pages with the RF-DETR line detector first (runs in the RF-DETR environment)")
     ap.add_argument("--out", type=Path, default=None, help=f"output folder (default DEEPHOARD_OUT or {config.OUT.name}/ in the repository)")
@@ -711,7 +713,7 @@ def main():
     sns = {q: nrm(q) for q in qs}
     # fail before the long line detection, not after it
     if not a.report_only and not config.E10.exists():
-        sys.exit(f"recogniser not found: {config.E10}\nthe e10 weights are not public: request them at https://github.com/DenisGradov/DeepHoard/issues, then put the model folder there or set DEEPHOARD_E10")
+        sys.exit(f"recogniser not found: {config.E10}\nthe e10 weights are not public: ask the author in Telegram (https://t.me/Stenford), then put the model folder there or set DEEPHOARD_E10")
     if a.pages:
         boxes = a.boxes
         if a.segmenter == "rfdetr":
@@ -719,14 +721,14 @@ def main():
             # CLAHE, 4.5 % overlap, 1600 px wide); a folder of *_L/*_R panels is used as is.
             # Then RF-DETR (Kansallisarkisto text-line model via nafrec, RF-DETR environment, resumable) finds the lines.
             ims = sorted(p for p in a.pages.iterdir() if p.suffix.lower() in (".jpg", ".jpeg", ".png"))
-            tag = safe_name(a.name or a.pages.name)
-            if ims and not all(re.search(r"_[LR]$", p.stem) for p in ims):
+            tag = safe_name(a.key or a.name or a.pages.name)
+            if ims and not all(re.search(r"_[LRF]$", p.stem) for p in ims):
                 from concurrent.futures import ProcessPoolExecutor
 
-                from .panels import make_frame
+                from .panels import make_frame, panel_done
                 pdir = OUT / "panels" / tag
                 pdir.mkdir(parents=True, exist_ok=True)
-                todo = [(p, pdir, ("L", "R")) for p in ims if not (pdir / f"{p.stem}_R.jpg").exists()]
+                todo = [(p, pdir, ("auto",)) for p in ims if not panel_done(pdir, p.stem)]
                 print(f"cutting {len(todo)} frames into panels -> {pdir}", flush=True)
                 with ProcessPoolExecutor(max_workers=6) as ex:
                     list(ex.map(make_frame, todo, chunksize=4))
@@ -743,7 +745,7 @@ def main():
             subprocess.run(cmd, check=True)
         if boxes is None:
             ap.error("--pages needs --boxes (or --segmenter rfdetr)")
-        books = [{"key": book_key(str(a.pages), str(boxes) if a.segmenter == "boxes" else None) if not a.name else safe_name(a.name),
+        books = [{"key": safe_name(a.key or a.name) if a.key or a.name else book_key(str(a.pages), str(boxes) if a.segmenter == "boxes" else None),
                   "name": a.name or a.pages.name, "pages_dir": a.pages.resolve(), "boxes": Path(boxes)}]
     else:
         books = load_books(a.books)

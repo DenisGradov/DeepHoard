@@ -1,0 +1,2351 @@
+#!/usr/bin/env python3
+"""DeepHoard in the browser: install, search and read the finds without a command line.
+
+    python start.py                  # or double-click start.bat (Windows) / start.command (macOS) / start.sh (Linux)
+    python -m deephoard.app [--port 8770] [--no-browser]
+
+Standard library only, so any Python 3.9+ can start it; the search itself runs in the two environments that the
+page installs on the first run (.venv-htr and .venv-rfdetr, Python 3.12 fetched by uv). The page is served on
+127.0.0.1 only. Its text is in Ukrainian; the page itself is deephoard/page.html.
+
+What the page does:
+  * first run: creates the environments, installs torch for this machine (CUDA wheels with an NVIDIA card, plain
+    wheels on macOS, CPU wheels otherwise) and downloads the public models;
+  * a search: surnames + a folder of scans (or a folder of such folders) -> one job per folder, run one after another
+    by `python -m deephoard.search --segmenter rfdetr`; a job is resumable, and a second search on the same folder
+    adds surnames to the same job (line detection is not repeated);
+  * results: the ranked line crops of every surname, read from the job's <surname>.jsonl.
+Everything a job writes is in <out>/jobs/<job id>/ (panels, line boxes, runs, reports, log.txt); the scans
+themselves are only read. Job list: <out>/app/jobs.json.
+"""
+from __future__ import annotations
+
+import argparse
+import atexit
+import csv
+import errno
+import hashlib
+import hmac
+import http.client
+import json
+import mimetypes
+import os
+import platform
+import re
+import secrets
+import shutil
+import signal
+import string
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+import webbrowser
+from collections import deque
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, quote, unquote, urlparse
+
+from . import config
+from . import fetch as F
+from . import power as SP
+
+REPO = config.REPO
+OUT = config.OUT
+APP = OUT / "app"
+JOBS_DIR = OUT / "jobs"
+JOBS_FILE = APP / "jobs.json"
+BOOKS_DIR = OUT / "books"            # downloaded books and the pages of converted PDFs
+BOOKS_FILE = APP / "books.json"
+FS_COOKIE = APP / "fs_session.txt"   # the FamilySearch session of the person: a secret, never leaves this machine
+KEY = "film"                       # run key of every job: ASCII folder and file names whatever the film is called
+IMG = (".jpg", ".jpeg", ".png")
+TORCH = ["torch==2.11.0", "torchvision==0.26.0"]
+CUDA_INDEX = "https://download.pytorch.org/whl/cu128"
+CPU_INDEX = "https://download.pytorch.org/whl/cpu"
+WIN = os.name == "nt"
+
+
+def hf_cache_here() -> None:
+    """The models come through the Hugging Face cache (~/.cache/huggingface). Where that folder cannot be written
+    (someone else's, or closed by the system), the cache is kept beside the program; the children inherit it."""
+    if os.environ.get("HF_HOME") or os.environ.get("HF_HUB_CACHE"):
+        return
+    own = config.MODELS / "hf"
+    if not own.exists():
+        hub = Path.home() / ".cache" / "huggingface" / "hub"
+        try:
+            hub.mkdir(parents=True, exist_ok=True)
+            probe = hub / f".deephoard-{os.getpid()}"
+            probe.mkdir()
+            probe.rmdir()
+            return
+        except OSError:
+            pass
+    os.environ["HF_HOME"] = str(own)
+
+
+hf_cache_here()
+LOCK = threading.RLock()
+
+
+def venv_python(venv: Path) -> Path:
+    return venv / ("Scripts/python.exe" if WIN else "bin/python")
+
+
+def main_python() -> Path:
+    v = os.environ.get("DEEPHOARD_PYTHON")
+    return Path(v).expanduser() if v else venv_python(REPO / ".venv-htr")
+
+
+def safe_name(q: str) -> str:
+    return re.sub(r"[^\w-]", "_", q)
+
+
+def count_lines(path: Path) -> int:
+    try:
+        with path.open("rb") as f:
+            return sum(chunk.count(b"\n") for chunk in iter(lambda: f.read(1 << 22), b""))
+    except OSError:
+        return 0
+
+
+def popen(cmd: list[str], **kw) -> subprocess.Popen:
+    """A child in its own process group, so the whole tree can be stopped (kill_tree)."""
+    if WIN:
+        kw["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP | getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    else:
+        kw["start_new_session"] = True
+    return subprocess.Popen(cmd, **kw)
+
+
+def kill_tree(p: subprocess.Popen) -> None:
+    if p.poll() is not None:
+        return
+    if WIN:
+        subprocess.run(["taskkill", "/PID", str(p.pid), "/T", "/F"], capture_output=True)
+    else:
+        for sig in (signal.SIGTERM, signal.SIGKILL):
+            try:
+                os.killpg(p.pid, sig)
+            except OSError:
+                break
+            try:
+                p.wait(timeout=8)
+                break
+            except subprocess.TimeoutExpired:
+                continue
+    try:
+        p.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        pass
+
+
+# ---------------------------------------------------------------- settings
+
+_WRITE = threading.Lock()
+
+
+def replace(tmp, dst) -> None:
+    """os.replace that waits out a short lock on the file (an antivirus, an indexer, a sync folder on Windows)."""
+    for i in range(6):
+        try:
+            return os.replace(tmp, dst)
+        except PermissionError:
+            if i == 5:
+                raise
+            time.sleep(0.25)
+
+
+def write_private(p: Path, text: str) -> None:
+    """A file only its owner may read (the settings hold the agents' key; also the FamilySearch session and the key of
+    the page), written whole or not at all."""
+    with _WRITE:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        tmp = p.with_name(p.name + ".tmp")
+        with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
+            f.write(text)
+        try:
+            os.chmod(tmp, 0o600)
+        except OSError:
+            pass
+        replace(tmp, p)
+
+
+class Settings:
+    """What the person chose on the page (<out>/app/settings.json): power mode, device."""
+    lock = threading.Lock()
+
+    def __init__(self):
+        self.file = APP / "settings.json"
+        try:
+            self.data = dict(json.loads(self.file.read_text(encoding="utf-8")))
+        except (OSError, ValueError, TypeError):
+            self.data = {}
+
+    def get(self, key: str, default=None):
+        return self.data.get(key, default)
+
+    def set(self, key: str, value) -> None:
+        with self.lock:                                   # the change and its snapshot together: no older file over a newer
+            self.data[key] = value
+            write_private(self.file, json.dumps(self.data))
+
+
+SETTINGS = Settings()
+
+
+# ---------------------------------------------------------------- installation
+
+_HW: dict | None = None
+
+
+def mac_arm() -> bool:
+    """A Mac with an Apple chip. Asked from the system, not from Python: a program started through Rosetta (an
+    Intel build) sees an Intel machine."""
+    if sys.platform != "darwin":
+        return False
+    if platform.machine() == "arm64":
+        return True
+    try:
+        return subprocess.run(["sysctl", "-n", "hw.optional.arm64"], capture_output=True, text=True,
+                              timeout=10).stdout.strip() == "1"
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def hardware() -> dict:
+    """The fast device of this machine, known before torch is installed: {"kind": "cuda" / "mps" / "", "name"}."""
+    global _HW
+    if _HW is None:
+        kind = name = ""
+        if sys.platform == "darwin":
+            if mac_arm():
+                kind, name = "mps", "Apple Silicon"
+        else:
+            exe = shutil.which("nvidia-smi")
+            try:
+                out = subprocess.run([exe, "--query-gpu=name", "--format=csv,noheader"], capture_output=True, text=True,
+                                     timeout=20) if exe else None
+                if out is not None and out.returncode == 0 and out.stdout.strip():
+                    kind, name = "cuda", out.stdout.strip().splitlines()[0].strip()
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+        _HW = {"kind": kind, "name": name}
+    return _HW
+
+
+def has_nvidia() -> bool:
+    exe = shutil.which("nvidia-smi")
+    if not exe:
+        return False
+    try:
+        return subprocess.run([exe, "-L"], capture_output=True, timeout=20).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def torch_index() -> str:
+    """Wheel index for torch on this machine ('' = PyPI): CUDA with an NVIDIA card, PyPI on macOS (MPS) and on
+    Windows without a card, the CPU index on Linux without a card (PyPI's Linux wheels carry CUDA, 2 GB more)."""
+    if os.environ.get("DEEPHOARD_TORCH_INDEX") is not None:
+        return os.environ["DEEPHOARD_TORCH_INDEX"]
+    if sys.platform == "darwin":
+        return ""
+    if has_nvidia():
+        return CUDA_INDEX
+    return CPU_INDEX if sys.platform.startswith("linux") else ""
+
+
+INSTALL_LOG = APP / "install.log"
+
+
+def file_tail(p: Path, lines: int, size: int = 60000) -> str:
+    try:
+        with p.open("rb") as f:
+            f.seek(0, 2)
+            f.seek(max(0, f.tell() - size))
+            return "\n".join(f.read().decode("utf-8", "replace").splitlines()[-lines:])
+    except OSError:
+        return ""
+
+
+def logs_text() -> str:
+    """Everything a person may be asked to send when something goes wrong, as one text (the «Журнал» button)."""
+    try:
+        free = f"{shutil.disk_usage(REPO).free / 1e9:.1f} GB free"
+    except OSError:
+        free = ""
+    dev = DEVICE.state()
+    out = [f"DeepHoard, {time.strftime('%Y-%m-%d %H:%M:%S')}",
+           f"system: {platform.system()} {platform.release()} {platform.machine()}, Python {platform.python_version()}",
+           f"folder: {REPO} ({free})", f"device: {dev['gpu'] or 'cpu'} {dev['name']}, used: {dev['choice']}",
+           f"install: {INSTALL.status}, have: {INSTALL.have()}"]
+    for title, text in (("install", file_tail(INSTALL_LOG, 150)), ("program", file_tail(REPO / "app.log", 80))):
+        if text:
+            out += ["", f"==== {title}", text]
+    with LOCK:
+        jobs = sorted(JOBS.jobs.values(), key=lambda j: j.get("started") or 0)[-2:] if "JOBS" in globals() else []
+        books = [b for b in BOOKS.items.values() if b.get("error")][-3:] if "BOOKS" in globals() else []
+    for j in jobs:
+        text = file_tail(JOBS.dir(j) / "log.txt", 40)
+        if text:
+            out += ["", f"==== search: {j['name']} ({j['status']})", text]
+    for b in books:
+        out += ["", f"==== download: {b['name']}: {b['error']}"]
+    return "\n".join(out)
+
+
+class Installer:
+    STEPS = [("uv", "Встановлювач"), ("main", "Основні компоненти"), ("rf", "Компоненти для пошуку рядків"),
+             ("models", "Моделі")]
+    NEED_GB = 12                             # free disk space asked for before the first-run download (about 8 GB)
+
+    @staticmethod
+    def e10_files() -> list[dict]:
+        """Files of the e10 recogniser to download: data/downloads.json (config.DOWNLOADS), written by pack_model.py
+            {"e10": {"files": [{"name", "sha256", "parts": [{"url", "size"}, ...]}, ...]}}
+        A file bigger than a host allows is cut into parts, joined here. No list = the model is put there by hand."""
+        try:
+            files = json.loads(config.DOWNLOADS.read_text(encoding="utf-8"))["e10"]["files"]
+            ok = re.compile(r"https://|http://(127\.0\.0\.1|localhost)[:/]")
+            return [f for f in files if re.fullmatch(r"[\w.-]+", f["name"]) and f["parts"]
+                    and re.fullmatch(r"[0-9a-f]{64}", str(f.get("sha256") or "")) and all(ok.match(p["url"]) for p in f["parts"])]
+        except (OSError, ValueError, KeyError, TypeError):
+            return []
+
+    def fetch(self, f: dict, dest: Path) -> None:
+        """Download one file part after part into <dest>.part (a broken download goes on from where it stopped)."""
+        parts = f["parts"]
+        total = sum(int(p["size"]) for p in parts)
+        if dest.exists() and dest.stat().st_size == total:
+            return
+        tmp = dest.with_name(dest.name + ".part")
+        done = min(tmp.stat().st_size, total) if tmp.exists() else 0
+        h = hashlib.sha256()
+        if done:
+            with tmp.open("r+b") as fh:
+                fh.truncate(done)
+                for chunk in iter(lambda: fh.read(1 << 22), b""):
+                    h.update(chunk)
+        shown, pos = -1, 0
+        self.dl = {"done": done, "total": total}
+        with tmp.open("ab") as out:
+            for p in parts:
+                size = int(p["size"])
+                if done >= pos + size:
+                    pos += size
+                    continue
+                if not str(p["url"]).startswith(("https://", "http://")):
+                    raise RuntimeError("хибне посилання у списку завантажень")
+                fails = 0
+                while done < pos + size:         # a stalled or broken connection: go on from the same byte
+                    off, before = done - pos, done
+                    req = urllib.request.Request(p["url"], headers={"User-Agent": "DeepHoard", **({"Range": f"bytes={off}-"} if off else {})})
+                    try:
+                        with urllib.request.urlopen(req, timeout=40) as r:
+                            if off and r.status != 206:
+                                raise RuntimeError("сервер не продовжив завантаження з місця обриву; видаліть файл " + str(tmp) + " і повторіть")
+                            for chunk in iter(lambda: r.read(1 << 18), b""):
+                                out.write(chunk)
+                                h.update(chunk)
+                                done += len(chunk)
+                                self.dl = {"done": done, "total": total}
+                                pct = 100 * done // max(total, 1)
+                                if pct >= shown + 5:
+                                    shown = pct
+                                    self.say(f"{f['name']}: {pct} % з {total / 1e9:.2f} ГБ")
+                        if done < pos + size and done == before:
+                            raise OSError("the server closed the connection")
+                    except (OSError, http.client.HTTPException) as e:
+                        if getattr(e, "errno", None) == errno.ENOSPC:
+                            raise RuntimeError("на диску закінчилося місце; звільніть місце і натисніть «Спробувати ще раз»") from None
+                        fails = 0 if done > before else fails + 1
+                        if fails >= 6:
+                            raise RuntimeError("завантаження обривається; перевірте інтернет і натисніть «Спробувати ще раз»") from None
+                        self.say(f"з'єднання обірвалось ({type(e).__name__}), продовжуємо з {done / 1e6:.0f} МБ")
+                        out.flush()
+                        time.sleep(3)
+                pos += size
+        if done != total or (f.get("sha256") and h.hexdigest() != f["sha256"]):
+            tmp.unlink()
+            raise RuntimeError(f"файл {f['name']} пошкоджено під час завантаження")
+        os.replace(tmp, dest)
+
+    def e10(self) -> None:
+        config.E10.mkdir(parents=True, exist_ok=True)
+        try:
+            for f in self.e10_files():
+                self.fetch(f, config.E10 / f["name"])
+        finally:
+            self.dl = None
+
+    def __init__(self):
+        self.status = "idle"                 # idle / running / done / error
+        self.step = {k: "wait" for k, _ in self.STEPS}
+        self.log: deque = deque(maxlen=300)
+        self.error = ""
+        self.started = 0.0
+        self.dl: dict | None = None          # the file being downloaded right now: {"done", "total"} in bytes
+        self.proc: subprocess.Popen | None = None
+
+    # what is on disk
+    def have(self) -> dict:
+        def env(py: Path, var: str, venv: str) -> bool:
+            return py.exists() and (bool(os.environ.get(var)) or (REPO / venv / ".installed").exists())
+        e10 = config.E10
+        ck = config.rfdetr_ckpt()
+        return {"main": env(main_python(), "DEEPHOARD_PYTHON", ".venv-htr"),
+                "rf": env(config.RFDETR_PYTHON, "DEEPHOARD_RFDETR_PYTHON", ".venv-rfdetr"),
+                "crnn": config.CRNN_CKPT.exists(), "rfdetr": bool(ck and ck.exists()),
+                "e10": (e10 / "model.safetensors").exists() and (e10 / "config.json").exists()}
+
+    def ready(self) -> bool:
+        """Nothing left that the install button can do (e10 counts only when there is a place to download it from)."""
+        h = self.have()
+        return h["main"] and h["rf"] and h["crnn"] and h["rfdetr"] and (h["e10"] or not (self.e10_files() or config.E10_REPO))
+
+    def say(self, line: str) -> None:
+        line = line.rstrip()[:400]
+        self.log.append(line)
+        if getattr(self, "echo", False):     # an install from the command line (--install)
+            print(line, flush=True)
+        try:                                 # kept on disk too: the log outlives a restart (logs_text shows it)
+            APP.mkdir(parents=True, exist_ok=True)
+            with INSTALL_LOG.open("a", encoding="utf-8") as f:
+                f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + line + "\n")
+        except OSError:
+            pass
+
+    def run(self, cmd: list, env: dict | None = None) -> None:
+        self.say("$ " + " ".join(str(c) for c in cmd))
+        self.proc = popen([str(c) for c in cmd], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, cwd=str(REPO),
+                          env={**os.environ, "PYTHONUTF8": "1", "PYTHONUNBUFFERED": "1", **(env or {})},
+                          text=True, encoding="utf-8", errors="replace")
+        for line in self.proc.stdout:
+            if line.strip():
+                self.say(line)
+        if self.proc.wait() != 0:
+            raise RuntimeError(f"команда завершилася з кодом {self.proc.returncode}")
+
+    def uv(self) -> str:
+        """uv (it fetches Python 3.12 and installs the packages): the one on PATH, else a private copy from PyPI."""
+        name = "uv.exe" if WIN else "uv"
+        for exe in (os.environ.get("DEEPHOARD_UV"), REPO / "bin" / name, shutil.which("uv")):
+            if exe and Path(exe).exists():
+                return str(exe)
+        boot = REPO / ".venv-boot"
+        ways = [boot / ("Scripts" if WIN else "bin") / name, boot / "pkgs" / "bin" / name]
+        for exe in ways:
+            if exe.exists():
+                return str(exe)
+        try:
+            self.run([sys.executable, "-m", "venv", boot])
+            self.run([venv_python(boot), "-m", "pip", "install", "--disable-pip-version-check", "uv"])
+            return str(ways[0])
+        except (RuntimeError, OSError):      # e.g. Debian/Ubuntu without python3-venv
+            self.say("venv не вийшов, пробую pip --target")
+        try:
+            self.run([sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "--target", boot / "pkgs", "uv"])
+        except (RuntimeError, OSError):
+            raise RuntimeError("не вдалося поставити встановлювач uv; перевірте інтернет і повторіть") from None
+        return str(ways[1])
+
+    def make_env(self, uv: str, venv: str, req: str, index: str) -> None:
+        d = REPO / venv
+        py = venv_python(d)
+        if d.exists() and not py.exists():
+            shutil.rmtree(d)
+        if py.exists() and mac_arm():        # an Intel Python left by a start through Rosetta: the models need arm64
+            try:
+                kind = subprocess.run(["file", "-L", str(py)], capture_output=True, text=True, timeout=10).stdout
+                if "arm64" not in kind:
+                    shutil.rmtree(d)
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+        if not py.exists():
+            want = os.environ.get("DEEPHOARD_PYTHON_VERSION") or ("cpython-3.12-macos-aarch64-none" if mac_arm() else "3.12")
+            self.run([uv, "venv", "-p", want, d])
+        if index:
+            self.run([uv, "pip", "install", "-p", py, *TORCH, "--index-url", index])
+        self.run([uv, "pip", "install", "-p", py, "-r", REPO / req])
+        (d / ".installed").touch()
+
+    def models(self) -> None:
+        # an exact revision and the hash of the file: both are pickles, which run code when loaded
+        code = ("import hashlib, os, shutil, pathlib, sys\n"
+                "from huggingface_hub import hf_hub_download as d, snapshot_download as s\n"
+                "crnn, e10, repo = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), sys.argv[3]\n"
+                "def get(name, file, rev, sha):\n"
+                "    p = d(name, file, revision=rev)\n"
+                "    h = hashlib.sha256()\n"
+                "    with open(p, 'rb') as f:\n"
+                "        for b in iter(lambda: f.read(1 << 20), b''):\n"
+                "            h.update(b)\n"
+                "    if h.hexdigest() != sha:\n"
+                "        os.remove(os.path.realpath(p))\n"
+                "        sys.exit(name + ': завантажено не той файл, що очікувався. Спробуйте ще раз.')\n"
+                "    return p\n"
+                "if not crnn.exists():\n"
+                "    crnn.parent.mkdir(parents=True, exist_ok=True)\n"
+                "    shutil.copyfile(get('achimrabus/crnn-ctc-russian', 'best_model.pt', 'ebb5fc91eb44f40f049bafd74bc95f7c0e2b1ee8',\n"
+                "                        '74482bd0eb8e33b25a197d0452559b888809dd0ae4e014274301a513f553dd32'), crnn)\n"
+                "print(get('Kansallisarkisto/rfdetr-textline-textregion-detection-2xl', 'checkpoint_best_total.pth',\n"
+                "          '2f33c96baaf4ffa5009d7bd3f2b3af336c7eeb75', 'dd861911e1487f6ad8b5d15a1a6094ba6fe11b638f6305b8c3ec29ef2feffb67'))\n"
+                "if repo and not (e10 / 'model.safetensors').exists():\n"
+                "    s(repo, local_dir=str(e10))\n")
+        self.run([main_python(), "-X", "utf8", "-c", code, config.CRNN_CKPT, config.E10, config.E10_REPO])
+
+    def work(self) -> None:
+        try:
+            have = self.have()
+            index = torch_index()
+            self.say(f"система: {platform.system()} {platform.machine()}, torch: {index or 'PyPI'}")
+            if sys.platform == "darwin" and not mac_arm():
+                # the reading models need a recent torch, and torch is no longer built for Intel Macs
+                raise RuntimeError("Цей Mac має процесор Intel. Напряму DeepHoard працює на Mac з процесором Apple (M1 і новіші); "
+                                   "на Intel його запускають через Docker: див. README.")
+            uv = ""
+            for key, fn in (("uv", None), ("main", lambda: self.make_env(uv, ".venv-htr", "requirements.txt", index)),
+                            ("rf", lambda: self.make_env(uv, ".venv-rfdetr", "requirements-rfdetr.txt", index)),
+                            ("models", lambda: (self.models(), None if have["e10"] else self.e10()))):
+                if key in ("main", "rf") and have[key]:
+                    self.step[key] = "done"
+                    continue
+                if key == "uv" and have["main"] and have["rf"]:
+                    self.step[key] = "done"
+                    continue
+                self.step[key] = "run"
+                if key == "uv":
+                    uv = self.uv()
+                else:
+                    fn()
+                self.step[key] = "done"
+            self.status = "done"
+            self.say("Готово.")
+            DEVICE.probe_async()
+        except Exception as e:  # noqa: BLE001  (shown on the page)
+            for k, v in self.step.items():
+                if v == "run":
+                    self.step[k] = "error"
+            self.error = str(e)
+            self.status = "error"
+            self.say(f"ПОМИЛКА: {e}")
+
+    def start(self) -> None:
+        with LOCK:
+            if self.status == "running":
+                return
+            if self.status != "error" or not self.started:      # a retry after an error goes on counting the time
+                self.started = time.time()
+            self.status, self.error = "running", ""
+            self.step = {k: "wait" for k, _ in self.STEPS}
+        threading.Thread(target=self.work, daemon=True).start()
+
+    def need_gb(self) -> int:
+        """Free space to ask for: the whole install, less the parts that are already here."""
+        n = self.NEED_GB
+        if (REPO / ".venv-htr" / ".installed").exists():
+            n -= 5
+        if (REPO / ".venv-rfdetr" / ".installed").exists():
+            n -= 3
+        if (config.E10 / "model.safetensors").exists():
+            n -= 2
+        return max(2, n)
+
+    def state(self) -> dict:
+        h = self.have()
+        try:
+            free = round(shutil.disk_usage(REPO).free / 1e9, 1)
+        except OSError:
+            free = None
+        return {"status": self.status, "ready": self.ready(), "have": h,
+                "steps": [{"id": k, "title": t, "status": self.step[k]} for k, t in self.STEPS],
+                "log": list(self.log)[-60:], "error": self.error, "e10_dir": str(config.E10),
+                "e10_download": bool(self.e10_files() or config.E10_REPO), "root": str(REPO), "free_gb": free,
+                "need_gb": self.need_gb(), "dl": self.dl if self.status == "running" else None,
+                "elapsed": int(time.time() - self.started) if self.status == "running" else 0}
+
+
+class Device:
+    """What torch of the main environment sees: asked once in the background (importing torch takes seconds)."""
+
+    def __init__(self):
+        self.info: dict | None = None
+        self.busy = False
+
+    def probe(self) -> None:
+        code = ("import json, torch\n"
+                "c = torch.cuda.is_available(); m = torch.backends.mps.is_available()\n"
+                "print(json.dumps({'cuda': c, 'mps': m, 'name': torch.cuda.get_device_name(0) if c else ''}))\n")
+        try:
+            out = subprocess.run([str(main_python()), "-c", code], capture_output=True, text=True, timeout=300)
+            self.info = json.loads(out.stdout.strip().splitlines()[-1])
+        except Exception as e:  # noqa: BLE001
+            self.info = {"cuda": False, "mps": False, "name": "", "error": str(e)[:200]}
+        self.busy = False
+
+    def probe_async(self) -> None:
+        if self.busy or not main_python().exists():
+            return
+        self.busy = True
+        threading.Thread(target=self.probe, daemon=True).start()
+
+    def kind(self) -> str:
+        if not self.info:
+            return ""
+        return "cuda" if self.info["cuda"] else "mps" if self.info["mps"] else "cpu"
+
+    def state(self) -> dict:
+        """gpu: the fast device there is ("cuda" / "mps" / ""), by torch once it is installed, by hardware() before;
+        choice: what the search will use ("gpu" / "cpu")."""
+        k, hw = self.kind(), hardware()
+        gpu = k if k in ("cuda", "mps") else "" if k == "cpu" else hw["kind"]
+        name = ((self.info or {}).get("name") or hw["name"] or "NVIDIA") if gpu == "cuda" else "Apple Silicon" if gpu == "mps" else ""
+        cpu = not gpu or SETTINGS.get("device") == "cpu" or os.environ.get("DEEPHOARD_DEVICE", "").lower() == "cpu"
+        return {"gpu": gpu, "name": name, "choice": "cpu" if cpu else "gpu", "probed": bool(self.info),
+                "broken": bool(k == "cpu" and hw["kind"])}
+
+    @staticmethod
+    def choose(choice: str) -> None:
+        if choice not in ("gpu", "cpu"):
+            raise ValueError("unknown device")
+        SETTINGS.set("device", choice)
+
+
+INSTALL = Installer()
+DEVICE = Device()
+
+
+# ---------------------------------------------------------------- power
+
+HEADLESS = sys.platform.startswith("linux") and not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
+
+
+def user_idle_s() -> float | None:
+    """Seconds since the person last touched the keyboard or mouse; None when this system cannot tell."""
+    try:
+        if WIN:
+            import ctypes
+
+            class LASTINPUTINFO(ctypes.Structure):
+                _fields_ = [("cbSize", ctypes.c_uint), ("dwTime", ctypes.c_uint)]
+            li = LASTINPUTINFO()
+            li.cbSize = ctypes.sizeof(li)
+            if not ctypes.windll.user32.GetLastInputInfo(ctypes.byref(li)):
+                return None
+            return ((ctypes.windll.kernel32.GetTickCount() - li.dwTime) & 0xFFFFFFFF) / 1000.0
+        if sys.platform == "darwin":
+            out = subprocess.run(["ioreg", "-c", "IOHIDSystem", "-d", "4"], capture_output=True, text=True, timeout=10).stdout
+            m = re.search(r'"HIDIdleTime"\s*=\s*(\d+)', out)
+            return int(m.group(1)) / 1e9 if m else None
+        exe = None if HEADLESS else shutil.which("xprintidle")
+        if exe:
+            return int(subprocess.run([exe], capture_output=True, text=True, timeout=10).stdout.strip()) / 1000.0
+    except Exception:  # noqa: BLE001
+        pass
+    return None
+
+
+class Power:
+    """The power mode chosen on the page: pause / low / half / max, or auto (the default).
+
+    auto: while the person is at the computer (keyboard or mouse touched in the last 2 minutes) the search runs at
+    half power, so the machine stays usable; when they are away it takes everything. Where idle time cannot be read
+    (a server without a screen, Wayland without xprintidle) auto means max."""
+    BUSY_S = 120
+
+    def __init__(self):
+        self.mode = SETTINGS.get("power", "auto")
+        if self.mode not in ("auto", *SP.LEVELS) or self.mode == "pause":     # a pause never outlives the session
+            self.mode = "auto"
+        self.apply()
+        threading.Thread(target=self.loop, daemon=True).start()
+
+    def set(self, mode: str) -> None:
+        if mode not in ("auto", *SP.LEVELS):
+            raise ValueError("unknown power level")
+        self.mode = mode
+        SETTINGS.set("power", mode)
+        self.apply()
+
+    def apply(self) -> None:
+        want = self.mode
+        if want == "auto":
+            idle = user_idle_s()
+            want = "half" if idle is not None and idle < self.BUSY_S else "max"
+        if SP.level() != want:
+            SP.set_level(want)
+
+    def loop(self) -> None:
+        while True:
+            time.sleep(5)
+            if self.mode == "auto":
+                try:
+                    self.apply()
+                except OSError:
+                    pass
+
+
+POWER: Power
+
+
+# ---------------------------------------------------------------- jobs
+
+def images_in(d: Path) -> list[str]:
+    try:
+        return sorted(e.name for e in os.scandir(d) if e.is_file() and e.name.lower().endswith(IMG))
+    except OSError:
+        return []
+
+
+def pdfs_in(d: Path) -> list[str]:
+    try:
+        return sorted(e.name for e in os.scandir(d) if e.is_file() and e.name.lower().endswith(".pdf"))
+    except OSError:
+        return []
+
+
+def find_films(root: Path) -> list[Path]:
+    """What a search on this folder reads: the folder itself if it holds images (or <folder>/frames does), else its
+    PDF files (each is a book, converted to pages before the search), else the same for each of its subfolders."""
+    def one(d: Path) -> list[Path]:
+        if images_in(d):
+            return [d]
+        if images_in(d / "frames"):
+            return [d / "frames"]
+        return [d / n for n in pdfs_in(d)]
+    hit = one(root)
+    if hit:
+        return hit
+    out = []
+    try:
+        subs = sorted(e.path for e in os.scandir(root) if e.is_dir() and not e.name.startswith("."))
+    except OSError:
+        return []
+    for s in subs[:2000]:
+        out += one(Path(s))
+    return out
+
+
+def is_pdf(p: Path) -> bool:
+    return p.suffix.lower() == ".pdf" and p.is_file()
+
+
+def pdf_dir(pdf: Path) -> Path:
+    """Where the pages of this PDF go."""
+    stem = re.sub(r"[^\w-]+", "_", pdf.stem).strip("_")[:50] or "book"
+    return BOOKS_DIR / f"{stem}_{hashlib.sha1(str(pdf).encode('utf-8')).hexdigest()[:8]}"
+
+
+def pdf_progress(out: Path) -> tuple[int, int]:
+    """(pages written, pages of the PDF); (0, 0) before the conversion has started."""
+    try:
+        total = int(json.loads((out / "pages.json").read_text(encoding="utf-8"))["pages"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return 0, 0
+    return (total if (out / ".done").exists() else min(total, len(images_in(out)))), total
+
+
+def convert_pdf(pdf: Path, out: Path, log=None, holder=None) -> None:
+    """PDF -> page images in <out> (deephoard.pdf2img in the main environment); RuntimeError when it fails or is stopped."""
+    py = main_python()
+    if subprocess.run([str(py), "-c", "import pymupdf"], capture_output=True).returncode != 0:
+        INSTALL.run([INSTALL.uv(), "pip", "install", "-p", py, "pymupdf>=1.24"])     # an install made before PDFs were read
+    out.mkdir(parents=True, exist_ok=True)
+    proc = popen([str(py), "-X", "utf8", "-m", "deephoard.pdf2img", str(pdf), str(out)], stdout=log or subprocess.DEVNULL,
+                 stderr=subprocess.STDOUT, cwd=str(REPO), env={**os.environ, "PYTHONUTF8": "1", "PYTHONUNBUFFERED": "1"})
+    if holder:
+        holder(proc)
+    if proc.wait() != 0 or not (out / ".done").exists():
+        raise RuntimeError("не вдалося розкласти PDF на сторінки")
+
+
+def parse_queries(text: str) -> list[str]:
+    out = []
+    for x in re.split(r"[\n,;]+", text or ""):
+        x = x.strip()
+        if x and not x.startswith("#") and x.lower() not in {o.lower() for o in out}:
+            out.append(x)
+    return out
+
+
+def bad_query(q: str) -> str:
+    """Why this is not a surname the search can take ('' = fine). The page checks the same before sending."""
+    if re.search(r"[A-Za-z]", q):
+        return f"«{q}»: латинські літери. Книги писані кирилицею, впишіть прізвище кирилицею."
+    if re.search(r"\s", q):
+        return f"«{q}»: лише прізвище, одним словом, без імені та по батькові."
+    if not re.fullmatch(r"[^\W\d_]+(?:-[^\W\d_]+)*", q):
+        return f"«{q}»: у прізвищі можуть бути лише літери та дефіс."
+    if len(q) < 3:
+        return f"«{q}»: надто коротко, потрібно щонайменше 3 літери."
+    if len(q) > 40:
+        return f"«{q[:40]}…»: надто довго для прізвища."
+    return ""
+
+
+def surnames() -> list[str]:
+    """The surnames looked for in every book of the list (one list for the whole program)."""
+    return [str(q) for q in (SETTINGS.get("queries") or [])]
+
+
+def set_surnames(queries: list[str]) -> list[str]:
+    out: list[str] = []
+    for q in queries:
+        q = str(q).strip()
+        if not q or q.lower() in {o.lower() for o in out}:
+            continue
+        if bad_query(q):
+            raise ValueError(bad_query(q))
+        out.append(q)
+    if len(out) > 300:
+        raise ValueError("Забагато прізвищ: не більше 300.")
+    SETTINGS.set("queries", out)
+    JOBS.requery()
+    return out
+
+
+def next_order() -> float:
+    """The place at the end of the list (jobs and downloads share one order)."""
+    with LOCK:
+        xs = [j.get("order", 0) for j in JOBS.jobs.values()] + [b.get("order", 0) for b in BOOKS.items.values()]
+        return (max(xs) if xs else 0) + 1
+
+
+def films_info(path: str) -> dict:
+    """What a search on this folder would take: the film folders and PDF books, their frame counts, the jobs they have."""
+    root = Path(path).expanduser()
+    if not path.strip() or not root.is_dir():
+        raise ValueError("Папку не знайдено: " + path)
+    out = []
+    for d in find_films(root):
+        d = d.resolve()
+        jid = "f" + hashlib.sha1(str(d).encode("utf-8")).hexdigest()[:10]
+        pdf = is_pdf(d)
+        out.append({"path": str(d), "name": d.stem if pdf else d.parent.name if d.name == "frames" else d.name, "pdf": pdf,
+                    "frames": 0 if pdf else len(images_in(d)), "job": jid if jid in JOBS.jobs else ""})
+    return {"path": str(root.resolve()), "films": out[:200], "n": len(out), "frames": sum(f["frames"] for f in out),
+            "pdfs": sum(f["pdf"] for f in out)}
+
+
+class Jobs:
+    RATIO = {"cut": 0.15, "seg": 1.0, "read": 4.0}      # usual seconds per frame of the stages, relative to each other
+
+    def __init__(self):
+        self.samples: deque = deque()          # (time, stage, frames done in it) of the running job, for the time left
+        self.spf: dict[str, float] = {}        # seconds per frame of the stages of the running job
+        self.jobs: dict[str, dict] = {}
+        self.proc: subprocess.Popen | None = None
+        self.running: str | None = None
+        self.cache: dict[str, tuple[float, dict]] = {}
+        try:
+            self.jobs = {j["id"]: j for j in json.loads(JOBS_FILE.read_text(encoding="utf-8"))}
+        except (OSError, ValueError, KeyError):
+            pass
+        for j in self.jobs.values():           # the app was closed while these ran: they go on by themselves
+            if j["status"] in ("running", "stopping"):
+                j["status"] = "queued" if j["status"] == "running" else "stopped"
+        for k, j in enumerate(sorted(self.jobs.values(), key=lambda j: j.get("created", 0))):
+            j.setdefault("order", k + 1)
+        self.fcache: dict[str, tuple[float, dict]] = {}
+        self.wake = threading.Event()
+        threading.Thread(target=self.loop, daemon=True).start()
+
+    @staticmethod
+    def pending(j: dict) -> bool:
+        """There are surnames this book has not been searched for yet."""
+        done = {q.lower() for q in (j.get("searched") or [])}
+        return any(q.lower() not in done for q in j["queries"])
+
+    def requery(self) -> None:
+        """The list of surnames changed: every book gets it; a finished book with a new surname goes back in line
+        (its lines are already found, only the reading is repeated)."""
+        qs = surnames()
+        with LOCK:
+            for j in self.jobs.values():
+                j["queries"] = list(qs)
+                if j["status"] == "done" and self.pending(j):
+                    j.update(status="queued", error="")
+            self.save()
+        self.wake.set()
+
+    def save(self) -> None:
+        APP.mkdir(parents=True, exist_ok=True)
+        tmp = JOBS_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(list(self.jobs.values()), ensure_ascii=False, indent=1), encoding="utf-8")
+        replace(tmp, JOBS_FILE)
+
+    @staticmethod
+    def dir(job: dict) -> Path:
+        return JOBS_DIR / job["id"]
+
+    def add(self, path: str, name: str = "", order: float | None = None, book: str = "") -> list[dict]:
+        """Put a folder of scans (or a folder of such folders, or PDF files) into the list."""
+        root = Path(path).expanduser()
+        if not path.strip() or not root.is_dir():
+            raise ValueError("Папку не знайдено: " + path)
+        queries = surnames()
+        films = find_films(root)
+        if not films:
+            raise ValueError("У цій папці та в її підпапках немає сканів (jpg, png або PDF).")
+        out = []
+        with LOCK:
+            for src in films:
+                src = src.resolve()
+                jid = "f" + hashlib.sha1(str(src).encode("utf-8")).hexdigest()[:10]
+                pdf = is_pdf(src)
+                d = pdf_dir(src) if pdf else src          # a PDF is converted to pages there before its search
+                ims = images_in(d)
+                cut = bool(ims) and all(re.search(r"_[LRF]$", Path(i).stem) for i in ims)    # pages cut already (F = whole)
+                own = src.stem if pdf else d.parent.name if d.name == "frames" else d.name
+                if d.parent == BOOKS_DIR:                 # a book this program downloaded: its own name
+                    own = next((b["name"] for b in BOOKS.items.values() if Path(b["dir"]) == d), own)
+                title = name.strip() if name.strip() and len(films) == 1 else own
+                total = len({Path(i).stem[:-2] for i in ims}) if cut else len(ims)
+                j = self.jobs.get(jid)
+                if j:
+                    grew = False
+                    if ims or Path(j["pages"]) == d:      # else: space saving keeps only the search's own copies
+                        grew = total > int(j.get("total") or 0)
+                        j.update(total=total, cut=cut, pages=str(d))
+                    j.update(queries=list(queries))
+                    self.cache.pop(jid, None)
+                    again = j["status"] in ("new", "stopped", "error") or (j["status"] == "done" and (grew or self.pending(j)))
+                else:
+                    j = {"id": jid, "name": title or jid, "pages": str(d), "queries": list(queries), "status": "new",
+                         "total": total, "cut": cut, "created": time.time(), "pdf": str(src) if pdf else "",
+                         "order": order if order is not None and len(films) == 1 else next_order(), "book": book}
+                    self.jobs[jid] = j
+                    again = True
+                if again:
+                    j.update(status="queued", error="")
+                out.append(j)
+            self.save()
+        self.wake.set()
+        return out
+
+    def act(self, jid: str, action: str) -> None:
+        with LOCK:
+            j = self.jobs.get(jid)
+            if not j:
+                raise ValueError("Такого пошуку немає.")
+            if action == "stop":
+                if self.running == jid and self.proc:
+                    j["status"] = "stopping"
+                    threading.Thread(target=kill_tree, args=(self.proc,), daemon=True).start()
+                elif j["status"] == "queued":
+                    j["status"] = "stopped"
+            elif action == "run":
+                if j["status"] not in ("running", "stopping"):
+                    j.update(status="queued", error="", queued=time.time())
+            elif action == "delete":
+                if j["status"] in ("running", "stopping"):
+                    raise ValueError("Спершу зупиніть пошук.")
+                del self.jobs[jid]
+                self.cache.pop(jid, None)
+                self.fcache.pop(jid, None)
+                d = (JOBS_DIR / jid).resolve()
+                if d.parent == JOBS_DIR.resolve():
+                    shutil.rmtree(d, ignore_errors=True)
+                pages = Path(j["pages"]).resolve()
+                if j.get("book") in BOOKS.items:         # downloaded by this program: its scans go with it
+                    BOOKS.act(j["book"], "delete")
+                elif j.get("pdf") and pages.parent == BOOKS_DIR.resolve():
+                    shutil.rmtree(pages, ignore_errors=True)
+            else:
+                raise ValueError("Невідома дія.")
+            self.save()
+        self.wake.set()
+
+    def command(self, j: dict, queries: list[str]) -> list[str]:
+        d = self.dir(j)
+        qf = d / "queries.txt"
+        qf.write_text("\n".join(queries) + "\n", encoding="utf-8")
+        return [str(main_python()), "-X", "utf8", "-m", "deephoard.search", "--queries", str(qf), "--pages", j["pages"],
+                "--segmenter", "rfdetr", "--name=" + j["name"], "--key", KEY, "--out", str(d)]
+
+    def keep_speed(self, j: dict, fresh: bool) -> None:
+        """Seconds per frame of the stages on this device, kept for the time left of the next books. A short book has
+        no measurement of its own: then the whole run is split by the usual ratio (model loading makes it cautious)."""
+        v = dict(self.spf)
+        n = int(j.get("total") or 0)
+        if not v and fresh and n >= 5:
+            unit = (j["finished"] - j["started"]) / n / sum(self.RATIO.values())
+            v = {k: unit * r for k, r in self.RATIO.items()}
+        if v:
+            all_ = dict(SETTINGS.get("speed") or {})
+            k0 = list(v)[-1]
+            guess = {k: v[k0] / self.RATIO[k0] * r for k, r in self.RATIO.items()}      # stages too short to measure
+            all_[self.dev] = {k: round(x, 3) for k, x in {**guess, **(all_.get(self.dev) or {}), **v}.items()}
+            SETTINGS.set("speed", all_)
+
+    def run_one(self, j: dict) -> None:
+        d = self.dir(j)
+        d.mkdir(parents=True, exist_ok=True)
+        env = {**os.environ, "PYTHONUTF8": "1", "PYTHONUNBUFFERED": "1"}
+        if not env.get("DEEPHOARD_DEVICE") and DEVICE.state()["choice"] == "cpu":
+            env["DEEPHOARD_DEVICE"] = "cpu"          # no card here, or the person chose so: slow, but it runs
+        self.samples.clear()
+        self.spf.clear()
+        self.dev = str(DEVICE.state()["choice"])
+        fresh = count_lines(d / "runs" / f"{KEY}.jsonl") == 0      # a whole search, not one more surname in a read book
+        ran: list[str] = []
+        with LOCK:
+            if self.jobs.get(j["id"]) is not j or j["status"] != "queued":
+                return                                    # deleted or stopped in the meantime
+            j.update(status="running", started=time.time(), error="")
+            self.running = j["id"]
+            self.save()
+        with (d / "log.txt").open("a", encoding="utf-8") as lf:
+            lf.write(f"\n==== {time.strftime('%Y-%m-%d %H:%M:%S')} start: {len(j['queries'])} surnames, {j['pages']}\n")
+            lf.flush()
+            try:
+                if j.get("pdf") and not (Path(j["pages"]) / ".done").exists():
+                    lf.write(f"PDF -> pages: {j['pdf']}\n")
+                    lf.flush()
+                    convert_pdf(Path(j["pdf"]), Path(j["pages"]), lf, lambda pr: setattr(self, "proc", pr))
+                if j.get("pdf"):
+                    j["total"] = len(images_in(Path(j["pages"])))
+                    self.cache.pop(j["id"], None)
+                ran = list(j["queries"])
+                self.proc = popen(self.command(j, ran), stdout=lf, stderr=subprocess.STDOUT, cwd=str(REPO), env=env)
+                code = self.proc.wait()
+            except (OSError, RuntimeError) as e:
+                code = -1
+                lf.write(f"cannot run: {e}\n")
+        with LOCK:
+            if j["status"] == "stopping":
+                j["status"] = "stopped"
+            elif code == 0:
+                j.update(finished=time.time(), searched=ran)
+                self.keep_speed(j, fresh)
+                j["status"] = "queued" if self.pending(j) else "done"      # surnames were added while it ran
+                lean_apply(j)
+            else:
+                j.update(status="error", error=self.tail(j, 3) or f"код виходу {code}")
+            self.proc, self.running = None, None
+            self.cache.pop(j["id"], None)
+            self.save()
+        export_all()
+
+    def loop(self) -> None:
+        while True:
+            self.wake.wait(timeout=3)
+            self.wake.clear()
+            if not INSTALL.ready() or not INSTALL.have()["e10"] or INSTALL.status == "running":
+                continue
+            if not DEVICE.info:
+                DEVICE.probe_async()
+                continue
+            with LOCK:
+                todo = sorted((j for j in self.jobs.values() if j["status"] == "queued" and j["queries"]),
+                              key=lambda j: j.get("order", 0))
+            if todo and todo[0]["id"] in self.jobs:
+                try:
+                    self.run_one(todo[0])
+                except Exception as e:  # noqa: BLE001  (a full disk while saving): the queue must go on
+                    with LOCK:
+                        todo[0].update(status="error", error=str(e) or type(e).__name__)
+                        self.proc, self.running = None, None
+                    time.sleep(5)
+                self.wake.set()
+
+    def tail(self, j: dict, n: int = 3) -> str:
+        try:
+            with (self.dir(j) / "log.txt").open("rb") as f:
+                f.seek(0, 2)
+                f.seek(max(0, f.tell() - 6000))
+                lines = [l.strip() for l in f.read().decode("utf-8", "replace").splitlines() if l.strip()]
+        except OSError:
+            return ""
+        return "\n".join(lines[-n:])
+
+    def progress(self, j: dict) -> dict:
+        """Frames cut / with lines marked / read, counted from the job's files (so a resumed job shows where it is)."""
+        now = time.time()
+        hit = self.cache.get(j["id"])
+        if hit and (now - hit[0] < (2 if j["status"] == "running" else 30)):
+            return hit[1]
+        d = self.dir(j)
+        total = max(1, int(j.get("total") or 0))
+        cut = panels = 0
+        if j.get("cut"):
+            cut, panels = total, 2 * total
+        else:
+            try:
+                for e in os.scandir(d / "panels" / KEY):
+                    panels += e.name.endswith((".jpg", ".png"))
+                    cut += e.name.endswith(("_R.jpg", "_F.jpg"))        # the last panel of a frame (F = a whole page)
+            except OSError:
+                pass
+        per = max(1.0, panels / cut) if cut else 2.0                    # panels per frame: 2 for spreads, 1 for single pages
+        seg = min(total, int(count_lines(d / "rfdetr_boxes" / f"{KEY}.jsonl") / per + 0.5))
+        read = min(total, count_lines(d / "runs" / f"{KEY}.jsonl"))
+        stage = "read" if read else "seg" if seg else "cut"
+        if j["status"] == "done":
+            cut = seg = read = total
+        pct = 100 * (0.1 * min(cut, total) + 0.35 * seg + 0.55 * read) / total
+        p = {"total": total, "cut": min(cut, total), "seg": seg, "read": read, "stage": stage, "pct": round(pct, 1)}
+        if j.get("pdf"):                         # the PDF is first laid out into pages: the first 8 % of the bar
+            n, N = pdf_progress(Path(j["pages"]))
+            ready = j["status"] == "done" or (N > 0 and n >= N)
+            p.update(pdf_done=N if ready else n, pdf_total=N, pct=round(8 + 0.92 * pct, 1) if ready else round(8 * n / max(N, 1), 1))
+            if not ready:
+                p["stage"] = "pdf"
+        if j["status"] == "running" and p["stage"] != "pdf":
+            # time left: seconds per frame of each stage, measured while that stage runs (the last 5 minutes of it);
+            # a stage not reached yet is guessed from a measured one by the usual ratio between the stages
+            done = {"cut": p["cut"], "seg": seg, "read": read}
+            left = {k: total - v for k, v in done.items()}
+            cur = "read" if read or (seg and left["seg"] <= 0) else "seg" if seg or left["cut"] <= 0 else "cut"
+            for k in ("cut", "seg"):         # a stage that is over (a frame that cannot be cut stays behind for good)
+                if k != cur:
+                    left[k] = 0
+                else:
+                    break
+            s = self.samples
+            if SP.level() == "pause" or (s and (s[0][1] != cur or done[cur] == s[0][2])):
+                s.clear()                    # a pause, a new stage, or it has not moved yet (model loading)
+            s.append((now, cur, done[cur]))
+            while now - s[0][0] > 300:
+                s.popleft()
+            t0, _, n0 = s[0]
+            if now - t0 >= 6 and done[cur] - n0 >= 2:
+                self.spf[cur] = (now - t0) / (done[cur] - n0)
+            old = (SETTINGS.get("speed") or {}).get(getattr(self, "dev", ""), {})   # earlier books on this device
+            if self.spf:
+                k0 = cur if cur in self.spf else list(self.spf)[-1]
+                unit = self.spf[k0] / self.RATIO[k0]
+                p["eta_s"] = round(sum(left[k] * self.spf.get(k, unit * self.RATIO[k]) for k in left))
+            elif all(isinstance(old.get(k), (int, float)) for k in left):
+                p["eta_s"] = round(sum(left[k] * old[k] for k in left))
+            if cur == "read" and "read" in self.spf:
+                p["per_min"] = round(60 / self.spf["read"], 1)
+            p["elapsed_s"] = round(now - (j.get("started") or now))
+        self.cache[j["id"]] = (now, p)
+        return p
+
+    def finds(self, j: dict) -> dict:
+        """How many lines passed the thresholds: {"sure", "all"} over the surnames of the list."""
+        f = self.dir(j) / "summary.json"
+        try:
+            mt = f.stat().st_mtime
+        except OSError:
+            return {"sure": 0, "all": 0, "by": {}}
+        hit = self.fcache.get(j["id"])
+        key = (mt, tuple(j["queries"]))
+        if hit and hit[0] == key:
+            return hit[1]
+        try:
+            qs = self.summary(j["id"])["queries"]
+            out = {"sure": sum(q["n2"] for q in qs), "all": sum(q["n5"] for q in qs),
+                   "by": {q["q"].lower(): [q["n2"], q["n5"]] for q in qs}}
+        except (OSError, ValueError, KeyError, TypeError):
+            out = {"sure": 0, "all": 0, "by": {}}
+        self.fcache[j["id"]] = (key, out)
+        return out
+
+    def entry(self, j: dict) -> dict:
+        """One line of the list on the page."""
+        x = {k: j.get(k) for k in ("id", "name", "status", "error", "order", "started", "finished")}
+        b = BOOKS.items.get(j.get("book") or "")
+        x.update(kind=b["kind"] if b else "pdf" if j.get("pdf") else "folder", phase="search", path=j.get("pdf") or j["pages"],
+                 progress=self.progress(j), has_results=(self.dir(j) / "summary.json").exists(),
+                 finds={k: v for k, v in self.finds(j).items() if k != "by"})
+        if j["status"] in ("running", "stopping"):
+            x["tail"] = self.tail(j, 1)
+        return x
+
+    # results
+    def summary(self, jid: str) -> dict:
+        j = self.jobs[jid]
+        d = self.dir(j)
+        s = json.loads((d / "summary.json").read_text(encoding="utf-8"))
+        w = json.loads(config.WEIGHTS.read_text(encoding="utf-8"))
+        qs = []
+        cur = {q.lower() for q in j["queries"]}
+        for r in s.get("queries", []):
+            if r["query"].lower() not in cur:        # a surname taken off the list since
+                continue
+            pb = list(r.get("per_book", {}).values())
+            qs.append({"q": r["query"], "frames": sum(v["frames"] for v in pb), "n5": sum(v["above_5pct"] for v in pb),
+                       "n2": sum(v["above_2pct"] for v in pb)})
+        return {"id": jid, "name": j["name"], "queries": qs, "thr5": float(s.get("threshold_5pct", w["threshold_5pct"])),
+                "thr2": float(w["threshold_2pct"]), "note": s.get("note", "")}
+
+    def rows(self, jid: str, q: str, limit: int = 600) -> list[dict]:
+        d = self.dir(self.jobs[jid])
+        safe = safe_name(q)
+        out = []
+        try:
+            with (d / f"{safe}.jsonl").open(encoding="utf-8") as f:
+                for k, line in enumerate(f):
+                    if k >= limit:
+                        break
+                    r = json.loads(line)
+                    out.append({"rank": k + 1, "score": r["score"], "frame": r["frame"], "image": r["image"],
+                                "origin": bool(origin(self.jobs[jid], r["frame"])),
+                                "text": r.get("text", ""), "mark": r.get("mark") or [0, 0], "form": r.get("form", ""),
+                                "split": r.get("top") == "split", "trap": bool((r.get("trap") or {}).get("demoted")),
+                                "crop": f"{safe}_crops/{k:03d}.jpg" if (d / f"{safe}_crops" / f"{k:03d}.jpg").exists() else ""})
+        except (OSError, ValueError):
+            pass
+        return out
+
+    def image(self, jid: str, kind: str, name: str) -> Path | None:
+        j = self.jobs.get(jid)
+        if not j:
+            return None
+        d = self.dir(j)
+        if kind == "crop":                                  # "<surname>_crops/007.jpg"
+            parts = name.split("/")
+            if len(parts) != 2 or not re.fullmatch(r"[^\\/:]+_crops", parts[0]) or parts[0].startswith("."):
+                return None
+            base = d / parts[0]
+            name = parts[1]
+        elif kind == "panel":
+            base = Path(j["pages"]) if j.get("cut") else d / "panels" / KEY
+        else:
+            return None
+        p = (base / name).resolve()
+        return p if p.parent == base.resolve() and p.suffix.lower() in IMG and p.is_file() else None
+
+
+JOBS: Jobs
+
+
+# ---------------------------------------------------------------- getting books
+
+def book_folder(title: str) -> str:
+    """The folder of a downloaded book: its title, made safe. A long title is cut and gets a mark of its own, so two
+    titles that differ only at the end (the year) stay two books."""
+    name = re.sub(r"[^\w-]+", "_", title).strip("_") or "book"
+    return name if len(name) <= 60 else name[:52] + "_" + hashlib.sha1(title.encode("utf-8")).hexdigest()[:7]
+
+
+class Books:
+    """The "download a book" page: files of Wikimedia Commons and films of FamilySearch, fetched one after another
+    into <out>/books/<book>/ (a PDF is laid out into pages there). The list is kept in <out>/app/books.json."""
+
+    def __init__(self):
+        self.items: dict[str, dict] = {}
+        try:
+            self.items = {b["id"]: b for b in json.loads(BOOKS_FILE.read_text(encoding="utf-8"))}
+        except (OSError, ValueError, KeyError):
+            pass
+        for b in self.items.values():
+            if b["status"] in ("running", "stopping"):
+                b["status"] = "queued" if b["status"] == "running" else "stopped"
+        for k, b in enumerate(sorted(self.items.values(), key=lambda b: b.get("created", 0))):
+            b.setdefault("order", 100000 + k)
+        self.proc: subprocess.Popen | None = None
+        self.cur: str | None = None
+        self.listing: dict[str, dict] = {}       # file url -> file, of the links checked in this session
+        self.films: dict[str, list] = {}         # film -> image ids, of the films checked in this session
+        try:
+            self.cookie = FS_COOKIE.read_text(encoding="utf-8").strip()
+        except OSError:
+            self.cookie = ""
+        self.wake = threading.Event()
+        threading.Thread(target=self.loop, daemon=True).start()
+
+    def save(self) -> None:
+        APP.mkdir(parents=True, exist_ok=True)
+        tmp = BOOKS_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(list(self.items.values()), ensure_ascii=False), encoding="utf-8")
+        replace(tmp, BOOKS_FILE)
+
+    # FamilySearch session: the person signs in in their own browser and pastes the session here (fs_paste)
+    dl: deque = deque()
+    dl_key = None
+
+    def fs_state(self) -> str:
+        return "in" if self.cookie else "out"
+
+    def fs_keep(self, c: str) -> None:
+        self.cookie = c
+        write_private(FS_COOKIE, c)
+
+    def fs_paste(self, text: str) -> None:
+        """The session the person copied from their own browser: the value of the fssessionid cookie, or a whole
+        Cookie header. It is checked with one request and kept like the session of the sign-in window."""
+        t = text.strip().strip('"').strip()
+        if t.lower().startswith("cookie:"):
+            t = t[7:].strip()
+        if t.lower().startswith("fssessionid") and "=" not in t:
+            t = ""
+        c = t if "=" in t else "fssessionid=" + t if t else ""
+        if not re.fullmatch(r"[\x21-\x7e ]{32,20000}", c) or "fssessionid=" not in c:
+            raise ValueError("Це не схоже на сесію FamilySearch. Скопіюйте значення рядка fssessionid цілком.")
+        if not F.fs_session_ok(c):
+            raise ValueError("FamilySearch не прийняв цю сесію. Увійдіть на сайті ще раз і скопіюйте значення заново.")
+        self.fs_keep(c)
+
+    def fs_logout(self) -> None:
+        self.cookie = ""
+        try:
+            FS_COOKIE.unlink()
+        except OSError:
+            pass
+        shutil.rmtree(APP / "fs_window", ignore_errors=True)
+
+    def check(self, kind: str, url: str) -> dict:
+        """What is behind the pasted link, before anything is downloaded."""
+        if not url.strip():
+            raise ValueError("Вставте посилання.")
+        try:
+            if kind == "wiki":
+                files = F.wiki_files(url)
+                self.listing.update({f["url"]: f for f in files})
+                return {"files": files}
+            if not self.cookie:
+                raise ValueError("Спершу увійдіть у FamilySearch (крок 1).")
+            film = F.fs_film(*F.fs_film_id(url), self.cookie)
+            self.films[film["film"]] = film["frames"]
+            return {"film": film["film"], "frames": len(film["frames"])}
+        except F.Refused as e:
+            raise ValueError(str(e)) from e
+        except RuntimeError as e:
+            raise ValueError(str(e)[:1].upper() + str(e)[1:] + ".") from e
+
+    def put(self, b: dict) -> dict:
+        old = self.items.get(b["id"])
+        if old and old["status"] in ("running", "stopping"):
+            return old
+        if old:
+            key = "frames" if b["kind"] == "fs" else "files"
+            have = [x if key == "frames" else x["url"] for x in old.get(key) or []]
+            new = [x for x in b[key] if (x if key == "frames" else x["url"]) not in have]
+            if not new and any(j.get("book") == b["id"] for j in JOBS.jobs.values()):
+                return old                    # this book is here already: nothing is downloaded twice
+            if key == "files" and not any(f["pdf"] for f in b["files"]):
+                b["files"] = list(old.get("files") or []) + new      # more files of the same series
+                b["total"] = len(b["files"])
+        b.update(status="queued", error="", done=0, queued=time.time(), created=(old or b).get("created", time.time()),
+                 order=old["order"] if old else next_order())
+        self.items[b["id"]] = b
+        return b
+
+    def add_wiki(self, urls: list) -> list[str]:
+        files = [self.listing[u] for u in urls if u in self.listing]
+        if not files:
+            raise ValueError("Позначте хоча б один файл.")
+        with LOCK:
+            images = [f for f in files if not f["pdf"]]
+            for f in [f for f in files if f["pdf"]]:
+                stem = Path(f["title"]).stem
+                d = BOOKS_DIR / book_folder(stem)
+                self.put({"id": "b" + hashlib.sha1(str(d).encode("utf-8")).hexdigest()[:10], "kind": "wiki", "name": stem,
+                          "dir": str(d), "files": [f], "total": f["size"], "unit": "mb", "stage": "download"})
+            if images:
+                stem = re.sub(r"[\s_-]*\d+$", "", Path(images[0]["title"]).stem) or Path(images[0]["title"]).stem
+                d = BOOKS_DIR / book_folder(stem)
+                self.put({"id": "b" + hashlib.sha1(str(d).encode("utf-8")).hexdigest()[:10], "kind": "wiki", "name": stem,
+                          "dir": str(d), "files": images, "total": len(images), "unit": "files", "stage": "download"})
+            self.save()
+        self.wake.set()
+        return [f["title"] for f in files]
+
+    def add_fs(self, film: str, first: int, last: int, risk: bool) -> None:
+        frames = self.films.get(film)
+        if not frames:
+            raise ValueError("Спершу перевірте посилання на плівку.")
+        if not risk:
+            raise ValueError("Позначте, що ви розумієте ризик для свого акаунта.")
+        SETTINGS.set("fs_risk", True)
+        if not 1 <= first <= last <= len(frames):
+            raise ValueError(f"Кадри мають бути в межах від 1 до {len(frames)}.")
+        d = BOOKS_DIR / f"fs_{re.sub(r'[^0-9A-Za-z_-]', '_', film)}_{first}-{last}"
+        with LOCK:
+            self.put({"id": "b" + hashlib.sha1(str(d).encode("utf-8")).hexdigest()[:10], "kind": "fs", "film": film, "first": first,
+                      "name": f"Плівка {film}, кадри {first}-{last}", "dir": str(d), "frames": frames[first - 1:last],
+                      "total": last - first + 1, "unit": "frames", "stage": "download"})
+            self.save()
+        self.wake.set()
+
+    def act(self, bid: str, action: str) -> None:
+        with LOCK:
+            b = self.items.get(bid)
+            if not b:
+                raise ValueError("Такого завантаження немає.")
+            if action == "stop":
+                if b["status"] == "running":
+                    b["status"] = "stopping"
+                    if self.proc:
+                        threading.Thread(target=kill_tree, args=(self.proc,), daemon=True).start()
+                elif b["status"] == "queued":
+                    b["status"] = "stopped"
+            elif action == "run":
+                if b["status"] not in ("running", "stopping"):
+                    b.update(status="queued", error="", queued=time.time())
+            elif action == "delete":
+                if b["status"] in ("running", "stopping"):
+                    raise ValueError("Спершу зупиніть завантаження.")
+                del self.items[bid]
+                d = Path(b["dir"]).resolve()
+                if d.parent == BOOKS_DIR.resolve():
+                    shutil.rmtree(d, ignore_errors=True)
+            else:
+                raise ValueError("Невідома дія.")
+            self.save()
+        self.wake.set()
+
+    def run_one(self, b: dict) -> None:
+        d = Path(b["dir"])
+        stopped = lambda: b["status"] != "running"  # noqa: E731
+        with LOCK:
+            b.update(status="running", error="", stage="download")
+            self.cur = b["id"]
+            self.save()
+        try:
+            d.mkdir(parents=True, exist_ok=True)
+            if b["kind"] == "fs":
+                for i, apid in enumerate(b["frames"]):
+                    dst = d / f"{b['film']}_{b['first'] + i:05d}.jpg"
+                    if not dst.exists():
+                        F.fs_frame(apid, self.cookie, dst)
+                        b["done"] = i + 1
+                        F.fs_pause(stopped)
+                    b["done"] = i + 1
+            else:
+                for i, f in enumerate(b["files"]):
+                    name = re.sub(r'[\\/:*?"<>|]', "_", f["title"]) or "file"
+                    if len(name) > 90:                    # long titles pass the 260 characters of a Windows path
+                        name = name[:80].rstrip(" .") + Path(name).suffix
+                    dst = d / (f"book{i + 1}.pdf" if f["pdf"] else name)
+                    if f["pdf"]:
+                        if not (d / ".done").exists():
+                            if not dst.exists():
+                                F.download(f["url"], dst, lambda done, total: b.update(done=done, total=total or b["total"]), stopped)
+                            b.update(stage="pdf", unit="pages", done=0, total=0)
+                            convert_pdf(dst, d, None, lambda pr: setattr(self, "proc", pr))
+                            dst.unlink()                   # the pages are there: the PDF itself is no longer needed
+                    elif not dst.exists():
+                        F.download(f["url"], dst, lambda done, total: None, stopped)
+                        b["done"] = i + 1
+                        F.nap(1, stopped)
+            status, err = "done", ""
+        except F.Stop:
+            status, err = "stopped", ""
+        except F.Refused as e:
+            status, err = "error", str(e)
+            if "увій" in str(e).lower():
+                self.cookie = ""                           # the session is gone: the page asks to sign in again
+        except Exception as e:  # noqa: BLE001  (a broken connection has many names; the book must not stay "running")
+            status, err = ("stopped", "") if b["status"] == "stopping" else ("error", str(getattr(e, "reason", e)) or type(e).__name__)
+        if status == "done":                              # the scans are here: the search of this book takes its place
+            try:
+                JOBS.add(b["dir"], order=b.get("order"), book=b["id"])
+            except Exception as e:  # noqa: BLE001
+                status, err = "error", str(e) or type(e).__name__
+        with LOCK:
+            b.update(status=status, error=err)
+            self.proc, self.cur = None, None
+            self.save()
+
+    def loop(self) -> None:
+        while True:
+            self.wake.wait(timeout=3)
+            self.wake.clear()
+            with LOCK:
+                todo = sorted((b for b in self.items.values() if b["status"] == "queued"), key=lambda b: b.get("order", 0))
+            if todo and todo[0]["id"] in self.items:
+                try:
+                    self.run_one(todo[0])
+                except Exception as e:  # noqa: BLE001  (a full disk while saving: the book shows it, the thread lives)
+                    todo[0].update(status="error", error=str(e) or type(e).__name__)
+                    self.proc, self.cur = None, None
+                    time.sleep(3)
+                self.wake.set()
+
+    def entry(self, b: dict) -> dict:
+        x = {k: b.get(k) for k in ("id", "kind", "name", "status", "error", "order")}
+        d = {k: b.get(k) for k in ("stage", "unit", "done", "total")}
+        if b.get("stage") == "pdf" and b["status"] != "done":
+            d["done"], d["total"] = pdf_progress(Path(b["dir"]))
+        if b["status"] == "running" and d["total"]:           # time left: the speed of the last two minutes
+            now, key = time.time(), (b["id"], d["stage"], d["unit"])
+            if self.dl_key != key:
+                self.dl_key = key
+                self.dl.clear()
+            if not self.dl or self.dl[-1][1] != d["done"] or now - self.dl[-1][0] >= 2:
+                self.dl.append((now, d["done"] or 0))
+            while now - self.dl[0][0] > 120:
+                self.dl.popleft()
+            t0, n0 = self.dl[0]
+            if now - t0 >= 8 and (d["done"] or 0) > n0:
+                d["eta_s"] = round((d["total"] - d["done"]) * (now - t0) / (d["done"] - n0))
+        x.update(phase="download", download=d, path=b["dir"])
+        return x
+
+
+BOOKS: Books
+
+
+# ---------------------------------------------------------------- one list
+
+def origin(j: dict, frame: str) -> str:
+    """Where the frame of a find is on the site it came from ('' = unknown): the FamilySearch film viewer at that image,
+    the Wikimedia page of the file (a PDF at that page)."""
+    stem = re.sub(r"_[LRF]$", "", str(frame))
+    b = BOOKS.items.get(j.get("book") or "") or {}
+    m = re.fullmatch(r"(\d{6,9})_(\d{1,5})", stem)
+    if m and b.get("kind") in (None, "fs"):                   # also scans the person downloaded with the usual names
+        return f"https://www.familysearch.org/search/film/{m.group(1)}?i={int(m.group(2)) - 1}"
+    files = b.get("files") or []
+    if b.get("kind") != "wiki" or not files:
+        return ""
+    page = lambda t: "https://commons.wikimedia.org/wiki/File:" + quote(t.replace(" ", "_"), safe=":/()")  # noqa: E731
+    if files[0].get("pdf"):
+        m = re.fullmatch(r"p(\d+)", stem)
+        return page(files[0]["title"]) + (f"?page={int(m.group(1))}" if m else "")
+    for f in files:
+        if Path(re.sub(r'[\\/:*?"<>|]', "_", f["title"])).stem == stem:
+            return page(f["title"])
+    return ""
+
+
+def lean_apply(j: dict) -> None:
+    """Space saving: the pages this program downloaded for a finished book are deleted. The search keeps its own cut
+    copies (they show the finds and serve later surnames), so nothing of the results is lost."""
+    if not (SETTINGS.get("lean") is True and j.get("book") and j["status"] == "done" and not j.get("cut")):
+        return
+    src, panels = Path(j["pages"]), JOBS.dir(j) / "panels" / KEY
+    try:
+        if BOOKS_DIR.resolve() not in src.resolve().parents or not any(panels.iterdir()):
+            return
+        for p in src.iterdir():
+            if p.is_file():
+                p.unlink()
+    except OSError:
+        return
+    j.update(pages=str(panels), cut=True)
+    JOBS.cache.pop(j["id"], None)
+
+
+def lean_set(on: bool) -> None:
+    SETTINGS.set("lean", bool(on))
+    if on:
+        with LOCK:
+            for j in JOBS.jobs.values():
+                lean_apply(j)
+            JOBS.save()
+
+
+def queue_state() -> list[dict]:
+    """Everything the person put in: books being downloaded and books being searched, in the order they will run.
+    A downloaded book is shown once, as its search."""
+    with LOCK:
+        has_job = {j.get("book") for j in JOBS.jobs.values()}
+        out = [JOBS.entry(j) for j in JOBS.jobs.values()]
+        out += [BOOKS.entry(b) for b in BOOKS.items.values() if b["id"] not in has_job]
+    out.sort(key=lambda x: x.get("order") or 0)
+    return out
+
+
+def item_act(iid: str, action: str) -> None:
+    (BOOKS if iid in BOOKS.items else JOBS).act(iid, action)
+
+
+def reorder(ids: list[str]) -> None:
+    """The new order of the list: the ids given go first, as given; the rest keep their order after them."""
+    with LOCK:
+        cur = [x["id"] for x in queue_state()]
+        new = [i for i in dict.fromkeys(ids) if i in cur]
+        new += [i for i in cur if i not in new]
+        for k, i in enumerate(new):
+            (JOBS.jobs.get(i) or BOOKS.items[i])["order"] = k + 1
+        JOBS.save()
+        BOOKS.save()
+    JOBS.wake.set()
+    BOOKS.wake.set()
+
+
+def found() -> dict:
+    """Finds of every surname over all books: {surname: [sure, sure or maybe]}."""
+    out = {q: [0, 0] for q in surnames()}
+    low = {q.lower(): q for q in out}
+    with LOCK:
+        for j in JOBS.jobs.values():
+            for k, (a, b) in JOBS.finds(j)["by"].items():
+                if k in low:
+                    out[low[k]][0] += a
+                    out[low[k]][1] += b
+    return out
+
+
+def finds_all(q: str | None = None, limit: int = 1000):
+    """The finds over all books: the counts per surname, or with q the lines of that surname, best first."""
+    w = json.loads(config.WEIGHTS.read_text(encoding="utf-8"))
+    if q is None:
+        return {"id": "", "name": "", "queries": [{"q": k, "n2": v[0], "n5": v[1]} for k, v in found().items()],
+                "thr5": float(w["threshold_5pct"]), "thr2": float(w["threshold_2pct"])}
+    q = next((x for x in surnames() if x.lower() == q.lower()), q)
+    with LOCK:
+        jobs = list(JOBS.jobs.values())
+    rows = []
+    for j in jobs:
+        for r in JOBS.rows(j["id"], q, 400):
+            r.update(job=j["id"], book=j["name"])
+            rows.append(r)
+    rows.sort(key=lambda r: -r["score"])
+    return rows[:limit]
+
+
+FINDS = OUT / "finds.csv"
+
+
+def cell(v) -> str:
+    """A cell that a spreadsheet must not run as a formula (a file name or a read line may begin with = + - @)."""
+    v = str(v)
+    return "'" + v if v[:1] in ("=", "+", "-", "@", "\t", "\r") else v
+
+
+def export_all() -> Path:
+    """All finds above the lower threshold as one table (opens in Excel); rewritten after every finished book."""
+    rows = []
+    with LOCK:
+        jobs = sorted(JOBS.jobs.values(), key=lambda j: j.get("order", 0))
+    for j in jobs:
+        try:
+            sm = JOBS.summary(j["id"])
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+        for q in sm["queries"]:
+            for r in JOBS.rows(j["id"], q["q"], 1000):
+                if r["score"] < sm["thr5"]:
+                    break
+                page = JOBS.image(j["id"], "panel", r["image"])
+                rows.append([cell(j["name"]), cell(q["q"]), "упевнено" if r["score"] >= sm["thr2"] else "можливо", f"{r['score']:.3f}",
+                             cell(r["frame"]), cell(r["text"]), str(page or "")])
+    try:
+        with _WRITE:
+            OUT.mkdir(parents=True, exist_ok=True)
+            tmp = FINDS.with_suffix(".tmp")
+            with tmp.open("w", encoding="utf-8-sig", newline="") as f:
+                w = csv.writer(f, delimiter=";")
+                w.writerow(["Книга", "Прізвище", "Рівень", "Оцінка", "Кадр", "Прочитаний рядок", "Файл сторінки"])
+                w.writerows(rows)
+            os.replace(tmp, FINDS)
+    except OSError:                                   # the table is open in Excel: it is rewritten next time
+        pass
+    return FINDS
+
+
+# ---------------------------------------------------------------- agents (MCP)
+
+PORT = 8770
+
+
+def mcp_state() -> dict:
+    tok = str(SETTINGS.get("mcp_token") or "")
+    on = bool(SETTINGS.get("mcp") and tok)
+    return {"on": on, "url": f"http://localhost:{PORT}/mcp/{tok}" if on else ""}
+
+
+def mcp_set(on: bool) -> None:
+    """Switching access on makes a new address: one given out earlier stops working for good when access is switched off."""
+    if on and not mcp_state()["on"]:
+        SETTINGS.set("mcp_token", secrets.token_urlsafe(18))
+    SETTINGS.set("mcp", bool(on))
+
+
+def _obj(props: dict, req: list | None = None) -> dict:
+    return {"type": "object", "properties": props, "required": req or [], "additionalProperties": False}
+
+
+_ID = {"type": "string", "description": "id of a list entry, from status"}
+MCP_TOOLS = [
+    {"name": "status", "description": "The whole picture: the surnames searched for, the list of books in the order they run "
+     "(id, name, source, status, phase download/search, percent, frames, finds, seconds left, error), power level, "
+     "whether FamilySearch is signed in, whether the program is installed.", "inputSchema": _obj({})},
+    {"name": "set_surnames", "description": "Replace the list of surnames searched for in every book. Cyrillic, one word each, "
+     "as written in the books (e.g. masculine form; the feminine form is found by itself). Finished books are searched "
+     "again for new surnames automatically.",
+     "inputSchema": _obj({"surnames": {"type": "array", "items": {"type": "string"}}}, ["surnames"])},
+    {"name": "list_folder", "description": "Look into a folder of this computer to choose scans: its subfolders and how many "
+     "images and PDFs it holds. Without `path`, the home folder.", "inputSchema": _obj({"path": {"type": "string"}})},
+    {"name": "find_wikimedia", "description": "Search Wikimedia Commons for scanned books: files and categories whose name matches "
+     "(e.g. an archive call number like 'ДАХеО 259-65-14', or a parish and a year). Returns links for list_wikimedia / add_wikimedia.",
+     "inputSchema": _obj({"query": {"type": "string"}}, ["query"])},
+    {"name": "list_wikimedia", "description": "The PDF and image files behind a Wikimedia link (a file page or a category), with sizes, "
+     "before anything is downloaded.", "inputSchema": _obj({"url": {"type": "string"}}, ["url"])},
+    {"name": "check_familysearch", "description": "How many frames a FamilySearch film has (film number or link). Needs the person "
+     "to be signed in to FamilySearch in the program.", "inputSchema": _obj({"film": {"type": "string"}}, ["film"])},
+    {"name": "add_folder", "description": "Add scans from this computer: a folder with images (jpg, png), a folder of such "
+     "folders, or a folder with PDF books. Each becomes an entry at the end of the list.",
+     "inputSchema": _obj({"path": {"type": "string"}}, ["path"])},
+    {"name": "add_wikimedia", "description": "Add a book from Wikimedia Commons or Wikisource by its link (a file page, a "
+     "category, or an index page). It is downloaded, then searched. With a category of many files, pass `titles` to take some.",
+     "inputSchema": _obj({"url": {"type": "string"}, "titles": {"type": "array", "items": {"type": "string"}}}, ["url"])},
+    {"name": "add_familysearch", "description": "Add frames of a FamilySearch film (film number or link). Works only after "
+     "the person signed in to FamilySearch in the program and accepted there that automatic download can get their account "
+     "blocked; an agent cannot do either for them. Downloads are slow on purpose; take the frame range you need.",
+     "inputSchema": _obj({"film": {"type": "string"}, "first": {"type": "integer"}, "last": {"type": "integer"}}, ["film"])},
+    {"name": "move", "description": "Change priority: put an entry at this place in the list (1 = runs first).",
+     "inputSchema": _obj({"id": _ID, "position": {"type": "integer", "minimum": 1}}, ["id", "position"])},
+    {"name": "stop", "description": "Stop an entry (it keeps what is done and can be resumed).", "inputSchema": _obj({"id": _ID}, ["id"])},
+    {"name": "resume", "description": "Put a stopped or failed entry back in line.", "inputSchema": _obj({"id": _ID}, ["id"])},
+    {"name": "remove", "description": "Take an entry off the list for good: its finds are erased, and for a book this program "
+     "downloaded the downloaded pages too (scans the person added as a folder are never touched). Stop it first if it runs. "
+     "Do this only when the person asked for it.", "inputSchema": _obj({"id": _ID}, ["id"])},
+    {"name": "get_finds", "description": "The finds, best first: level (sure / maybe / weak), score, book, frame, the line as the "
+     "model read it, the files of the line crop and of the whole page - open the images to verify, the reading is only "
+     "a hint - and original_url, the frame on FamilySearch or Wikimedia ('' for scans from a folder). With `id`, one book; without it, all books. Without `surname`, the counts per surname.",
+     "inputSchema": _obj({"id": _ID, "surname": {"type": "string"}, "limit": {"type": "integer", "minimum": 1, "maximum": 200}})},
+    {"name": "set_power", "description": "How much of the computer the search takes: auto (half while the person is at the "
+     "computer, all when away), low, half, max, pause.",
+     "inputSchema": _obj({"level": {"type": "string", "enum": ["auto", "low", "half", "max", "pause"]}}, ["level"])},
+]
+MCP_ABOUT = ("DeepHoard finds handwritten surnames in scanned pre-revolutionary registers (Russian-language Cyrillic "
+             "handwriting). Usual work: set_surnames; choose books (list_folder, find_wikimedia, list_wikimedia, "
+             "check_familysearch) and add them (add_folder / add_wikimedia / add_familysearch); order them with move; watch "
+             "status; then get_finds and verify every find on the image yourself. A find is a candidate line, not a proven "
+             "record. Signing in to FamilySearch and accepting its risk are done only by the person, in the program.")
+
+
+def mcp_call(name: str, a: dict) -> object:
+    if name == "status":
+        q = []
+        for k, x in enumerate(queue_state()):
+            p = x.get("progress") or {}
+            e = {"position": k + 1, "id": x["id"], "name": x["name"], "source": x["kind"], "status": x["status"],
+                 "phase": x["phase"], "error": x.get("error") or ""}
+            if x["phase"] == "search":
+                e.update(percent=p.get("pct"), frames=p.get("total"), frames_read=p.get("read"), finds_sure=x["finds"]["sure"],
+                         finds_all=x["finds"]["all"], seconds_left=p.get("eta_s"))
+            else:
+                e["download"] = x["download"]
+            q.append(e)
+        inst = INSTALL.state()
+        return {"surnames": surnames(), "list": q, "power": POWER.mode, "power_now": SP.level(),
+                "familysearch": BOOKS.fs_state(), "familysearch_risk_accepted": SETTINGS.get("fs_risk") is True,
+                "installed": bool(inst["ready"] and inst["have"]["e10"]), "finds_table": str(FINDS)}
+    if name == "set_surnames":
+        return {"surnames": set_surnames([str(x) for x in a["surnames"]])}
+    if name == "list_folder":
+        d = ls(str(a.get("path") or ""))
+        return {"path": d["path"], "parent": d["parent"], "images": d["images"], "pdfs": d["pdfs"],
+                "folders": [x["path"] for x in d["dirs"][:300]]}
+    if name == "find_wikimedia":
+        return {"results": F.wiki_search(str(a["query"]))}
+    if name == "list_wikimedia":
+        return {"files": [{"title": f["title"], "mb": round(f["size"] / 1e6, 1), "pdf": f["pdf"]}
+                          for f in BOOKS.check("wiki", str(a["url"]))["files"]]}
+    if name == "check_familysearch":
+        return BOOKS.check("fs", str(a["film"]))
+    if name == "remove":
+        item_act(str(a["id"]), "delete")
+        return {"ok": True}
+    if name == "add_folder":
+        return {"added": [{"id": j["id"], "name": j["name"], "status": j["status"]} for j in JOBS.add(str(a["path"]))]}
+    if name == "add_wikimedia":
+        files = BOOKS.check("wiki", str(a["url"]))["files"]
+        want = {str(t) for t in (a.get("titles") or [])}
+        if want:
+            files = [f for f in files if f["title"] in want]
+        elif len(files) > 20:
+            return {"added": [], "note": "more than 20 files here: call again with `titles`", "titles": [f["title"] for f in files]}
+        return {"added": BOOKS.add_wiki([f["url"] for f in files])}
+    if name == "add_familysearch":
+        if SETTINGS.get("fs_risk") is not True:
+            raise ValueError("The person has not accepted the FamilySearch risk in the program yet (Add books - FamilySearch).")
+        info = BOOKS.check("fs", str(a["film"]))
+        first, last = int(a.get("first") or 1), int(a.get("last") or info["frames"])
+        BOOKS.add_fs(info["film"], first, last, True)
+        return {"film": info["film"], "frames_in_film": info["frames"], "first": first, "last": last}
+    if name == "move":
+        ids = [x["id"] for x in queue_state()]
+        if a["id"] not in ids:
+            raise ValueError("no such entry")
+        ids.remove(a["id"])
+        ids.insert(max(0, int(a["position"]) - 1), a["id"])
+        reorder(ids)
+        return {"order": ids}
+    if name in ("stop", "resume"):
+        item_act(str(a["id"]), "stop" if name == "stop" else "run")
+        return {"ok": True}
+    if name == "get_finds" and not a.get("id"):
+        sm = finds_all()
+        if not a.get("surname"):
+            return {"surnames": [{"surname": q["q"], "sure": q["n2"], "sure_or_maybe": q["n5"]} for q in sm["queries"]]}
+        rows = []
+        for r in finds_all(str(a["surname"]), int(a.get("limit") or 30)):
+            page = JOBS.image(r["job"], "panel", r["image"])
+            rows.append({"level": "sure" if r["score"] >= sm["thr2"] else "maybe" if r["score"] >= sm["thr5"] else "weak",
+                         "score": round(r["score"], 3), "book": r["book"], "id": r["job"], "frame": r["frame"], "read_as": r["text"],
+                         "crop_file": str(JOBS.dir(JOBS.jobs[r["job"]]) / r["crop"]) if r["crop"] else "", "page_file": str(page or ""),
+                         "original_url": origin(JOBS.jobs[r["job"]], r["frame"])})
+        return {"surname": a["surname"], "finds": rows}
+    if name == "get_finds":
+        jid = str(a["id"])
+        if jid not in JOBS.jobs:
+            raise ValueError("no such book, or it is still being downloaded")
+        try:
+            sm = JOBS.summary(jid)
+        except OSError:
+            return {"note": "not searched yet", "surnames": []}
+        if not a.get("surname"):
+            return {"book": sm["name"], "surnames": [{"surname": q["q"], "sure": q["n2"], "sure_or_maybe": q["n5"]} for q in sm["queries"]]}
+        d = JOBS.dir(JOBS.jobs[jid])
+        rows = []
+        for r in JOBS.rows(jid, str(a["surname"]), int(a.get("limit") or 30)):
+            page = JOBS.image(jid, "panel", r["image"])
+            rows.append({"rank": r["rank"], "level": "sure" if r["score"] >= sm["thr2"] else "maybe" if r["score"] >= sm["thr5"] else "weak",
+                         "score": round(r["score"], 3), "frame": r["frame"], "read_as": r["text"],
+                         "crop_file": str(d / r["crop"]) if r["crop"] else "", "page_file": str(page or ""),
+                         "original_url": origin(JOBS.jobs[jid], r["frame"])})
+        return {"book": sm["name"], "surname": a["surname"], "finds": rows}
+    if name == "set_power":
+        POWER.set(str(a["level"]))
+        return {"power": POWER.mode}
+    raise ValueError("unknown tool")
+
+
+def mcp_handle(msg: dict) -> dict | None:
+    mid, method = msg.get("id"), msg.get("method")
+    if mid is None:                                   # a notification: nothing to answer
+        return None
+    ok = lambda r: {"jsonrpc": "2.0", "id": mid, "result": r}  # noqa: E731
+    if not isinstance(msg.get("params") or {}, dict) or not isinstance((msg.get("params") or {}).get("arguments") or {}, dict):
+        return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32602, "message": "params and arguments must be objects"}}
+    if method == "initialize":
+        v = str((msg.get("params") or {}).get("protocolVersion") or "")
+        return ok({"protocolVersion": v if v in ("2024-11-05", "2025-03-26", "2025-06-18") else "2025-06-18",
+                   "capabilities": {"tools": {}}, "serverInfo": {"name": "deephoard", "version": "1.0"}, "instructions": MCP_ABOUT})
+    if method == "ping":
+        return ok({})
+    if method == "tools/list":
+        return ok({"tools": MCP_TOOLS})
+    if method == "tools/call":
+        p = msg.get("params") or {}
+        try:
+            res, err = mcp_call(str(p.get("name")), dict(p.get("arguments") or {})), False
+        except KeyError as e:
+            res, err = {"error": f"missing argument: {e.args[0] if e.args else ''}"}, True
+        except (ValueError, TypeError, OSError) as e:
+            res, err = {"error": str(e) or type(e).__name__}, True
+        return ok({"content": [{"type": "text", "text": json.dumps(res, ensure_ascii=False)}], "isError": err})
+    return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": "method not found"}}
+
+
+# ---------------------------------------------------------------- folders
+
+JUNK = {"System Volume Information", "Recovery", "Documents and Settings", "PerfLogs", "Config.Msi", "Application Data",
+        "Local Settings", "NetHood", "PrintHood", "SendTo", "Cookies", "Templates", "Recent", "AppData", "node_modules"}
+
+
+def ls(path: str) -> dict:
+    if not path:
+        path = str(Path.home())
+    if WIN and path == "/":
+        drives = [f"{c}:\\" for c in string.ascii_uppercase if os.path.exists(f"{c}:\\")]
+        return {"path": "", "parent": None, "dirs": [{"name": d, "path": d} for d in drives], "images": 0, "pdfs": 0, "home": str(Path.home())}
+    p = Path(path).expanduser()
+    if not p.is_dir():
+        raise ValueError("Папку не знайдено: " + path)
+    p = p.resolve()
+    dirs, n, pdfs = [], 0, 0
+    try:
+        for e in os.scandir(p):
+            try:
+                if e.is_dir() and not e.name.startswith((".", "$")) and e.name not in JUNK:
+                    dirs.append({"name": e.name, "path": e.path})
+                elif e.name.lower().endswith(IMG):
+                    n += 1
+                elif e.name.lower().endswith(".pdf"):
+                    pdfs += 1
+            except OSError:
+                continue
+    except OSError as e:
+        raise ValueError(f"Немає доступу до папки: {e.strerror or e}") from e
+    dirs.sort(key=lambda d: d["name"].lower())
+    parent = str(p.parent) if p.parent != p else ("/" if WIN else None)
+    return {"path": str(p), "parent": parent, "dirs": dirs[:3000], "images": n, "pdfs": pdfs, "home": str(Path.home())}
+
+
+# ---------------------------------------------------------------- the page
+
+PAGE = Path(__file__).with_name("page.html")
+_PK = ""
+USED: set[str] = set()
+NOTICE = ("<!doctype html><meta charset=utf-8><title>DeepHoard</title><body style='font:16px system-ui;margin:15vh auto;"
+          "max-width:30em;text-align:center;color:#333'><p>Відкрийте DeepHoard з його ярлика.</p>"
+          "<p>Open DeepHoard from its shortcut.</p><p>Open DeepHoard via de snelkoppeling.</p>")
+
+
+def page_key() -> str:
+    """The key of the page: a secret of this install (<out>/app/key, readable by its owner only). The window gets it as a
+    cookie; without it nothing but the icon answers, so another user of the same computer cannot use the program."""
+    global _PK
+    if not _PK:
+        f = APP / "key"
+        try:
+            _PK = f.read_text(encoding="utf-8").strip()
+        except OSError:
+            _PK = ""
+        if not re.fullmatch(r"[\w-]{30,}", _PK):
+            _PK = secrets.token_urlsafe(24)
+            write_private(f, _PK)
+    return _PK
+
+
+def _sig(exp: str) -> str:
+    return hmac.new(page_key().encode(), exp.encode(), "sha256").hexdigest()[:40]
+
+
+def ticket() -> str:
+    """A pass for one opening of the page within two minutes: the address of a window is seen by other users of the
+    computer in the list of processes, so the key itself never goes there."""
+    exp = str(int(time.time()) + 120)
+    return exp + "." + _sig(exp)
+
+
+def enter(k: str) -> bool:
+    if hmac.compare_digest(k.encode(), page_key().encode()):       # the address printed on a computer without a screen
+        return True
+    exp, _, sig = k.partition(".")
+    if not exp.isdigit() or int(exp) < time.time() or not hmac.compare_digest(sig.encode(), _sig(exp).encode()):
+        return False
+    with _WRITE:
+        if k in USED:
+            return False
+        USED.add(k)
+    return True
+LINKS = {"contact": config.CONTACT, "github": "https://github.com/DenisGradov/DeepHoard",
+         "fs": "https://www.familysearch.org/search/catalog",
+         "bench": "https://github.com/DenisGradov/genealogy-agent-bench", "commons": "https://commons.wikimedia.org/",
+         "fs_home": "https://www.familysearch.org/",
+         "wiki": "https://uk.wikisource.org/wiki/Архів:Архіви"}
+
+
+def open_thing(what: str) -> dict:
+    """Open the author's Telegram, the repository or the folder of the reading model with the system's own programs."""
+    if what in LINKS:
+        if not HEADLESS:
+            webbrowser.open(LINKS[what])
+        return {"url": LINKS[what]}
+    if what not in ("models", "books", "finds"):
+        raise ValueError("unknown thing")
+    d = export_all() if what == "finds" else config.E10 if what == "models" else BOOKS_DIR
+    if what != "finds":
+        d.mkdir(parents=True, exist_ok=True)
+    if not HEADLESS:
+        if WIN:
+            os.startfile(str(d))  # noqa: S606
+        else:
+            subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", str(d)],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return {"path": str(d)}
+
+
+# ---------------------------------------------------------------- http
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "DeepHoard"
+
+    def log_message(self, *args):  # quiet
+        pass
+
+    def send(self, code: int, body: bytes, ctype: str, cache: str = "no-store") -> None:
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", cache)
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def js(self, obj, code: int = 200) -> None:
+        self.send(code, json.dumps(obj, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
+
+    def local(self) -> bool:
+        """Only this machine's own browser: the Host must be a loopback name (stops DNS rebinding)."""
+        host = (self.headers.get("Host") or "").rsplit(":", 1)[0].strip("[]")
+        return host in ("localhost", "127.0.0.1", "::1")
+
+    def authed(self) -> bool:
+        for part in (self.headers.get("Cookie") or "").split(";"):
+            k, _, v = part.strip().partition("=")
+            if k == f"dh{PORT}" and hmac.compare_digest(v.encode("utf-8", "replace"), page_key().encode()):
+                return True
+        return False
+
+    def do_GET(self):
+        if not self.local():
+            return self.js({"error": "forbidden"}, 403)
+        u = urlparse(self.path)
+        q = {k: v[0] for k, v in parse_qs(u.query).items()}
+        home = u.path in ("/", "/index.html")
+        if home and q.get("k") and enter(q["k"]):                # the window this program opened: it gets the key
+            self.send_response(302)
+            self.send_header("Location", "/")
+            self.send_header("Set-Cookie", f"dh{PORT}={page_key()}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000")
+            self.send_header("Content-Length", "0")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            return
+        if u.path not in ("/logo.png", "/icon.png", "/api/ping") and not self.authed():
+            if home:
+                return self.send(200, NOTICE.encode("utf-8"), "text/html; charset=utf-8")
+            return self.js({"error": "forbidden"}, 403)
+        try:
+            if home:
+                return self.send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
+            if u.path in ("/logo.png", "/icon.png"):
+                return self.send(200, (PAGE.parent / u.path[1:]).read_bytes(), "image/png", "max-age=86400")
+            if u.path == "/api/ping":
+                return self.js({"app": "deephoard"})
+            if u.path == "/api/state":
+                return self.js({"install": INSTALL.state(), "device": DEVICE.state(), "queue": queue_state(),
+                                "queries": surnames(), "power": POWER.mode, "power_now": SP.level(),
+                                "contact": config.CONTACT, "author": "Денис Градов", "fs": BOOKS.fs_state(),
+                                "fs_risk": SETTINGS.get("fs_risk") is True, "lang": SETTINGS.get("lang", "uk"), "found": found(), "intro": SETTINGS.get("intro") is True, "lean": SETTINGS.get("lean") is True,
+                                "mcp": mcp_state(), "books_dir": str(BOOKS_DIR), "finds_file": str(FINDS)})
+            if u.path == "/api/logs":
+                return self.js({"text": logs_text()})
+            if u.path == "/api/films":
+                return self.js(films_info(q.get("path", "")))
+            if u.path == "/api/ls":
+                return self.js(ls(q.get("path", "")))
+            if u.path == "/api/finds":
+                return self.js({"rows": finds_all(q["q"])} if "q" in q else finds_all())
+            if u.path == "/api/results":
+                if q.get("job") not in JOBS.jobs:
+                    return self.js({"error": "Такого пошуку немає."}, 404)
+                if "q" in q:
+                    return self.js({"rows": JOBS.rows(q["job"], q["q"])})
+                return self.js(JOBS.summary(q["job"]))
+            m = re.fullmatch(r"/img/(\w+)/(crop|panel)/(.+)", unquote(u.path))
+            if m:
+                p = JOBS.image(m.group(1), m.group(2), m.group(3))
+                if p:
+                    return self.send(200, p.read_bytes(), mimetypes.guess_type(p.name)[0] or "image/jpeg", "max-age=60")
+            return self.js({"error": "not found"}, 404)
+        except ValueError as e:
+            return self.js({"error": str(e)}, 400)
+        except Exception as e:  # noqa: BLE001  (the page shows it; the server goes on)
+            return self.js({"error": f"{type(e).__name__}: {e}"}, 500)
+
+    def mcp(self):
+        """Agents: JSON-RPC of the Model Context Protocol on /mcp/<token>. Off until switched on in the program; the
+        token in the address is the key; a browser page (it sends Origin) is refused."""
+        tok = str(SETTINGS.get("mcp_token") or "")
+        if (not self.local() or self.headers.get("Origin") or not SETTINGS.get("mcp") or not tok
+                or not hmac.compare_digest(self.path[5:].encode("utf-8"), tok.encode("utf-8"))):
+            return self.js({"error": "forbidden"}, 403)
+        try:
+            n = int(self.headers.get("Content-Length") or -1)
+            if n < 0:
+                return self.js({"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Content-Length is required"}}, 411)
+            msg = json.loads(self.rfile.read(min(1 << 20, n)) or b"{}")
+        except ValueError:
+            return self.js({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "parse error"}}, 400)
+        if isinstance(msg, list):
+            out = [r for r in (mcp_handle(m) for m in msg if isinstance(m, dict)) if r]
+        else:
+            out = mcp_handle(msg) if isinstance(msg, dict) else None
+        if not out:
+            return self.send(202, b"", "application/json")
+        return self.js(out)
+
+    def do_POST(self):
+        if self.path.startswith("/mcp/"):
+            return self.mcp()
+        # a custom header cannot be sent by another site's form or script without a CORS preflight, which is not answered
+        if not self.local() or self.headers.get("X-DeepHoard") != "1" or not self.authed():
+            return self.js({"error": "forbidden"}, 403)
+        try:
+            d = json.loads(self.rfile.read(min(1 << 20, int(self.headers.get("Content-Length") or 0))) or b"{}")
+            if self.path == "/api/install":
+                INSTALL.start()
+                return self.js({"ok": True})
+            if self.path == "/api/add":
+                return self.js({"jobs": [j["id"] for j in JOBS.add(str(d.get("path") or ""))]})
+            if self.path == "/api/queries":
+                return self.js({"queries": set_surnames([str(x) for x in (d.get("queries") or [])])})
+            if self.path == "/api/item":
+                item_act(str(d.get("id")), str(d.get("action")))
+                return self.js({"ok": True})
+            if self.path == "/api/order":
+                reorder([str(x) for x in (d.get("ids") or [])])
+                return self.js({"ok": True})
+            if self.path == "/api/lang":
+                if d.get("lang") not in ("uk", "en", "nl"):
+                    raise ValueError("unknown language")
+                SETTINGS.set("lang", d["lang"])
+                return self.js({"ok": True})
+            if self.path == "/api/intro":
+                SETTINGS.set("intro", True)
+                return self.js({"ok": True})
+            if self.path == "/api/mcp":
+                mcp_set(d.get("on") is True)
+                return self.js(mcp_state())
+            if self.path == "/api/quit":
+                self.js({"ok": True})
+                return quit_app()
+            if self.path == "/api/book/check":
+                return self.js(BOOKS.check(str(d.get("kind")), str(d.get("url") or "")))
+            if self.path == "/api/book/add":
+                if d.get("kind") == "wiki":
+                    BOOKS.add_wiki([str(u) for u in (d.get("files") or [])][:500])
+                else:
+                    BOOKS.add_fs(str(d.get("film")), int(d.get("first") or 0), int(d.get("last") or 0), d.get("risk") is True)
+                return self.js({"ok": True})
+            if self.path == "/api/fs/paste":
+                BOOKS.fs_paste(str(d.get("session") or ""))
+                return self.js({"ok": True})
+            if self.path == "/api/fs/logout":
+                BOOKS.fs_logout()
+                return self.js({"ok": True})
+            if self.path == "/api/device":
+                DEVICE.choose(str(d.get("choice")))
+                return self.js({"ok": True})
+            if self.path == "/api/open":
+                return self.js(open_thing(str(d.get("what"))))
+            if self.path == "/api/lean":
+                lean_set(d.get("on") is True)
+                return self.js({"ok": True})
+            if self.path == "/api/origin":
+                url = origin(JOBS.jobs[str(d.get("job"))], str(d.get("frame")))
+                if not url:
+                    raise ValueError("Для цього кадру немає посилання на оригінал.")
+                if not HEADLESS:
+                    webbrowser.open(url)
+                return self.js({"url": url})
+            if self.path == "/api/power":
+                POWER.set(str(d.get("level")))
+                return self.js({"level": POWER.mode})
+            return self.js({"error": "not found"}, 404)
+        except (ValueError, AttributeError, OSError, KeyError, TypeError) as e:
+            return self.js({"error": str(e) or "bad request"}, 400)
+
+
+def find_browser() -> str | None:
+    """A Chromium-family browser, for a window without tabs and address bar (--app)."""
+    if os.environ.get("DEEPHOARD_BROWSER"):
+        return os.environ["DEEPHOARD_BROWSER"]
+    if WIN:
+        roots = [os.environ.get(k) for k in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA")]
+        rel = ("Microsoft/Edge/Application/msedge.exe", "Google/Chrome/Application/chrome.exe",
+               "BraveSoftware/Brave-Browser/Application/brave.exe", "Chromium/Application/chrome.exe")
+        cands = [Path(r) / x for x in rel for r in roots if r]
+    elif sys.platform == "darwin":
+        names = ("Google Chrome", "Microsoft Edge", "Chromium", "Brave Browser")
+        cands = [b / f"{n}.app/Contents/MacOS/{n}" for n in names for b in (Path("/Applications"), Path.home() / "Applications")]
+    else:
+        names = ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "microsoft-edge", "brave-browser")
+        cands = [Path(w) for w in (shutil.which(n) for n in names) if w]
+    for c in cands:
+        if c.exists():
+            return str(c)
+    return None
+
+
+def open_window(url: str) -> subprocess.Popen | None:
+    """The page in its own window with its own browser profile, so the process lives as long as the window."""
+    exe = find_browser()
+    prof = APP / "window"
+    prof.mkdir(parents=True, exist_ok=True)
+    # macOS: the system's own WebKit in a window (macwin.py). A Chromium window is not used there: closing it leaves
+    # the browser running, so the program would never learn that the window is gone.
+    if sys.platform == "darwin" and not os.environ.get("DEEPHOARD_BROWSER"):
+        try:
+            win = subprocess.Popen([INSTALL.uv(), "run", "--no-project", "--python", "3.12", "--with", "pywebview==6.2.1",
+                                    str(Path(__file__).with_name("macwin.py")), url, str(prof)], cwd=str(REPO),
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            win.webkit = True
+            return win
+        except Exception:  # noqa: BLE001
+            return None
+    if not exe:
+        return None
+    try:
+        return subprocess.Popen([exe, f"--app={url}", f"--user-data-dir={prof}", "--no-first-run", "--no-default-browser-check",
+                                 "--disable-sync", "--disable-extensions", "--window-size=1180,860"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError:
+        return None
+
+
+class Server(ThreadingHTTPServer):
+    allow_reuse_address = os.name != "nt"             # on Windows this option lets two programs listen on one port
+
+
+_ONE = []
+
+
+def single() -> bool:
+    """True when this is the only copy that works with this folder of results (a lock on <out>/app/lock)."""
+    try:
+        APP.mkdir(parents=True, exist_ok=True)
+        f = open(APP / "lock", "a+")
+        if os.name == "nt":
+            import msvcrt
+            f.seek(0)
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        _ONE.append(f)
+        return True
+    except OSError:
+        return False
+
+
+def running_at(port: int) -> bool:
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/ping", timeout=1.5) as r:
+            return json.loads(r.read()).get("app") == "deephoard"
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def show(base: str, app: bool, on_close=None) -> None:
+    """Open the page: an app window when asked for and possible, else the default browser."""
+    if HEADLESS:
+        port = base.rsplit(":", 1)[-1].strip("/")
+        url = base + "?k=" + page_key()
+        if os.environ.get("DEEPHOARD_DOCKER"):
+            print(f"DeepHoard працює. Відкрийте цю адресу у своєму браузері:\n    {url}\n"
+                  "Адреса працює лише на цьому комп'ютері. З іншого комп'ютера: спершу SSH-тунель\n"
+                  f"    ssh -L {port}:localhost:{port} <користувач>@<адреса сервера>\n"
+                  "Адреса містить ключ доступу: не показуйте її іншим. Зупинити програму: Ctrl+C.", flush=True)
+            return
+        print("Це комп'ютер без екрана, тому вікно не відкривається. Програма працює і чекає на вас.\n"
+              f"Відкрийте цю адресу у браузері на цьому ж комп'ютері:\n    {url}\n"
+              "або зі свого комп'ютера: спершу SSH-тунель\n"
+              f"    ssh -L {port}:localhost:{port} <користувач>@<адреса сервера>\n"
+              "і потім та сама адреса у себе в браузері. Адреса містить ключ доступу: не показуйте її іншим.\n"
+              "Зупинити програму: Ctrl+C.", flush=True)
+        return
+    global WINDOW
+    url = base + "?k=" + ticket()
+    win = open_window(url) if app else None
+    if win is None:
+        webbrowser.open(url)
+        return
+    WINDOW = win
+
+    def wait():
+        t = time.time()
+        code = win.wait()
+        if CLOSING:
+            return
+        fast = time.time() - t < 8
+        if code != 0 and (fast or getattr(win, "webkit", False)):   # the window could not be made: the usual browser
+            webbrowser.open(base + "?k=" + ticket())
+        elif on_close and not fast:      # sooner = the browser handed the window to a process already open
+            on_close()
+    threading.Thread(target=wait, daemon=True).start()
+
+
+HTTPD: ThreadingHTTPServer | None = None
+WINDOW: subprocess.Popen | None = None     # the program's own window (open_window), while there is one
+CLOSING = False
+
+
+def quit_app() -> None:
+    global CLOSING
+    CLOSING = True
+    if HTTPD is not None:
+        threading.Thread(target=HTTPD.shutdown, daemon=True).start()
+
+
+def stop_all() -> None:
+    for p in (JOBS.proc if "JOBS" in globals() else None, BOOKS.proc if "BOOKS" in globals() else None, INSTALL.proc):
+        if p is not None:
+            kill_tree(p)
+    if WINDOW is not None and WINDOW.poll() is None and getattr(WINDOW, "webkit", False):
+        try:                             # the WebKit window is ours alone; a Chromium window closes with its person
+            WINDOW.terminate()
+        except OSError:
+            pass
+
+
+def main() -> None:
+    global JOBS, BOOKS, HTTPD, POWER, PORT
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--port", type=int, default=8770)
+    ap.add_argument("--app", action="store_true", help="open the page in its own window (Edge / Chrome / Chromium, if there "
+                    "is one); closing that window stops the program")
+    ap.add_argument("--no-browser", action="store_true")
+    ap.add_argument("--install", action="store_true", help="install the environments and the models here in the terminal "
+                    "and exit (for use without the page: python -m deephoard.search)")
+    a = ap.parse_args()
+    if a.install:
+        INSTALL.echo = True
+        INSTALL.work()
+        sys.exit(0 if INSTALL.status == "done" else 1)
+    if not single() or running_at(a.port):   # started twice: show the one that runs
+        try:
+            port = int((APP / "port").read_text().strip())
+        except (OSError, ValueError):
+            port = a.port
+        for _ in range(40):                  # the first copy may still be starting
+            if running_at(port):
+                break
+            time.sleep(0.5)
+            try:
+                port = int((APP / "port").read_text().strip())
+            except (OSError, ValueError):
+                pass
+        if not a.no_browser:
+            show(f"http://localhost:{port}/", a.app)
+        return
+    httpd = None
+    for port in range(a.port, a.port + 20):
+        try:
+            httpd = Server((os.environ.get("DEEPHOARD_BIND") or "127.0.0.1", port), Handler)
+            break
+        except OSError:
+            continue
+    if httpd is None:
+        sys.exit(f"no free port in {a.port}..{a.port + 19}")
+    HTTPD = httpd
+    PORT = httpd.server_address[1]
+    try:
+        (APP / "port").write_text(str(PORT))
+    except OSError:
+        pass
+    POWER = Power()
+    JOBS = Jobs()
+    BOOKS = Books()
+    if "intro" not in SETTINGS.data:                 # the first-run screens are not for someone who already has books
+        SETTINGS.set("intro", bool(JOBS.jobs or BOOKS.items))
+    if "queries" not in SETTINGS.data:               # a list made before the surnames became one for all books
+        old: list[str] = []
+        for j in JOBS.jobs.values():
+            old += [q for q in j["queries"] if q.lower() not in {o.lower() for o in old} and not bad_query(q)]
+        SETTINGS.set("queries", old)
+    for b in BOOKS.items.values():                   # a book downloaded before the two lists became one
+        for j in JOBS.jobs.values():
+            if not j.get("book") and Path(j["pages"]) == Path(b["dir"]):
+                j.update(book=b["id"], name=b["name"])
+    JOBS.requery()
+    atexit.register(stop_all)
+    DEVICE.probe_async()
+    url = f"http://localhost:{httpd.server_address[1]}/"
+    page_key()
+    print(f"DeepHoard: {url}\n(this window must stay open; Ctrl+C stops the program)", flush=True)
+    if a.no_browser:
+        print(f"open: {url}?k={page_key()}", flush=True)
+    if not a.no_browser:
+        threading.Timer(0.6, show, args=(url, a.app, quit_app)).start()
+    for name in ("SIGTERM", "SIGHUP"):
+        if hasattr(signal, name):
+            try:
+                signal.signal(getattr(signal, name), lambda *_: quit_app())
+            except (OSError, ValueError):
+                pass
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    globals()["CLOSING"] = True
+    print("stopping", flush=True)
+
+
+if __name__ == "__main__":
+    main()

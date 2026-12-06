@@ -37,4 +37,4 @@ def forms(t: str) -> list[str]:
 
 def frame_of(image: str) -> str:
     """Frame name of a panel image: file stem without the _L / _R half-page suffix."""
-    return re.sub(r"_[LR]$", "", Path(image).stem)
+    return re.sub(r"_[LRF]$", "", Path(image).stem)

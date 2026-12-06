@@ -8,6 +8,10 @@ environment.
     DEEPHOARD_CRNN          CTC reader checkpoint (best_model.pt)         default <models>/crnn_ctc_russian/best_model.pt
                             (the older name CRNN_CKPT is honoured too)
     DEEPHOARD_E10           fine-tuned TrOCR-style recogniser (folder)    default <models>/e10
+    DEEPHOARD_E10_REPO      Hugging Face repository the browser app downloads e10 from on the first run
+                            default none (e10 comes from the files listed in DEEPHOARD_DOWNLOADS)
+    DEEPHOARD_DOWNLOADS     list of files the browser app downloads for e10 (made by pack_model.py)
+                            default <repo>/data/downloads.json
     DEEPHOARD_RFDETR_CKPT   RF-DETR text-line checkpoint (.pth)           default: newest snapshot of
                             Kansallisarkisto/rfdetr-textline-textregion-detection-2xl in the Hugging Face cache
     DEEPHOARD_RFDETR_PYTHON python of the RF-DETR environment             default <repo>/.venv-rfdetr/(Scripts|bin)/python
@@ -53,6 +57,9 @@ def _venv_python(venv: Path) -> Path:
 MODELS = _p("DEEPHOARD_MODELS", REPO / "models")
 CRNN_CKPT = _p("DEEPHOARD_CRNN", MODELS / "crnn_ctc_russian" / "best_model.pt", "CRNN_CKPT")
 E10 = _p("DEEPHOARD_E10", MODELS / "e10")
+E10_REPO = (os.environ.get("DEEPHOARD_E10_REPO") or "").strip()
+CONTACT = "https://t.me/Stenford"      # where to ask the author for the e10 weights
+DOWNLOADS = _p("DEEPHOARD_DOWNLOADS", REPO / "data" / "downloads.json")
 RFDETR_PYTHON = _p("DEEPHOARD_RFDETR_PYTHON", _venv_python(REPO / ".venv-rfdetr"))
 PYTHON = _p("DEEPHOARD_PYTHON", Path(sys.executable))
 OUT = _p("DEEPHOARD_OUT", REPO / "output")

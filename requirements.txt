@@ -8,4 +8,7 @@ tokenizers==0.23.3
 safetensors==0.8.0
 numpy==2.4.6
 pillow==13.0.0
-opencv-python==5.0.0.93
+opencv-python==5.0.0.93; sys_platform != "linux"
+# Linux: the build without windows; the usual one needs libGL, which a server or a minimal system does not have
+opencv-python-headless==5.0.0.93; sys_platform == "linux"
+pymupdf>=1.24

@@ -31,5 +31,10 @@ commit 7bec26e6), used under the MIT License:
   OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
   SOFTWARE.
 
+The program installs and calls PyMuPDF (https://pymupdf.io) to turn PDF books into
+page images. PyMuPDF is a separate work under the GNU AGPL 3.0 (or a commercial
+licence of Artifex); it is downloaded at install time and is not part of this
+repository.
+
 Model weights are not part of this repository and keep their own licences
 (see the model cards linked in README.md).

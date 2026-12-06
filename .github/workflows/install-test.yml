@@ -1,0 +1,79 @@
+# Checks on Linux, macOS and Windows that a fresh machine can install and start DeepHoard:
+# the installer run from an archive of this commit, then the program started without a window and asked to answer.
+# The 6 GB of environments and models are not downloaded here.
+name: install test
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  unix:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install from an archive of this commit
+        run: |
+          tar -czf "$RUNNER_TEMP/src.tar.gz" --transform 's,^\.,DeepHoard-main,' --exclude=.git . 2>/dev/null \
+            || tar -czf "$RUNNER_TEMP/src.tar.gz" -s ',^\.,DeepHoard-main,' --exclude=.git .
+          DEEPHOARD_SOURCE="$RUNNER_TEMP/src.tar.gz" DEEPHOARD_DIR="$HOME/DeepHoard" DEEPHOARD_NO_START=1 sh install.sh
+          test -x "$HOME/DeepHoard/bin/uv" && test -f "$HOME/DeepHoard/start.py"
+      - name: The application entry exists (macOS)
+        if: runner.os == 'macOS'
+        run: test -x "$HOME/Applications/DeepHoard.app/Contents/MacOS/DeepHoard"
+      - name: Start, ask, stop
+        run: |
+          cd "$HOME/DeepHoard"
+          ./start.sh --no-browser --port 8770 > run.log 2>&1 &
+          for i in $(seq 1 60); do curl -fs http://127.0.0.1:8770/api/ping && break; sleep 2; done
+          K=$(sed -n 's/^open: .*?k=\(.*\)$/\1/p' run.log | head -n 1)
+          test -n "$K"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8770/api/state)" = 403
+          curl -fs -b "dh8770=$K" http://127.0.0.1:8770/api/state | head -c 600; echo
+          curl -fs -b "dh8770=$K" -X POST -H "X-DeepHoard: 1" -d "{}" http://127.0.0.1:8770/api/quit
+          sleep 3; cat run.log
+          ! curl -fs -m 3 http://127.0.0.1:8770/api/ping
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build the release archive and install from it
+        shell: pwsh
+        run: |
+          python tools/make_release.py
+          Expand-Archive dist/DeepHoard-windows.zip -DestinationPath $env:RUNNER_TEMP
+          $app = Join-Path $env:RUNNER_TEMP "DeepHoard/app"
+          if (-not (Test-Path "$app/bin/uv.exe")) { throw "uv.exe is not in the archive" }
+          $p = Start-Process -FilePath "$app/start.bat" -ArgumentList "--no-browser","--port","8770" -WorkingDirectory $app -PassThru
+          $ok = $false
+          foreach ($i in 1..60) { try { Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8770/api/ping | Out-Null; $ok = $true; break } catch { Start-Sleep 2 } }
+          if (-not $ok) { throw "the program did not answer" }
+          $key = Get-ChildItem -Path $app -Recurse -Filter key -File | Where-Object { $_.Directory.Name -eq "app" } | Select-Object -First 1
+          if (-not $key) { throw "the page key was not written" }
+          $k = (Get-Content $key.FullName -Raw).Trim()
+          Invoke-WebRequest -UseBasicParsing -Method Post -Headers @{"X-DeepHoard"="1"; "Cookie"="dh8770=$k"} -Body "{}" http://127.0.0.1:8770/api/quit | Out-Null
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the image and start the program in a container
+        run: |
+          docker build -t deephoard .
+          docker run -d --name dh -p 127.0.0.1:8770:8770 -v deephoard:/deephoard deephoard
+          for i in $(seq 1 90); do curl -fs http://127.0.0.1:8770/api/ping && break; sleep 2; done
+          docker logs dh 2>&1 | tail -n 20
+          K=$(docker logs dh 2>&1 | sed -n 's/.*?k=\([A-Za-z0-9._-]*\).*/\1/p' | head -n 1)
+          test -n "$K"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8770/api/state)" = 403
+          curl -fs -c jar -o /dev/null "http://127.0.0.1:8770/?k=$K"
+          curl -fs -b jar http://127.0.0.1:8770/api/state | head -c 400; echo
+          docker rm -f dh

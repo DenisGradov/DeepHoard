@@ -1,0 +1,12 @@
+.git
+bin
+dist
+models
+output
+profiles
+library
+fs_index
+films
+.venv*
+app.log
+**/__pycache__

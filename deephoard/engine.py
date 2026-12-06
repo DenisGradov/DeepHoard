@@ -7,6 +7,7 @@ shorter sequences.
 from __future__ import annotations
 
 import logging
+import os
 import subprocess
 import sys
 import time
@@ -33,9 +34,20 @@ class Proc(TrOCRProcessor):
 
 
 def gpu_free_mib() -> tuple[int, int]:
-    out = subprocess.check_output(["nvidia-smi", "--query-gpu=memory.free,memory.total", "--format=csv,noheader,nounits"], text=True)
-    f, t = (int(x) for x in out.strip().splitlines()[0].split(","))
-    return f, t
+    """Free and total memory, in MiB, of the CUDA card this process uses: nvidia-smi (the first card of
+    CUDA_VISIBLE_DEVICES when that is set to numbers), else asked from the driver through torch (no nvidia-smi on
+    PATH, as in some containers)."""
+    cmd = ["nvidia-smi", "--query-gpu=memory.free,memory.total", "--format=csv,noheader,nounits"]
+    vis = os.environ.get("CUDA_VISIBLE_DEVICES", "").split(",")[0].strip()
+    if vis.isdigit():
+        cmd += ["-i", vis]
+    try:
+        out = subprocess.check_output(cmd, text=True)
+        f, t = (int(x) for x in out.strip().splitlines()[0].split(","))
+        return f, t
+    except (OSError, subprocess.CalledProcessError, ValueError):
+        f, t = torch.cuda.mem_get_info()
+        return f >> 20, t >> 20
 
 
 def guard(max_frac: float = 0.6, need_mib: int = 6000) -> float:
@@ -67,7 +79,7 @@ class Engine:
                  need_mib: int = 6000):
         model_path = Path(model_path or config.E10)
         if not model_path.exists():
-            sys.exit(f"recogniser not found: {model_path}\nthe e10 weights are not public: request them at https://github.com/DenisGradov/DeepHoard/issues, then put the model folder there or set DEEPHOARD_E10")
+            sys.exit(f"recogniser not found: {model_path}\nthe e10 weights are not public: ask the author in Telegram (https://t.me/Stenford), then put the model folder there or set DEEPHOARD_E10")
         guard(max_frac, need_mib)
         try:
             self.proc = Proc.from_pretrained(str(model_path))

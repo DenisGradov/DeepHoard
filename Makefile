@@ -50,12 +50,12 @@ endef
 
 setup: .venv-htr/.installed .venv-rfdetr/.installed ## create both Python environments
 
-models: .venv-htr/.installed ## download the public models (CTC reader, RF-DETR); e10 must be requested
+models: .venv-htr/.installed ## download the CTC reader and RF-DETR; e10 comes with the app (start.sh --install)
 	$(HTR) -c "import shutil, pathlib; from huggingface_hub import hf_hub_download as d; \
 	p = pathlib.Path('models/crnn_ctc_russian'); p.mkdir(parents=True, exist_ok=True); \
 	shutil.copyfile(d('achimrabus/crnn-ctc-russian', 'best_model.pt'), p / 'best_model.pt'); \
 	print(d('Kansallisarkisto/rfdetr-textline-textregion-detection-2xl', 'checkpoint_best_total.pth'))"
-	@test -f models/e10/model.safetensors || echo "models/e10/ missing: the e10 recogniser is shared on request (open an issue at github.com/DenisGradov/DeepHoard)"
+	@test -f models/e10/model.safetensors || echo "models/e10/ missing: run ./start.sh --install, it downloads e10 from the models-v1 release and checks it"
 
 device: ## show the compute device the search will use
 	@$(HTR) -c "from deephoard.device import DEVICE; print(DEVICE)"

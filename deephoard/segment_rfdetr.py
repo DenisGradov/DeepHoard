@@ -74,7 +74,7 @@ def main():
     ims = sorted(p.name for p in a.pages.iterdir() if p.suffix.lower() in (".jpg", ".jpeg", ".png", ".tif", ".tiff"))
     if a.frames_from:
         frames = {json.loads(l)["frame"] for l in a.frames_from.open(encoding="utf-8") if l.strip()}
-        ims = [i for i in ims if re.sub(r"_[LR]$", "", Path(i).stem) in frames]
+        ims = [i for i in ims if re.sub(r"_[LRF]$", "", Path(i).stem) in frames]
     done = set()
     if a.out.exists():
         done = {json.loads(l)["image"] for l in a.out.open(encoding="utf-8") if l.strip()}
