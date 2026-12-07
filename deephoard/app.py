@@ -1821,6 +1821,7 @@ def export_all() -> Path:
 # ---------------------------------------------------------------- agents (MCP)
 
 PORT = 8770
+MCP_LOG = False                                       # --mcp: one line per tool call on the console
 
 
 def mcp_state() -> dict:
@@ -1834,6 +1835,15 @@ def mcp_set(on: bool) -> None:
     if on and not mcp_state()["on"]:
         SETTINGS.set("mcp_token", secrets.token_urlsafe(18))
     SETTINGS.set("mcp", bool(on))
+
+
+def mcp_howto(url: str) -> str:
+    return (f"MCP: {url}\n"
+            "How to connect:\n"
+            f"  Claude Code, in a shell:  claude mcp add --scope user --transport http deephoard {url}\n"
+            "  then start a new Claude session and ask, e.g.:\n"
+            "    Use the deephoard MCP: search the surname Иванов in the metric books of <village>, <district>.\n"
+            "  (the address works while DeepHoard runs; switching agent access off and on makes a new one)")
 
 
 def _obj(props: dict, req: list | None = None) -> dict:
@@ -2011,6 +2021,10 @@ def mcp_handle(msg: dict) -> dict | None:
             res, err = {"error": f"missing argument: {e.args[0] if e.args else ''}"}, True
         except (ValueError, TypeError, OSError) as e:
             res, err = {"error": str(e) or type(e).__name__}, True
+        if MCP_LOG:
+            args = json.dumps(p.get("arguments") or {}, ensure_ascii=False)
+            print(f"{time.strftime('%H:%M:%S')} mcp {p.get('name')} {args[:200]}"
+                  + (f"  -> {res['error']}" if err else ""), flush=True)
         return ok({"content": [{"type": "text", "text": json.dumps(res, ensure_ascii=False)}], "isError": err})
     return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": "method not found"}}
 
@@ -2449,12 +2463,13 @@ def stop_all() -> None:
 
 
 def main() -> None:
-    global JOBS, BOOKS, HTTPD, POWER, PORT
+    global JOBS, BOOKS, HTTPD, POWER, PORT, MCP_LOG
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--port", type=int, default=8770)
     ap.add_argument("--app", action="store_true", help="open the page in its own window (Edge / Chrome / Chromium, if there "
                     "is one); closing that window stops the program")
     ap.add_argument("--no-browser", action="store_true")
+    ap.add_argument("--mcp", action="store_true", help="switch agent access on and print its address (as the Agent tab does)")
     ap.add_argument("--install", action="store_true", help="install the environments and the models here in the terminal "
                     "and exit (for use without the page: python -m deephoard.search)")
     a = ap.parse_args()
@@ -2475,6 +2490,11 @@ def main() -> None:
                 port = int((APP / "port").read_text().strip())
             except (OSError, ValueError):
                 pass
+        if a.mcp:                            # the running copy holds the settings: only read its address
+            tok = str(Settings().get("mcp_token") or "") if Settings().get("mcp") else ""
+            if not tok:
+                sys.exit(f"DeepHoard already runs on port {port}: switch agent access on in its Agent tab, or stop it")
+            print(mcp_howto(f"http://localhost:{port}/mcp/{tok}"), flush=True)
         if not a.no_browser:
             show(f"http://localhost:{port}/", a.app)
         return
@@ -2515,6 +2535,10 @@ def main() -> None:
     print(f"DeepHoard: {url}\n(this window must stay open; Ctrl+C stops the program)", flush=True)
     if a.no_browser:
         print(f"open: {url}?k={page_key()}", flush=True)
+    if a.mcp:
+        MCP_LOG = True
+        mcp_set(True)
+        print(mcp_howto(mcp_state()["url"]), flush=True)
     if not a.no_browser:
         threading.Timer(0.6, show, args=(url, a.app, quit_app)).start()
     for name in ("SIGTERM", "SIGHUP"):
