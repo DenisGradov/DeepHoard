@@ -70,8 +70,8 @@ jobs:
           docker build -t deephoard .
           docker run -d --name dh -p 127.0.0.1:8770:8770 -v deephoard:/deephoard deephoard
           for i in $(seq 1 90); do curl -fs http://127.0.0.1:8770/api/ping && break; sleep 2; done
-          docker logs dh 2>&1 | tail -n 20
-          K=$(docker logs dh 2>&1 | sed -n 's/.*?k=\([A-Za-z0-9._-]*\).*/\1/p' | head -n 1)
+          for i in $(seq 1 30); do K=$(docker logs dh 2>&1 | sed -n 's/.*?k=\([A-Za-z0-9._-]*\).*/\1/p' | head -n 1); test -n "$K" && break; sleep 1; done
+          docker logs dh 2>&1 | grep -v '?k=' | tail -n 20
           test -n "$K"
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8770/api/state)" = 403
           curl -fs -c jar -o /dev/null "http://127.0.0.1:8770/?k=$K"

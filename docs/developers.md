@@ -135,6 +135,7 @@ folder), so another user of the same computer cannot use it. Tested on Windows 1
   models and the e10 recogniser: about 8 GB together. The e10 files are listed in `data/downloads.json` (made by
   `python -m deephoard.pack_model`, which also cuts the 2.4 GB file into parts under 2 GB that a GitHub release
   accepts); the app downloads the parts, joins them and checks the sha256;
+- **uv is pinned:** to bump it, set the new version in `install.sh`, `install.ps1`, `tools/make_release.py` (`UV_VERSION`) and `deephoard/app.py` (`UV_PIP`), and copy the sha256 of each archive from the `.sha256` files of that uv release;
 - **getting a book:** by the link of a file or category on Wikimedia Commons or Wikisource (a PDF is laid out
   into pages by the program), or a FamilySearch film by its address or number, with a choice of frames. For
   FamilySearch the person signs in in their own browser and copies the session value into the program (it never sees the password), frames

@@ -70,9 +70,9 @@ DEMOTE = 10.0
 CRNN_CKPT = config.CRNN_CKPT
 NEG = -1e4
 FL = -60.0
-NOTE = ("Это кандидаты на проверку по изображению, а не установленные факты. Модель ошибается в фамилиях: на трёх "
-        "проверочных плёнках при пороге «5 % ложных» она находит около трёх четвертей фамилий из индекса FamilySearch, "
-        "и каждая находка ниже порога чаще ложная, чем верная. Читайте вырезку, а не машинный текст под ней.")
+NOTE = ("These are candidates to check on the image, not established facts. The model gets surnames wrong: on three "
+        "test films at the \"5 % false alarms\" threshold it finds about three quarters of the surnames of the FamilySearch index, "
+        "and each find below the threshold is more often false than true. Read the crop, not the machine text under it.")
 
 
 def sync():
@@ -603,18 +603,18 @@ def write_query(q: str, sn: str, books: list[dict], runs: dict, thr5: float, thr
         r["crop"] = str(cdir / f"{k:03d}.jpg")
         t, (m0, m1) = r["text"], r["mark"]
         marked = html.escape(t[:m0]) + "<mark>" + html.escape(t[m0:m1]) + "</mark>" + html.escape(t[m1:])
-        flag = "выше порога 5 %" if r["score"] >= thr5 else "ниже порога"
+        flag = "above the 5 % threshold" if r["score"] >= thr5 else "below the threshold"
         uri = p.resolve().as_uri()
         cards.append(f'<div class="c{" lo" if r["score"] < thr5 else ""}"><div class="m"><b>{k + 1}. {r["score"]:.2f}</b> ({flag}) · '
-                     f'{html.escape(r["book_name"])} · кадр {html.escape(r["frame"])} · '
-                     f'<a href="{html.escape(uri)}">{html.escape(r["image"])}</a> · строка {r["bbox"]}</div>'
+                     f'{html.escape(r["book_name"])} · frame {html.escape(r["frame"])} · '
+                     f'<a href="{html.escape(uri)}">{html.escape(r["image"])}</a> · line {r["bbox"]}</div>'
                      f'<img loading="lazy" src="{safe}_crops/{k:03d}.jpg">'
-                     f'<div class="t">машинное чтение (малая модель): {marked}</div>'
-                     f'<div class="m">форма: {html.escape(r["form"])}{" (перенос на следующую строку)" if r.get("top") == "split" else ""} · CRNN {r["crnn"]:.1f} (вторая строка {r["crnn2"]:.1f}) · LLR e10 {r["llr"]:.1f}'
-                     f'{(" · ловушка «" + html.escape(r["trap"]["word"]) + "»" + (" подходит лучше — оценка понижена" if r["trap"]["demoted"] else " не подходит")) if r.get("trap") else ""}'
+                     f'<div class="t">machine reading (small model): {marked}</div>'
+                     f'<div class="m">form: {html.escape(r["form"])}{" (split onto the next line)" if r.get("top") == "split" else ""} · CRNN {r["crnn"]:.1f} (second line {r["crnn2"]:.1f}) · LLR e10 {r["llr"]:.1f}'
+                     f'{(" · trap «" + html.escape(r["trap"]["word"]) + "»" + (" fits better - score lowered" if r["trap"]["demoted"] else " does not fit")) if r.get("trap") else ""}'
                      f'{(" · " + html.escape(r["role"])) if r.get("role") else ""}'
-                     f'{" · в записи индекса (список B)" if r.get("supported") else ""}'
-                     f'{(" · другая форма в записи: " + html.escape(r["alt_form"] or "")) if r.get("by_alt") else ""}</div></div>')
+                     f'{" · in an index record (list B)" if r.get("supported") else ""}'
+                     f'{(" · other form in the record: " + html.escape(r["alt_form"] or "")) if r.get("by_alt") else ""}</div></div>')
     per_book = defaultdict(lambda: [0, 0, 0])
     for r in rows:
         pb = per_book[r["book"]]
@@ -622,18 +622,18 @@ def write_query(q: str, sn: str, books: list[dict], runs: dict, thr5: float, thr
         pb[1] += r["score"] >= thr5
         pb[2] += r["score"] >= thr2
     names = {b["key"]: b["name"] for b in books}
-    summary = "".join(f"<li>{html.escape(names[k])}: кадров {v[0]}, выше порога 5 % — {v[1]}, выше порога 2 % — {v[2]}</li>" for k, v in per_book.items())
-    page = f"""<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Быстрый поиск: {html.escape(q)}</title>
+    summary = "".join(f"<li>{html.escape(names[k])}: frames {v[0]}, above the 5 % threshold - {v[1]}, above the 2 % threshold - {v[2]}</li>" for k, v in per_book.items())
+    page = f"""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Quick search: {html.escape(q)}</title>
 <style>body{{font:15px system-ui,sans-serif;margin:16px;background:#f4f4f1;color:#1b1b1b}}
 .c{{background:#fff;border:1px solid #d4d4d0;border-radius:8px;padding:10px;margin:0 0 12px;max-width:1100px}}
 .c.lo{{opacity:.8;border-style:dashed}}.c img{{max-width:100%;display:block;margin:6px 0}}.m{{color:#555;font-size:13px}}
 .t{{font:16px Georgia,serif}}mark{{background:#ffe08a}}p,ul{{max-width:900px}}.warn{{background:#fff3cd;padding:8px 12px;border-radius:6px}}</style>
-<h1>Быстрый поиск: {html.escape(q)}</h1>
+<h1>Quick search: {html.escape(q)}</h1>
 <p class="warn"><b>{NOTE}</b></p>
-<p>Одна карточка = один кадр плёнки (обе половины разворота): лучшая строка кадра для этой фамилии. Красная рамка — где малая модель
-видит фамилию. Число — оценка кадра; порог «5 % ложных» = {thr5:.2f}, «2 % ложных» = {thr2:.2f} (подобраны на трёх проверочных плёнках).
-Показано {min(top, len(rows))} лучших из {len(rows)} кадров. Ссылка ведёт на файл изображения половины разворота.</p>
+<p>One card = one film frame (both halves of the spread): the best line of the frame for this surname. The red box is where the small model
+sees the surname. The number is the frame score; threshold "5 % false alarms" = {thr5:.2f}, "2 % false alarms" = {thr2:.2f} (fitted on three test films).
+Showing the best {min(top, len(rows))} of {len(rows)} frames. The link opens the image file of the half-spread.</p>
 <ul>{summary}</ul>
 {"".join(cards)}</html>"""
     (OUT / f"{safe}.html").write_text(page, encoding="utf-8")
@@ -641,8 +641,8 @@ def write_query(q: str, sn: str, books: list[dict], runs: dict, thr5: float, thr
     sug = V.suggest(sn, rows[:suggest_n], forms or [sn])
     V.PROFILES.mkdir(parents=True, exist_ok=True)
     (V.PROFILES / f"{safe}.suggested.json").write_text(json.dumps(
-        {"query": q, "note": "Кандидаты в ловушки (traps): тексты малой модели на лучших находках, не похожие на формы запроса. "
-                             "Посмотрите вырезки; настоящие ложные слова перенесите в traps файла профиля <запрос>.json.",
+        {"query": q, "note": "Trap candidates: texts of the small model at the best finds that do not look like forms of the query. "
+                             "Look at the crops; move the real false words into traps of the profile file <query>.json.",
          "from_top": min(suggest_n, len(rows)), "run_dir": str(OUT), "clusters": sug}, ensure_ascii=False, indent=1), encoding="utf-8")
     return {"query": q, "html": str(OUT / f"{safe}.html"), "list_b": len(list_b), "per_book": {k: {"frames": v[0], "above_5pct": v[1], "above_2pct": v[2]} for k, v in per_book.items()},
             "top": [{k: r[k] for k in ("rank", "score", "book", "frame", "image", "bbox", "text")} for r in rows[:10]]}
@@ -651,21 +651,21 @@ def write_query(q: str, sn: str, books: list[dict], runs: dict, thr5: float, thr
 def write_summary(results: list[dict], books: list[dict], thr5: float, timings: list[dict]):
     js = {"note": NOTE, "threshold_5pct": thr5, "books": {b["key"]: b["name"] for b in books}, "queries": results, "timing": timings}
     (OUT / "summary.json").write_text(json.dumps(js, ensure_ascii=False, indent=1), encoding="utf-8")
-    lines = [NOTE, "", f"Порог 5 % ложных: {thr5:.3f}", ""]
+    lines = [NOTE, "", f"Threshold 5 % false alarms: {thr5:.3f}", ""]
     for r in results:
         lines.append(f"== {r['query']}  ({r['html']})")
         for k, v in r["per_book"].items():
-            lines.append(f"   {k:28s} кадров {v['frames']:5d}  выше 5 %: {v['above_5pct']:4d}  выше 2 %: {v['above_2pct']:4d}")
+            lines.append(f"   {k:28s} frames {v['frames']:5d}  above 5 %: {v['above_5pct']:4d}  above 2 %: {v['above_2pct']:4d}")
         for t in r["top"]:
-            lines.append(f"   #{t['rank']:3d} {t['score']:7.2f} {t['book']} кадр {t['frame']} {t['image']} | {t['text'][:80]}")
+            lines.append(f"   #{t['rank']:3d} {t['score']:7.2f} {t['book']} frame {t['frame']} {t['image']} | {t['text'][:80]}")
         lines.append("")
     (OUT / "summary.txt").write_text("\n".join(lines), encoding="utf-8")
-    idx = "".join(f'<li><a href="{safe_name(r["query"])}.html">{html.escape(r["query"])}</a>: выше порога 5 % — '
-                  f'{sum(v["above_5pct"] for v in r["per_book"].values())} кадров</li>' for r in results)
-    (OUT / "index.html").write_text(f"""<!doctype html><html lang="ru"><meta charset="utf-8"><title>Быстрый поиск фамилий</title>
+    idx = "".join(f'<li><a href="{safe_name(r["query"])}.html">{html.escape(r["query"])}</a>: above the 5 % threshold - '
+                  f'{sum(v["above_5pct"] for v in r["per_book"].values())} frames</li>' for r in results)
+    (OUT / "index.html").write_text(f"""<!doctype html><html lang="en"><meta charset="utf-8"><title>Quick surname search</title>
 <style>body{{font:15px system-ui,sans-serif;margin:16px;max-width:900px}}.warn{{background:#fff3cd;padding:8px 12px;border-radius:6px}}</style>
-<h1>Быстрый поиск фамилий</h1><p class="warn"><b>{NOTE}</b></p><ul>{idx}</ul>
-<p>Подробности по плёнкам: summary.txt</p></html>""", encoding="utf-8")
+<h1>Quick surname search</h1><p class="warn"><b>{NOTE}</b></p><ul>{idx}</ul>
+<p>Details per film: summary.txt</p></html>""", encoding="utf-8")
 
 
 def main():

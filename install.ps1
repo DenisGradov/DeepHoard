@@ -18,6 +18,9 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 $Repo = 'DenisGradov/DeepHoard'
+# uv, pinned: its version and the sha256 of each archive (from the .sha256 files of that release; docs/developers.md)
+$UvVersion = '0.13.13'
+$UvSha256 = @{ 'x86_64' = 'b656d0fee47bfac6d2656743c74131b248aaadcfa7359fa0b0c05b07d8ed576a'; 'aarch64' = 'c01879cbb34ff21add63abe9a3ff44ce164eebf630b559b9a0fc3776604a86b9' }
 
 function New-TempDir {
     $d = Join-Path ([IO.Path]::GetTempPath()) ('deephoard_' + [guid]::NewGuid().ToString('N'))
@@ -55,7 +58,11 @@ if (-not (Test-Path $uv)) {
     Write-Host "DeepHoard: downloading the package manager (uv)..."
     $tmp = New-TempDir
     $zip = Join-Path $tmp 'uv.zip'
-    Invoke-WebRequest -UseBasicParsing "https://github.com/astral-sh/uv/releases/latest/download/uv-$arch-pc-windows-msvc.zip" -OutFile $zip
+    Invoke-WebRequest -UseBasicParsing "https://github.com/astral-sh/uv/releases/download/$UvVersion/uv-$arch-pc-windows-msvc.zip" -OutFile $zip
+    if ((Get-FileHash $zip -Algorithm SHA256).Hash.ToLower() -ne $UvSha256[$arch]) {
+        Remove-Item $tmp -Recurse -Force
+        throw "the downloaded uv $UvVersion does not match its checksum; not installing it. Try again later."
+    }
     Expand-Archive $zip -DestinationPath $tmp -Force
     $exe = Get-ChildItem $tmp -Recurse -Filter 'uv.exe' | Select-Object -First 1
     if (-not $exe) { throw 'uv.exe is not in the downloaded archive' }

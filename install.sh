@@ -12,6 +12,16 @@
 # URL), DEEPHOARD_NO_SHORTCUT=1, DEEPHOARD_NO_START=1.
 set -eu
 REPO=DenisGradov/DeepHoard
+# uv, pinned: its version and the sha256 of each archive (from the .sha256 files of that release; docs/developers.md)
+UV_VERSION=0.13.13
+uv_sha256() {
+    case "$1" in
+        aarch64-apple-darwin)      echo 9e859ab62a9ad9a37ad8f33bb6982fd1529f1d6cd166355b77eb30fec703a5e5 ;;
+        x86_64-apple-darwin)       echo 3d03adbdd9f943190a6cc21042396d084f5389a2f2fdeea947616ed8f39d90f5 ;;
+        x86_64-unknown-linux-gnu)  echo f5721ccf97321af0b405ca7d615a830a332848e3dfb293bcd93e95c829ab37a9 ;;
+        aarch64-unknown-linux-gnu) echo 0fde2c32458c8679c6abfd391a99a3c313527d777859ac2331aa9882bff0aa9e ;;
+    esac
+}
 
 fetch() {  # fetch <url> <file>
     if command -v curl >/dev/null 2>&1; then curl -fsSL "$1" -o "$2"
@@ -52,7 +62,16 @@ if [ ! -x "$root/bin/uv" ]; then
         *) echo "DeepHoard: this system is not supported: $(uname -s) $arch" >&2; exit 1 ;;
     esac
     echo "DeepHoard: downloading the package manager (uv)..."
-    fetch "https://github.com/astral-sh/uv/releases/latest/download/uv-$triple.tar.gz" "$tmp/uv.tar.gz"
+    fetch "https://github.com/astral-sh/uv/releases/download/$UV_VERSION/uv-$triple.tar.gz" "$tmp/uv.tar.gz"
+    sum=$( (sha256sum "$tmp/uv.tar.gz" 2>/dev/null || shasum -a 256 "$tmp/uv.tar.gz" 2>/dev/null) | cut -d' ' -f1)
+    if [ -z "$sum" ]; then
+        echo "DeepHoard: cannot check the download: neither sha256sum nor shasum is on this system." >&2
+        exit 1
+    fi
+    if [ "$sum" != "$(uv_sha256 "$triple")" ]; then
+        echo "DeepHoard: the downloaded uv $UV_VERSION does not match its checksum; not installing it. Try again later." >&2
+        exit 1
+    fi
     mkdir -p "$root/bin" "$tmp/uv"
     tar -xzf "$tmp/uv.tar.gz" -C "$tmp/uv" --strip-components=1
     cp "$tmp/uv/uv" "$root/bin/uv"

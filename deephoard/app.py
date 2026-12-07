@@ -28,6 +28,7 @@ import hashlib
 import hmac
 import http.client
 import json
+import math
 import mimetypes
 import os
 import platform
@@ -64,6 +65,7 @@ IMG = (".jpg", ".jpeg", ".png")
 TORCH = ["torch==2.11.0", "torchvision==0.26.0"]
 CUDA_INDEX = "https://download.pytorch.org/whl/cu128"
 CPU_INDEX = "https://download.pytorch.org/whl/cpu"
+UV_PIP = "uv==0.13.13"                  # the uv of install.sh / install.ps1, when none came with the program
 WIN = os.name == "nt"
 
 
@@ -300,7 +302,6 @@ def logs_text() -> str:
 class Installer:
     STEPS = [("uv", "Встановлювач"), ("main", "Основні компоненти"), ("rf", "Компоненти для пошуку рядків"),
              ("models", "Моделі")]
-    NEED_GB = 12                             # free disk space asked for before the first-run download (about 8 GB)
 
     @staticmethod
     def e10_files() -> list[dict]:
@@ -389,6 +390,7 @@ class Installer:
         self.started = 0.0
         self.dl: dict | None = None          # the file being downloaded right now: {"done", "total"} in bytes
         self.proc: subprocess.Popen | None = None
+        self.retorch = False                 # torch is being replaced by its CUDA build (start(torch=True))
 
     # what is on disk
     def have(self) -> dict:
@@ -442,12 +444,12 @@ class Installer:
                 return str(exe)
         try:
             self.run([sys.executable, "-m", "venv", boot])
-            self.run([venv_python(boot), "-m", "pip", "install", "--disable-pip-version-check", "uv"])
+            self.run([venv_python(boot), "-m", "pip", "install", "--disable-pip-version-check", UV_PIP])
             return str(ways[0])
         except (RuntimeError, OSError):      # e.g. Debian/Ubuntu without python3-venv
             self.say("venv не вийшов, пробую pip --target")
         try:
-            self.run([sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "--target", boot / "pkgs", "uv"])
+            self.run([sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "--target", boot / "pkgs", UV_PIP])
         except (RuntimeError, OSError):
             raise RuntimeError("не вдалося поставити встановлювач uv; перевірте інтернет і повторіть") from None
         return str(ways[1])
@@ -468,7 +470,8 @@ class Installer:
             want = os.environ.get("DEEPHOARD_PYTHON_VERSION") or ("cpython-3.12-macos-aarch64-none" if mac_arm() else "3.12")
             self.run([uv, "venv", "-p", want, d])
         if index:
-            self.run([uv, "pip", "install", "-p", py, *TORCH, "--index-url", index])
+            again = ["--reinstall-package", "torch", "--reinstall-package", "torchvision"] if self.retorch else []
+            self.run([uv, "pip", "install", "-p", py, *TORCH, "--index-url", index, *again])
         self.run([uv, "pip", "install", "-p", py, "-r", REPO / req])
         (d / ".installed").touch()
 
@@ -510,10 +513,10 @@ class Installer:
             for key, fn in (("uv", None), ("main", lambda: self.make_env(uv, ".venv-htr", "requirements.txt", index)),
                             ("rf", lambda: self.make_env(uv, ".venv-rfdetr", "requirements-rfdetr.txt", index)),
                             ("models", lambda: (self.models(), None if have["e10"] else self.e10()))):
-                if key in ("main", "rf") and have[key]:
+                if key in ("main", "rf") and have[key] and not self.retorch:
                     self.step[key] = "done"
                     continue
-                if key == "uv" and have["main"] and have["rf"]:
+                if key == "uv" and have["main"] and have["rf"] and not self.retorch:
                     self.step[key] = "done"
                     continue
                 self.step[key] = "run"
@@ -522,8 +525,9 @@ class Installer:
                 else:
                     fn()
                 self.step[key] = "done"
-            self.status = "done"
+            self.status, self.retorch = "done", False
             self.say("Готово.")
+            DEVICE.info = None                   # torch may be another build now: asked again
             DEVICE.probe_async()
         except Exception as e:  # noqa: BLE001  (shown on the page)
             for k, v in self.step.items():
@@ -533,38 +537,105 @@ class Installer:
             self.status = "error"
             self.say(f"ПОМИЛКА: {e}")
 
-    def start(self) -> None:
+    def start(self, torch: bool = False) -> None:
+        """torch: put the CUDA build of torch over a CPU one (a card that came after the install); a retry after an
+        error keeps it."""
+        if torch and torch_index() != CUDA_INDEX:
+            raise ValueError("Відеокарту NVIDIA не знайдено.")
         with LOCK:
             if self.status == "running":
                 return
+            if torch:
+                if not DEVICE.state().get("cpu_torch") and not self.retorch:
+                    return                       # nothing to replace
+                if JOBS.running:                 # its torch files are in use (and locked on Windows)
+                    raise ValueError("Спершу зупиніть пошук.")
+                self.retorch = True
             if self.status != "error" or not self.started:      # a retry after an error goes on counting the time
                 self.started = time.time()
             self.status, self.error = "running", ""
             self.step = {k: "wait" for k, _ in self.STEPS}
         threading.Thread(target=self.work, daemon=True).start()
 
-    def need_gb(self) -> int:
-        """Free space to ask for: the whole install, less the parts that are already here."""
-        n = self.NEED_GB
-        if (REPO / ".venv-htr" / ".installed").exists():
-            n -= 5
-        if (REPO / ".venv-rfdetr" / ".installed").exists():
-            n -= 3
-        if (config.E10 / "model.safetensors").exists():
-            n -= 2
-        return max(2, n)
+    _dirs: dict | None = None
+
+    def uv_dirs(self) -> dict:
+        """Where uv keeps its cache and its Python: asked from uv itself (it knows its settings), else its defaults."""
+        if self._dirs is None:
+            home, env = Path.home(), os.environ
+            if WIN:
+                d = {"cache": Path(env.get("LOCALAPPDATA") or home / "AppData" / "Local") / "uv" / "cache",
+                     "python": Path(env.get("APPDATA") or home / "AppData" / "Roaming") / "uv" / "python"}
+            else:
+                d = {"cache": Path(env.get("XDG_CACHE_HOME") or home / ".cache") / "uv",
+                     "python": Path(env.get("XDG_DATA_HOME") or home / ".local" / "share") / "uv" / "python"}
+            d = {"cache": Path(env.get("UV_CACHE_DIR") or d["cache"]), "python": Path(env.get("UV_PYTHON_INSTALL_DIR") or d["python"])}
+            name = "uv.exe" if WIN else "uv"
+            exe = next((str(x) for x in (env.get("DEEPHOARD_UV"), REPO / "bin" / name, shutil.which("uv")) if x and Path(x).exists()), "")
+            for k in (d if exe else ()):
+                try:
+                    out = subprocess.run([exe, k, "dir"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15)
+                    if out.returncode == 0 and out.stdout.strip():
+                        d[k] = Path(out.stdout.strip().splitlines()[-1])
+                except (OSError, ValueError, subprocess.TimeoutExpired):
+                    pass
+            Installer._dirs = d
+        return self._dirs
+
+    @staticmethod
+    def drive(p: Path):
+        """The disk a folder is on (the folder may not exist yet: its nearest existing parent)."""
+        p = Path(p).absolute()
+        while not p.exists() and p.parent != p:
+            p = p.parent
+        return p, os.stat(p).st_dev
+
+    def disks(self) -> list[dict]:
+        """Free space to ask for, disk by disk: the whole install less the parts already here. The environments sit
+        beside the program; uv keeps every package in its cache too (linked into the environments on the same disk,
+        a second copy on another one) and Python apart; the line detector comes into the Hugging Face cache."""
+        envs = (0 if (REPO / ".venv-htr" / ".installed").exists() else 5) + (0 if (REPO / ".venv-rfdetr" / ".installed").exists() else 3)
+        ck = config.rfdetr_ckpt()
+        hub = Path(os.environ.get("HF_HUB_CACHE") or Path(os.environ.get("HF_HOME") or Path(
+            os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "huggingface") / "hub")
+        uvd = self.uv_dirs()
+        parts = [(REPO, envs), (config.E10, 0 if (config.E10 / "model.safetensors").exists() else 2),
+                 (hub, 0 if ck and ck.exists() else 1), (uvd["python"], 0 if main_python().exists() else 0.2),
+                 (uvd["cache"], None)]
+        out: dict = {}
+        for path, gb in parts:
+            try:
+                where, dev = self.drive(path)
+            except OSError:
+                continue
+            if gb is None:                   # the cache: nothing more on the disk of the environments
+                gb = 0 if dev == self.drive(REPO)[1] else envs
+            if dev not in out:
+                try:
+                    free = round(shutil.disk_usage(where).free / 1e9, 1)
+                except OSError:
+                    continue
+                out[dev] = {"path": str(path), "free_gb": free, "need_gb": 0.0}
+            out[dev]["need_gb"] += gb
+        res = list(out.values())
+        for i, x in enumerate(res):          # the program's own disk first, asked for at least 2 GB as before
+            x["need_gb"] = max(2, math.ceil(x["need_gb"])) if i == 0 else math.ceil(x["need_gb"])
+        return [x for x in res if x["need_gb"]]
 
     def state(self) -> dict:
         h = self.have()
         try:
-            free = round(shutil.disk_usage(REPO).free / 1e9, 1)
-        except OSError:
-            free = None
+            disks = self.disks()
+        except Exception:  # noqa: BLE001  the free space is a hint: never worth a broken page
+            disks = []
+        own = disks[0] if disks and disks[0]["path"] == str(REPO) else {}
+        short = next((x for x in disks if x["free_gb"] < x["need_gb"]), None)
+        free = own.get("free_gb")
         return {"status": self.status, "ready": self.ready(), "have": h,
                 "steps": [{"id": k, "title": t, "status": self.step[k]} for k, t in self.STEPS],
                 "log": list(self.log)[-60:], "error": self.error, "e10_dir": str(config.E10),
                 "e10_download": bool(self.e10_files() or config.E10_REPO), "root": str(REPO), "free_gb": free,
-                "need_gb": self.need_gb(), "dl": self.dl if self.status == "running" else None,
+                "need_gb": own.get("need_gb", 2), "short": short, "dl": self.dl if self.status == "running" else None,
                 "elapsed": int(time.time() - self.started) if self.status == "running" else 0}
 
 
@@ -578,7 +649,8 @@ class Device:
     def probe(self) -> None:
         code = ("import json, torch\n"
                 "c = torch.cuda.is_available(); m = torch.backends.mps.is_available()\n"
-                "print(json.dumps({'cuda': c, 'mps': m, 'name': torch.cuda.get_device_name(0) if c else ''}))\n")
+                "print(json.dumps({'cuda': c, 'mps': m, 'name': torch.cuda.get_device_name(0) if c else '',\n"
+                "                  'build': torch.version.cuda or ''}))\n")
         try:
             out = subprocess.run([str(main_python()), "-c", code], capture_output=True, text=True, timeout=300)
             self.info = json.loads(out.stdout.strip().splitlines()[-1])
@@ -603,9 +675,15 @@ class Device:
         k, hw = self.kind(), hardware()
         gpu = k if k in ("cuda", "mps") else "" if k == "cpu" else hw["kind"]
         name = ((self.info or {}).get("name") or hw["name"] or "NVIDIA") if gpu == "cuda" else "Apple Silicon" if gpu == "mps" else ""
-        cpu = not gpu or SETTINGS.get("device") == "cpu" or os.environ.get("DEEPHOARD_DEVICE", "").lower() == "cpu"
+        forced = os.environ.get("DEEPHOARD_DEVICE", "").lower() == "cpu"
+        cpu = not gpu or SETTINGS.get("device") == "cpu" or forced
+        # an NVIDIA card that torch does not use: a CPU build of torch (installed when there was no card or driver; it
+        # can be replaced from the page), or a CUDA build that cannot reach the card (the driver)
+        lost = k == "cpu" and bool(hw["kind"]) and not forced
+        own = not (os.environ.get("DEEPHOARD_PYTHON") or os.environ.get("DEEPHOARD_TORCH_INDEX") is not None)
+        cpu_torch = bool(lost and hw["kind"] == "cuda" and "error" not in self.info and not self.info.get("build") and own)
         return {"gpu": gpu, "name": name, "choice": "cpu" if cpu else "gpu", "probed": bool(self.info),
-                "broken": bool(k == "cpu" and hw["kind"])}
+                "broken": bool(lost and not cpu_torch), "cpu_torch": cpu_torch}
 
     @staticmethod
     def choose(choice: str) -> None:
@@ -932,9 +1010,10 @@ class Jobs:
             if not j:
                 raise ValueError("Такого пошуку немає.")
             if action == "stop":
-                if self.running == jid and self.proc:
+                if self.running == jid:              # also between its stages: run_one starts nothing after this
                     j["status"] = "stopping"
-                    threading.Thread(target=kill_tree, args=(self.proc,), daemon=True).start()
+                    if self.proc:
+                        threading.Thread(target=kill_tree, args=(self.proc,), daemon=True).start()
                 elif j["status"] == "queued":
                     j["status"] = "stopped"
             elif action == "run":
@@ -981,6 +1060,19 @@ class Jobs:
             all_[self.dev] = {k: round(x, 3) for k, x in {**guess, **(all_.get(self.dev) or {}), **v}.items()}
             SETTINGS.set("speed", all_)
 
+    @staticmethod
+    def go_on(j: dict) -> None:
+        """Before each stage: a stop pressed in between (status "stopping") ends the job here."""
+        if j["status"] == "stopping":
+            raise RuntimeError("stopped")
+
+    def hold(self, j: dict, proc: subprocess.Popen) -> None:
+        """The child of the running stage, where Stop finds it; a stop pressed while it was being started kills it."""
+        with LOCK:
+            self.proc = proc
+            if j["status"] == "stopping":
+                threading.Thread(target=kill_tree, args=(proc,), daemon=True).start()
+
     def run_one(self, j: dict) -> None:
         d = self.dir(j)
         d.mkdir(parents=True, exist_ok=True)
@@ -995,6 +1087,8 @@ class Jobs:
         with LOCK:
             if self.jobs.get(j["id"]) is not j or j["status"] != "queued":
                 return                                    # deleted or stopped in the meantime
+            if INSTALL.status == "running" or INSTALL.retorch:
+                return                                    # torch is being replaced: the job stays queued
             j.update(status="running", started=time.time(), error="")
             self.running = j["id"]
             self.save()
@@ -1003,15 +1097,18 @@ class Jobs:
             lf.flush()
             try:
                 if j.get("pdf") and not (Path(j["pages"]) / ".done").exists():
+                    self.go_on(j)
                     lf.write(f"PDF -> pages: {j['pdf']}\n")
                     lf.flush()
-                    convert_pdf(Path(j["pdf"]), Path(j["pages"]), lf, lambda pr: setattr(self, "proc", pr))
+                    convert_pdf(Path(j["pdf"]), Path(j["pages"]), lf, lambda pr: self.hold(j, pr))
                 if j.get("pdf"):
                     j["total"] = len(images_in(Path(j["pages"])))
                     self.cache.pop(j["id"], None)
                 ran = list(j["queries"])
-                self.proc = popen(self.command(j, ran), stdout=lf, stderr=subprocess.STDOUT, cwd=str(REPO), env=env)
-                code = self.proc.wait()
+                self.go_on(j)
+                proc = popen(self.command(j, ran), stdout=lf, stderr=subprocess.STDOUT, cwd=str(REPO), env=env)
+                self.hold(j, proc)
+                code = proc.wait()
             except (OSError, RuntimeError) as e:
                 code = -1
                 lf.write(f"cannot run: {e}\n")
@@ -1047,7 +1144,8 @@ class Jobs:
                     self.run_one(todo[0])
                 except Exception as e:  # noqa: BLE001  (a full disk while saving): the queue must go on
                     with LOCK:
-                        todo[0].update(status="error", error=str(e) or type(e).__name__)
+                        stop = todo[0]["status"] in ("stopping", "stopped")
+                        todo[0].update(status="stopped" if stop else "error", error="" if stop else str(e) or type(e).__name__)
                         self.proc, self.running = None, None
                     time.sleep(5)
                 self.wake.set()
@@ -1291,6 +1389,15 @@ class Books:
             pass
         shutil.rmtree(APP / "fs_window", ignore_errors=True)
 
+    def fs_gone(self, e: Exception) -> None:
+        """A refusal that may mean the session has expired: when FamilySearch refuses it on an open film too, the
+        secret is removed from the disk and the page shows "sign in" again (a 403 alone can be a closed film)."""
+        c = self.cookie
+        if isinstance(e, F.LoggedOut) and c and F.fs_session_gone(c):
+            with LOCK:
+                if self.cookie == c:             # not a session pasted while we were asking
+                    self.fs_logout()
+
     def check(self, kind: str, url: str) -> dict:
         """What is behind the pasted link, before anything is downloaded."""
         if not url.strip():
@@ -1306,6 +1413,7 @@ class Books:
             self.films[film["film"]] = film["frames"]
             return {"film": film["film"], "frames": len(film["frames"])}
         except F.Refused as e:
+            self.fs_gone(e)
             raise ValueError(str(e)) from e
         except RuntimeError as e:
             raise ValueError(str(e)[:1].upper() + str(e)[1:] + ".") from e
@@ -1396,14 +1504,24 @@ class Books:
         d = Path(b["dir"])
         stopped = lambda: b["status"] != "running"  # noqa: E731
         with LOCK:
+            if self.items.get(b["id"]) is not b or b["status"] != "queued":
+                return                                    # deleted or stopped in the meantime
             b.update(status="running", error="", stage="download")
             self.cur = b["id"]
             self.save()
+
+        def hold(pr: subprocess.Popen) -> None:           # a stop pressed while the child was being started kills it
+            with LOCK:
+                self.proc = pr
+                if stopped():
+                    threading.Thread(target=kill_tree, args=(pr,), daemon=True).start()
         try:
             d.mkdir(parents=True, exist_ok=True)
             if b["kind"] == "fs":
                 for i, apid in enumerate(b["frames"]):
                     dst = d / f"{b['film']}_{b['first'] + i:05d}.jpg"
+                    if stopped():
+                        raise F.Stop
                     if not dst.exists():
                         F.fs_frame(apid, self.cookie, dst)
                         b["done"] = i + 1
@@ -1415,12 +1533,16 @@ class Books:
                     if len(name) > 90:                    # long titles pass the 260 characters of a Windows path
                         name = name[:80].rstrip(" .") + Path(name).suffix
                     dst = d / (f"book{i + 1}.pdf" if f["pdf"] else name)
+                    if stopped():
+                        raise F.Stop
                     if f["pdf"]:
                         if not (d / ".done").exists():
                             if not dst.exists():
                                 F.download(f["url"], dst, lambda done, total: b.update(done=done, total=total or b["total"]), stopped)
+                            if stopped():
+                                raise F.Stop
                             b.update(stage="pdf", unit="pages", done=0, total=0)
-                            convert_pdf(dst, d, None, lambda pr: setattr(self, "proc", pr))
+                            convert_pdf(dst, d, None, hold)
                             dst.unlink()                   # the pages are there: the PDF itself is no longer needed
                     elif not dst.exists():
                         F.download(f["url"], dst, lambda done, total: None, stopped)
@@ -1431,16 +1553,17 @@ class Books:
             status, err = "stopped", ""
         except F.Refused as e:
             status, err = "error", str(e)
-            if "увій" in str(e).lower():
-                self.cookie = ""                           # the session is gone: the page asks to sign in again
+            self.fs_gone(e)                                # the session is gone: the page asks to sign in again
         except Exception as e:  # noqa: BLE001  (a broken connection has many names; the book must not stay "running")
-            status, err = ("stopped", "") if b["status"] == "stopping" else ("error", str(getattr(e, "reason", e)) or type(e).__name__)
-        if status == "done":                              # the scans are here: the search of this book takes its place
-            try:
-                JOBS.add(b["dir"], order=b.get("order"), book=b["id"])
-            except Exception as e:  # noqa: BLE001
-                status, err = "error", str(e) or type(e).__name__
+            status, err = "error", str(getattr(e, "reason", e)) or type(e).__name__
         with LOCK:
+            if b["status"] == "stopping":                 # a stop wins, also one pressed after the last file
+                status, err = "stopped", ""
+            if status == "done":                          # the scans are here: the search of this book takes its place
+                try:
+                    JOBS.add(b["dir"], order=b.get("order"), book=b["id"])
+                except Exception as e:  # noqa: BLE001
+                    status, err = "error", str(e) or type(e).__name__
             b.update(status=status, error=err)
             self.proc, self.cur = None, None
             self.save()
@@ -1455,8 +1578,10 @@ class Books:
                 try:
                     self.run_one(todo[0])
                 except Exception as e:  # noqa: BLE001  (a full disk while saving: the book shows it, the thread lives)
-                    todo[0].update(status="error", error=str(e) or type(e).__name__)
-                    self.proc, self.cur = None, None
+                    with LOCK:
+                        stop = todo[0]["status"] in ("stopping", "stopped")
+                        todo[0].update(status="stopped" if stop else "error", error="" if stop else str(e) or type(e).__name__)
+                        self.proc, self.cur = None, None
                     time.sleep(3)
                 self.wake.set()
 
@@ -2060,7 +2185,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             d = json.loads(self.rfile.read(min(1 << 20, int(self.headers.get("Content-Length") or 0))) or b"{}")
             if self.path == "/api/install":
-                INSTALL.start()
+                INSTALL.start(d.get("torch") is True)
                 return self.js({"ok": True})
             if self.path == "/api/add":
                 return self.js({"jobs": [j["id"] for j in JOBS.add(str(d.get("path") or ""))]})

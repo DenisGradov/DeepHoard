@@ -524,6 +524,7 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     su_here: ['Програма лежить тут:', 'The program is here:', 'Het programma staat hier:'],
     su_free: ['Вільно {0} ГБ, потрібно {1} ГБ.', '{0} GB free, {1} GB needed.', '{0} GB vrij, {1} GB nodig.'],
     su_low: ['<b>Мало місця.</b> Звільніть на цьому диску ще {0} ГБ.', '<b>Not enough space.</b> Free {0} GB more on this disk.', '<b>Te weinig ruimte.</b> Maak op deze schijf nog {0} GB vrij.'],
+    su_low_at: ['<b>Мало місця на іншому диску.</b> Частина завантаженого лягає сюди: {1}. Звільніть на цьому диску ще {0} ГБ.', '<b>Not enough space on another disk.</b> Part of the download goes here: {1}. Free {0} GB more on that disk.', '<b>Te weinig ruimte op een andere schijf.</b> Een deel van de download komt hier: {1}. Maak op die schijf nog {0} GB vrij.'],
     su_low2: ['Спершу звільніть місце на диску.', 'Free some disk space first.', 'Maak eerst schijfruimte vrij.'],
     st_uv: ['Встановлювач', 'Installer', 'Installatieprogramma'],
     st_main: ['Основні компоненти', 'Main components', 'Hoofdonderdelen'],
@@ -536,6 +537,8 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     dev_cpu_t: ['У 10-20 разів повільніше. Лише якщо з відеокартою щось не так.', '10-20 times slower. Only if something is wrong with the graphics card.', '10-20 keer langzamer. Alleen als er iets mis is met de videokaart.'],
     dev_cpu_only: ['Працює на будь-якому комп\'ютері, але повільно.', 'Works on any computer, but slowly.', 'Werkt op elke computer, maar langzaam.'],
     dev_broken: ['Відеокарта є, але програма не може нею користуватися. Оновіть драйвер NVIDIA і перезапустіть програму.', 'There is a graphics card, but the program cannot use it. Update the NVIDIA driver and restart the program.', 'Er is een videokaart, maar het programma kan die niet gebruiken. Werk het NVIDIA-stuurprogramma bij en start het programma opnieuw.'],
+    dev_cputorch: ['Відеокарта NVIDIA є, але встановлено версію для процесора: її ставили, коли карти чи драйвера ще не було. Поставте версію для відеокарти (близько 3 ГБ; знахідки не зміняться).', 'There is an NVIDIA graphics card, but the processor version is installed: it was put there when the card or its driver was not there yet. Install the graphics card version (about 3 GB; the finds stay as they are).', 'Er is een NVIDIA-videokaart, maar de versie voor de processor is geïnstalleerd: die is geplaatst toen de kaart of het stuurprogramma er nog niet was. Installeer de versie voor de videokaart (ongeveer 3 GB; de vondsten blijven zoals ze zijn).'],
+    dev_retorch: ['Встановити версію для відеокарти', 'Install the graphics card version', 'Versie voor de videokaart installeren'],
     dev_none: ['Швидкої відеокарти (NVIDIA або чип Apple) не знайдено. Пошук працюватиме, але одна книга може тривати кілька годин.', 'No fast graphics card (NVIDIA or an Apple chip) was found. The search will work, but one book can take several hours.', 'Geen snelle videokaart (NVIDIA of een Apple-chip) gevonden. Zoeken werkt wel, maar één boek kan enkele uren duren.'],
     dev_busy_h: ['Зараз триває пошук', 'A search is running', 'Er wordt nu gezocht'],
     dev_busy: ['Зміна запрацює з наступної книги або після «Зупинити» і «Продовжити».', 'The change applies from the next book, or after Stop and Resume.', 'De wijziging geldt vanaf het volgende boek, of na Stoppen en Hervatten.'],
@@ -765,7 +768,7 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
   var ERR_EN = [[/^Папку не знайдено: /, 'Folder not found: '], [/^У цій папці та в її підпапках немає сканів.*/, 'This folder and its subfolders hold no scans (jpg, png or PDF).'],
     [/^Спершу увійдіть у FamilySearch.*/, 'Sign in to FamilySearch first (step 1).'], [/^Вставте посилання\.$/, 'Paste a link.'], [/^Це не схоже на сесію FamilySearch.*/, 'This does not look like a FamilySearch session. Copy the whole value of the fssessionid row.'],
     [/^FamilySearch не прийняв цю сесію.*/, 'FamilySearch did not accept this session. Sign in on the site again and copy the value anew.'], [/^Спершу перевірте посилання на плівку\.$/, 'Check the film link first.'],
-    [/^Спершу зупиніть.*/, 'Stop it first.'], [/^Позначте хоча б один файл\.$/, 'Tick at least one file.'], [/^Для входу потрібен браузер.*/, 'Signing in needs the Chrome or Edge browser. Install one of them and try again.']];
+    [/^Спершу зупиніть.*/, 'Stop it first.'], [/^Відеокарту NVIDIA не знайдено\.$/, 'No NVIDIA graphics card was found.'], [/^Позначте хоча б один файл\.$/, 'Tick at least one file.'], [/^Для входу потрібен браузер.*/, 'Signing in needs the Chrome or Edge browser. Install one of them and try again.']];
 
   
   var LANGS = ['uk', 'en', 'nl'], LOC = ['uk-UA', 'en-US', 'nl-NL'];
@@ -876,11 +879,13 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
       h += '<button class="choice' + (d.choice === 'cpu' ? ' on' : '') + '" data-dev="cpu"><span class="dot"></span><span class="t"><b>' + T('dev_cpu') + '</b><span>' + T('dev_cpu_t') + '</span></span></button>';
     } else {
       h += '<button class="choice on" disabled><span class="dot"></span><span class="t"><b>' + T('dev_cpu') + '</b><span>' + esc(T('dev_cpu_only')) + '</span></span></button>';
-      h += '<div class="warn small">' + T(d.broken ? 'dev_broken' : 'dev_none') + '</div>';
+      h += '<div class="warn small">' + T(d.cpu_torch ? 'dev_cputorch' : d.broken ? 'dev_broken' : 'dev_none') +
+        (d.cpu_torch ? '<div style="margin-top:8px"><button class="btn sm" data-retorch="1">' + T('dev_retorch') + '</button></div>' : '') + '</div>';
     }
     return h;
   }
   function devClick(e) {
+    if (e.target.closest('[data-retorch]')) return api('/api/install', { torch: true }).then(pull, oops);
     var b = e.target.closest('[data-dev]'); if (!b) return;
     if (busy()) ask(T('dev_busy_h'), T('dev_busy'), T('ok'));
     api('/api/device', { choice: b.dataset.dev }).then(pull);
@@ -895,10 +900,10 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
       put('suDev', devHtml());
       $('suDiskBox').hidden = i.ready; $('suBack').hidden = S.intro;
       $('suGo').textContent = T(i.ready ? 'next' : 'su_go');
-      var low = !i.ready && i.free_gb != null && i.free_gb < i.need_gb;
-      put('suDisk', T('su_here') + ' <span class="muted">' + esc(i.root) + '</span><br>' + (i.free_gb == null ? '' :
-        T('su_free', nf.format(Math.floor(i.free_gb)), i.need_gb) + (low ? '<div class="err">' + T('su_low', Math.ceil(i.need_gb - i.free_gb)) + '</div>' : '')));
-      $('suGo').disabled = low; $('suWhy').textContent = low ? T('su_low2') : '';
+      var low = !i.ready && i.short, gb = low ? Math.ceil(low.need_gb - low.free_gb) : 0;
+      put('suDisk', T('su_here') + ' <span class="muted">' + esc(i.root) + '</span><br>' + (i.free_gb == null ? '' : T('su_free', nf.format(Math.floor(i.free_gb)), i.need_gb)) +
+        (low ? '<div class="err">' + (low.path === i.root ? T('su_low', gb) : T('su_low_at', gb, esc(low.path))) + '</div>' : ''));
+      $('suGo').disabled = !!low; $('suWhy').textContent = low ? T('su_low2') : '';
       return;
     }
     var err = i.status === 'error';

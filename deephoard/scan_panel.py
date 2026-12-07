@@ -6,8 +6,8 @@
     python -m deephoard.scan_panel --runs <dir> --runs <dir2>
 
 The panel page is <library>/panel.html, served at http://localhost:8768/ (only on 127.0.0.1); the buttons
-"Пауза / Тихо / Половина / Максимум" set the power level (power.py) that the running scan obeys. Opened as a file,
-the page shows the numbers but cannot switch the level. The page text is in Russian.
+"Pause / Quiet / Half / Max" set the power level (power.py) that the running scan obeys. Opened as a file,
+the page shows the numbers but cannot switch the level. The page text is in English.
 
 Where the numbers come from (read only, nothing is computed on a GPU):
   * films and the download stage: <library>/films/<film>/status.json (frames done / total), titles from
@@ -283,11 +283,11 @@ def build(root: Path, roots: list[Path], state: dict) -> dict:
 
 
 HTML = r"""<!doctype html>
-<html lang="ru">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>DeepHoard — панель</title>
+<title>DeepHoard - panel</title>
 <style>
 :root { color-scheme: dark; --bg:#111315; --panel:#191c1f; --line:#2b3035; --text:#edf0f2; --muted:#9ba3aa; --ok:#67c587; --warn:#d6a85f; --bad:#e0736b; --dim:#272c30; --s1:#3d5a73; --s2:#5f8fb3; --s3:#67c587; }
 * { box-sizing:border-box; }
@@ -350,50 +350,50 @@ footer { margin-top:18px; color:var(--muted); font-size:13px; }
 </head>
 <body><main>
 <header>
-  <div><h1>DeepHoard — панель</h1><div class="muted" id="subtitle">—</div></div>
-  <div class="pulse"><span class="dot" id="dot"></span><span id="fresh">жду данные…</span></div>
+  <div><h1>DeepHoard - panel</h1><div class="muted" id="subtitle">-</div></div>
+  <div class="pulse"><span class="dot" id="dot"></span><span id="fresh">waiting for data…</span></div>
 </header>
 
 <div class="hero">
-  <div class="panel"><div class="label">Осталось просканировать</div><div class="big num" id="leftPct">—</div><div class="muted num" id="leftFrames">—</div></div>
-  <div class="panel"><div class="label">Общий прогресс по этапам</div>
+  <div class="panel"><div class="label">Left to scan</div><div class="big num" id="leftPct">-</div><div class="muted num" id="leftFrames">-</div></div>
+  <div class="panel"><div class="label">Overall progress by stage</div>
     <div class="bar"><i class="s1" id="b1"></i><i class="s2" id="b2"></i><i class="s3" id="b3"></i></div>
-    <div class="num" id="progress">—</div><div class="sub num" id="eta">—</div>
-    <div class="legend" style="margin-top:10px"><span><b style="background:var(--s1)"></b>скачано</span><span><b style="background:var(--s2)"></b>строки размечены</span><span><b style="background:var(--s3)"></b>прочитано и проверено</span></div>
+    <div class="num" id="progress">-</div><div class="sub num" id="eta">-</div>
+    <div class="legend" style="margin-top:10px"><span><b style="background:var(--s1)"></b>downloaded</span><span><b style="background:var(--s2)"></b>lines marked</span><span><b style="background:var(--s3)"></b>read and checked</span></div>
   </div>
 </div>
 
 <div class="stages">
-  <div class="panel stage"><div class="label">Этап 1 · скачивание</div><div class="n num" id="st1">—</div><div class="bar"><i class="s1" id="sb1"></i></div><div class="sub num" id="ss1">—</div></div>
-  <div class="panel stage"><div class="label">Этап 2 · разметка строк</div><div class="n num" id="st2">—</div><div class="bar"><i class="s2" id="sb2"></i></div><div class="sub num" id="ss2">—</div></div>
-  <div class="panel stage"><div class="label">Этап 3 · чтение и проверка</div><div class="n num" id="st3">—</div><div class="bar"><i class="s3" id="sb3"></i></div><div class="sub num" id="ss3">—</div></div>
+  <div class="panel stage"><div class="label">Stage 1 · download</div><div class="n num" id="st1">-</div><div class="bar"><i class="s1" id="sb1"></i></div><div class="sub num" id="ss1">-</div></div>
+  <div class="panel stage"><div class="label">Stage 2 · line marking</div><div class="n num" id="st2">-</div><div class="bar"><i class="s2" id="sb2"></i></div><div class="sub num" id="ss2">-</div></div>
+  <div class="panel stage"><div class="label">Stage 3 · reading and checking</div><div class="n num" id="st3">-</div><div class="bar"><i class="s3" id="sb3"></i></div><div class="sub num" id="ss3">-</div></div>
 </div>
 
-<div class="panel power" style="margin-top:14px"><div class="label">Мощность сканера</div>
-  <div class="seg" id="power"><button data-l="pause">Пауза</button><button data-l="low">Тихо</button><button data-l="half">Половина</button><button data-l="max">Максимум</button></div>
-  <div class="sub" id="powerNote">—</div></div>
+<div class="panel power" style="margin-top:14px"><div class="label">Scanner power</div>
+  <div class="seg" id="power"><button data-l="pause">Pause</button><button data-l="low">Quiet</button><button data-l="half">Half</button><button data-l="max">Max</button></div>
+  <div class="sub" id="powerNote">-</div></div>
 
 <div class="stats">
-  <div class="stat"><div class="label">Скорость сейчас</div><div class="value num" id="speed1">—</div><div class="sub num" id="speed10">—</div></div>
-  <div class="stat"><div class="label">Плёнки готовы</div><div class="value num" id="films">—</div><div class="sub num" id="filmsSub">—</div></div>
-  <div class="stat"><div class="label">Находки</div><div class="value num" id="found">—</div><div class="sub num" id="foundSub">—</div></div>
-  <div class="stat"><div class="label">Прочитано строк</div><div class="value num" id="lines">—</div><div class="sub num" id="linesSub">—</div></div>
+  <div class="stat"><div class="label">Speed now</div><div class="value num" id="speed1">-</div><div class="sub num" id="speed10">-</div></div>
+  <div class="stat"><div class="label">Films done</div><div class="value num" id="films">-</div><div class="sub num" id="filmsSub">-</div></div>
+  <div class="stat"><div class="label">Finds</div><div class="value num" id="found">-</div><div class="sub num" id="foundSub">-</div></div>
+  <div class="stat"><div class="label">Lines read</div><div class="value num" id="lines">-</div><div class="sub num" id="linesSub">-</div></div>
 </div>
 
-<section class="panel"><h2>Просканировано кадров за время работы панели</h2><svg id="spark" viewBox="0 0 600 90" preserveAspectRatio="none" role="img" aria-label="График хода сканирования"></svg><div class="sub num" id="sparkNote"></div></section>
+<section class="panel"><h2>Frames scanned while the panel runs</h2><svg id="spark" viewBox="0 0 600 90" preserveAspectRatio="none" role="img" aria-label="Scan progress chart"></svg><div class="sub num" id="sparkNote"></div></section>
 
 <section class="cols">
-  <div class="panel"><h2>Находки по фамилиям</h2><div class="scroll tall"><table><thead><tr><th>Фамилия</th><th class="r">кадров, уверенно</th><th class="r">кадров, всего</th><th class="r">плёнок</th></tr></thead><tbody id="queries"></tbody></table></div><div class="sub">«Всего» — оценка выше порога 5 % ложных, «уверенно» — выше порога 2 %. Это кандидаты: каждую находку сверяют по изображению.</div></div>
-  <div class="panel"><h2>Свежие находки</h2><div class="scroll tall"><table><tbody id="hits"></tbody></table></div></div>
+  <div class="panel"><h2>Finds by surname</h2><div class="scroll tall"><table><thead><tr><th>Surname</th><th class="r">frames, confident</th><th class="r">frames, total</th><th class="r">films</th></tr></thead><tbody id="queries"></tbody></table></div><div class="sub">"Total" - score above the 5 % false-alarm threshold, "confident" - above the 2 % one. These are candidates: check every find on the image.</div></div>
+  <div class="panel"><h2>Latest finds</h2><div class="scroll tall"><table><tbody id="hits"></tbody></table></div></div>
 </section>
 
 <section class="cols">
-  <div class="panel"><h2>Сейчас в работе</h2><div class="scroll"><table><thead><tr><th>Плёнка</th><th>Название</th><th>Этап</th><th>Ход</th></tr></thead><tbody id="active"></tbody></table></div></div>
-  <div class="panel"><h2>Только что готовы</h2><div class="scroll"><table><tbody id="lastDone"></tbody></table></div></div>
+  <div class="panel"><h2>In progress</h2><div class="scroll"><table><thead><tr><th>Film</th><th>Title</th><th>Stage</th><th>Progress</th></tr></thead><tbody id="active"></tbody></table></div></div>
+  <div class="panel"><h2>Just finished</h2><div class="scroll"><table><tbody id="lastDone"></tbody></table></div></div>
 </section>
 
-<section class="panel"><h2>Все плёнки <select id="filter"><option value="">все этапы</option><option value="done">готовы</option><option value="scan">читаются</option><option value="seg">размечаются</option><option value="down">скачаны, ждут</option><option value="load">качаются</option><option value="wait">не начаты</option></select></h2>
-<div class="scroll tall"><table><thead><tr><th>Плёнка</th><th>Название</th><th class="r">Кадры</th><th>Этап</th><th>Ход</th><th class="r">Находки</th></tr></thead><tbody id="all"></tbody></table></div></section>
+<section class="panel"><h2>All films <select id="filter"><option value="">all stages</option><option value="done">done</option><option value="scan">reading</option><option value="seg">marking lines</option><option value="down">downloaded, waiting</option><option value="load">downloading</option><option value="wait">not started</option></select></h2>
+<div class="scroll tall"><table><thead><tr><th>Film</th><th>Title</th><th class="r">Frames</th><th>Stage</th><th>Progress</th><th class="r">Finds</th></tr></thead><tbody id="all"></tbody></table></div></section>
 
 <footer id="foot"></footer>
 </main>
@@ -401,27 +401,27 @@ footer { margin-top:18px; color:var(--muted); font-size:13px; }
 (function () {
   var D = null, got = 0;
   var $ = function (id) { return document.getElementById(id); };
-  var nf = new Intl.NumberFormat('ru-RU');
+  var nf = new Intl.NumberFormat('en-GB');
   function n(x) { return nf.format(Math.round(x)); }
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
   function cap(s) { return s ? s.charAt(0).toUpperCase() + s.slice(1) : s; }
   function pc(a, b) { return b ? Math.min(100, a / b * 100) : 0; }
   function p2(x) { return x.toFixed(2).replace('.', ',') + '%'; }
   function dur(s) {
-    if (!(s >= 0) || !isFinite(s)) return '—';
+    if (!(s >= 0) || !isFinite(s)) return '-';
     s = Math.round(s);
     var d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
-    if (d) return d + ' д ' + h + ' ч';
-    if (h) return h + ' ч ' + m + ' мин';
-    if (m) return m + ' мин';
-    return s + ' с';
+    if (d) return d + ' d ' + h + ' h';
+    if (h) return h + ' h ' + m + ' min';
+    if (m) return m + ' min';
+    return s + ' s';
   }
   function clock(ts) {
     var d = new Date(ts * 1000), today = new Date();
-    var hm = d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
-    return d.toDateString() === today.toDateString() ? 'сегодня в ' + hm : d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' }) + ' в ' + hm;
+    var hm = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+    return d.toDateString() === today.toDateString() ? 'today at ' + hm : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' }) + ' at ' + hm;
   }
-  var STAGE = { done: ['готова', 'ok'], scan: ['читается', 'blue'], seg: ['размечается', 'blue'], down: ['скачана, ждёт', ''], load: ['качается', 'warn'], wait: ['не начата', ''] };
+  var STAGE = { done: ['done', 'ok'], scan: ['reading', 'blue'], seg: ['marking lines', 'blue'], down: ['downloaded, waiting', ''], load: ['downloading', 'warn'], wait: ['not started', ''] };
   function tag(st) { var s = STAGE[st] || [st, '']; return '<span class="tag ' + s[1] + '">' + s[0] + '</span>'; }
   function mini(done, total) { var p = pc(done, total); return '<span class="mini"><i style="width:' + p.toFixed(1) + '%"></i></span>' + p.toFixed(0) + '%'; }
   function prog(f) { return f.stage === 'load' || f.stage === 'wait' ? mini(f.down, f.total) : f.stage === 'seg' ? mini(f.seg, f.total) : mini(f.scan, f.total); }
@@ -435,46 +435,46 @@ footer { margin-top:18px; color:var(--muted); font-size:13px; }
   function films() {
     var want = $('filter').value;
     $('all').innerHTML = D.films.filter(function (f) { return !want || f.stage === want; }).map(function (f) {
-      return '<tr><td class="num">' + esc(f.dgs) + '</td><td class="title">' + esc(f.title) + '</td><td class="r num">' + n(f.total) + '</td><td>' + tag(f.stage) + '</td><td class="num">' + prog(f) + '</td><td class="r num">' + (f.scan ? n(f.f2) + ' / ' + n(f.f5) : '—') + '</td></tr>';
-    }).join('') || '<tr><td colspan="6" class="muted">Нет плёнок на этом этапе</td></tr>';
+      return '<tr><td class="num">' + esc(f.dgs) + '</td><td class="title">' + esc(f.title) + '</td><td class="r num">' + n(f.total) + '</td><td>' + tag(f.stage) + '</td><td class="num">' + prog(f) + '</td><td class="r num">' + (f.scan ? n(f.f2) + ' / ' + n(f.f5) : '-') + '</td></tr>';
+    }).join('') || '<tr><td colspan="6" class="muted">No films at this stage</td></tr>';
   }
   function render() {
     var T = D.tot, total = T.frames;
-    $('subtitle').textContent = D.root + ' · ' + T.films + ' плёнок · ' + n(total) + ' кадров';
+    $('subtitle').textContent = D.root + ' · ' + T.films + ' films · ' + n(total) + ' frames';
     var left = Math.max(0, total - T.scan);
     $('leftPct').textContent = p2(pc(left, total));
-    $('leftFrames').textContent = '≈' + n(left) + ' кадров';
+    $('leftFrames').textContent = '≈' + n(left) + ' frames';
     $('b1').style.width = pc(T.down, total) + '%'; $('b2').style.width = pc(T.seg, total) + '%'; $('b3').style.width = pc(T.scan, total) + '%';
-    $('progress').textContent = n(T.scan) + ' из ≈' + n(total) + ' кадров · ' + p2(pc(T.scan, total)) + ' готово';
+    $('progress').textContent = n(T.scan) + ' of ≈' + n(total) + ' frames · ' + p2(pc(T.scan, total)) + ' done';
     var rate = D.speed10 || D.speed1;
-    $('eta').textContent = rate > 0 ? 'скачанное досканируется через ≈' + dur((T.down - T.scan) / rate * 60) + ' · всё — ' + clock(D.generated + left / rate * 60) : 'сканирование сейчас не идёт: новых кадров в файлах прогона нет';
+    $('eta').textContent = rate > 0 ? 'downloaded frames scanned in ≈' + dur((T.down - T.scan) / rate * 60) + ' · everything - ' + clock(D.generated + left / rate * 60) : 'no scan running now: no new frames in the run files';
     [['1', T.down, T.films_down], ['2', T.seg, T.films_seg], ['3', T.scan, T.films_scan]].forEach(function (s) {
       $('st' + s[0]).textContent = p2(pc(s[1], total));
       $('sb' + s[0]).style.width = pc(s[1], total) + '%';
-      $('ss' + s[0]).textContent = n(s[1]) + ' кадров · ' + s[2] + ' плёнок целиком';
+      $('ss' + s[0]).textContent = n(s[1]) + ' frames · ' + s[2] + ' whole films';
     });
-    $('speed1').textContent = n(D.speed1) + ' кадр/мин';
-    $('speed10').textContent = 'среднее за 15 мин: ' + n(D.speed10) + ' в минуту';
+    $('speed1').textContent = n(D.speed1) + ' frames/min';
+    $('speed10').textContent = '15 min average: ' + n(D.speed10) + ' per minute';
     $('films').textContent = T.films_scan + ' / ' + T.films;
-    $('filmsSub').textContent = 'в работе ' + D.active.length + ' · ждут скана ' + Math.max(0, T.films_down - T.films_scan - D.active.length);
+    $('filmsSub').textContent = 'in progress ' + D.active.length + ' · waiting for scan ' + Math.max(0, T.films_down - T.films_scan - D.active.length);
     var f5 = 0, f2 = 0; D.queries.forEach(function (q) { f5 += q[1]; f2 += q[2]; });
-    $('found').textContent = n(f2) + ' уверенных';
-    $('foundSub').textContent = 'всего кандидатов ' + n(f5) + ' · фамилий ' + D.queries.length;
+    $('found').textContent = n(f2) + ' confident';
+    $('foundSub').textContent = 'candidates in all ' + n(f5) + ' · surnames ' + D.queries.length;
     $('lines').textContent = n(T.lines);
-    $('linesSub').textContent = T.scan ? 'в среднем ' + n(T.lines / T.scan) + ' на кадр' : '—';
+    $('linesSub').textContent = T.scan ? 'on average ' + n(T.lines / T.scan) + ' per frame' : '-';
 
     $('queries').innerHTML = D.queries.map(function (q) {
       return '<tr><td>' + esc(cap(q[0])) + '</td><td class="r num">' + n(q[2]) + '</td><td class="r num">' + n(q[1]) + '</td><td class="r num">' + q[3] + '</td></tr>';
-    }).join('') || '<tr><td colspan="4" class="muted">Пока ничего не просканировано</td></tr>';
+    }).join('') || '<tr><td colspan="4" class="muted">Nothing scanned yet</td></tr>';
     $('hits').innerHTML = D.hits.map(function (h) {
-      return '<tr><td>' + esc(cap(h.q)) + (h.form && h.form !== h.q ? ' <span class="muted">«' + esc(h.form) + '»</span>' : '') + '<div class="sub">' + esc(h.title) + '</div></td><td class="r num">кадр ' + esc(String(h.frame).split('_').pop()) + '<div class="sub">' + (h.s >= D.thr2 ? '<span class="tag ok">уверенно</span>' : '<span class="tag">кандидат</span>') + '</div></td></tr>';
-    }).join('') || '<tr><td class="muted">Находок пока нет</td></tr>';
+      return '<tr><td>' + esc(cap(h.q)) + (h.form && h.form !== h.q ? ' <span class="muted">«' + esc(h.form) + '»</span>' : '') + '<div class="sub">' + esc(h.title) + '</div></td><td class="r num">frame ' + esc(String(h.frame).split('_').pop()) + '<div class="sub">' + (h.s >= D.thr2 ? '<span class="tag ok">confident</span>' : '<span class="tag">candidate</span>') + '</div></td></tr>';
+    }).join('') || '<tr><td class="muted">No finds yet</td></tr>';
     $('active').innerHTML = D.active.map(function (f) {
       return '<tr><td class="num">' + esc(f.dgs) + '</td><td class="title">' + esc(f.title) + '</td><td>' + tag(f.stage) + '</td><td class="num">' + prog(f) + '</td></tr>';
-    }).join('') || '<tr><td colspan="4" class="muted">Сейчас ничего не сканируется</td></tr>';
+    }).join('') || '<tr><td colspan="4" class="muted">Nothing is being scanned now</td></tr>';
     $('lastDone').innerHTML = D.last_done.map(function (f) {
       return '<tr><td class="title">' + esc(f.title) + '</td><td class="r num">' + n(f.f2) + ' / ' + n(f.f5) + '</td></tr>';
-    }).join('') || '<tr><td class="muted">Готовых плёнок нет</td></tr>';
+    }).join('') || '<tr><td class="muted">No finished films</td></tr>';
     films();
 
     var S = D.spark, svg = '';
@@ -482,31 +482,31 @@ footer { margin-top:18px; color:var(--muted); font-size:13px; }
       var t0 = S[0][0], t1 = S[S.length - 1][0], v0 = S[0][1], v1 = Math.max(S[S.length - 1][1], v0 + 1);
       var pts = S.map(function (p) { return ((p[0] - t0) / Math.max(1, t1 - t0) * 600).toFixed(1) + ',' + (86 - (p[1] - v0) / (v1 - v0) * 80).toFixed(1); });
       svg = '<polyline fill="none" stroke="#67c587" stroke-width="2" points="' + pts.join(' ') + '"/>';
-      $('sparkNote').textContent = 'за ' + dur(t1 - t0) + ': +' + n(S[S.length - 1][1] - v0) + ' кадров';
-    } else $('sparkNote').textContent = 'график появится через пару минут работы панели';
+      $('sparkNote').textContent = 'in ' + dur(t1 - t0) + ': +' + n(S[S.length - 1][1] - v0) + ' frames';
+    } else $('sparkNote').textContent = 'the chart appears after a couple of minutes of panel work';
     $('spark').innerHTML = svg;
-    $('foot').textContent = 'Порог «кандидат»: оценка ≥ ' + D.thr5.toFixed(2) + ' (5 % ложных), «уверенно»: ≥ ' + D.thr2.toFixed(2) + ' (2 % ложных). Источники прогонов: ' + D.runs.join('; ');
+    $('foot').textContent = 'Threshold "candidate": score ≥ ' + D.thr5.toFixed(2) + ' (5 % false alarms), "confident": ≥ ' + D.thr2.toFixed(2) + ' (2 % false alarms). Run sources: ' + D.runs.join('; ');
   }
   function tick() {
     if (!D) return;
     var age = Date.now() / 1000 - D.generated, dot = $('dot');
     dot.className = 'dot ' + (age < 120 ? 'live' : age < 600 ? 'stale' : 'dead');
-    $('fresh').textContent = age < 120 ? 'данные свежие, ' + new Date(D.generated * 1000).toLocaleTimeString('ru-RU') : 'данные не обновлялись ' + dur(age) + ' — сборщик панели остановлен?';
+    $('fresh').textContent = age < 120 ? 'data fresh, ' + new Date(D.generated * 1000).toLocaleTimeString('en-GB') : 'data not updated for ' + dur(age) + ' - is the panel collector stopped?';
   }
-  var PNOTE = { max: 'Сканер работает без пауз.', half: 'После каждого кадра пауза той же длины: видеокарта занята примерно наполовину.', low: 'Видеокарта занята примерно на пятую часть: можно играть.', pause: 'Сканер стоит и продолжит с того же кадра. Модели остаются в видеопамяти; чтобы её освободить, сканер надо остановить.' };
+  var PNOTE = { max: 'The scanner runs without pauses.', half: 'After every frame a pause of the same length: the GPU is about half busy.', low: 'The GPU is about one fifth busy: fine for gaming.', pause: 'The scanner is paused and will resume from the same frame. The models stay in GPU memory; to free it, stop the scanner.' };
   var canSet = location.protocol.indexOf('http') === 0 && location.port === '8768';
   function showPower(lv) {
     [].forEach.call($('power').children, function (b) { b.className = b.dataset.l === lv ? 'on' : ''; b.disabled = !canSet; });
-    $('powerNote').textContent = canSet ? (PNOTE[lv] || '') : 'Сейчас: ' + (PNOTE[lv] || lv) + ' Чтобы переключать, откройте панель по адресу http://localhost:8768/';
+    $('powerNote').textContent = canSet ? (PNOTE[lv] || '') : 'Now: ' + (PNOTE[lv] || lv) + ' To switch, open the panel at http://localhost:8768/';
   }
   function getPower() {
     if (!canSet) { if (D) showPower(D.power); return; }
-    fetch('/power', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (d) { showPower(d.level); }).catch(function () { $('powerNote').textContent = 'Сборщик панели не отвечает: регулятор недоступен.'; });
+    fetch('/power', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (d) { showPower(d.level); }).catch(function () { $('powerNote').textContent = 'The panel collector does not answer: the regulator is unavailable.'; });
   }
   $('power').onclick = function (e) {
     var lv = e.target.dataset && e.target.dataset.l;
     if (!lv || !canSet) return;
-    fetch('/power', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ level: lv }) }).then(function (r) { return r.json(); }).then(function (d) { showPower(d.level); }).catch(function () { $('powerNote').textContent = 'Не удалось переключить: сборщик панели не отвечает.'; });
+    fetch('/power', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ level: lv }) }).then(function (r) { return r.json(); }).then(function (d) { showPower(d.level); }).catch(function () { $('powerNote').textContent = 'Could not switch: the panel collector does not answer.'; });
   };
   getPower(); setInterval(getPower, 5000);
   $('filter').onchange = function () { if (D) films(); };
@@ -573,7 +573,7 @@ def main() -> None:
     roots = a.runs or DEFAULT_RUNS
     a.root.mkdir(parents=True, exist_ok=True)
     (a.root / "panel.html").write_text(HTML, encoding="utf-8")
-    (a.root / "scan.html").write_text('<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0; url=panel.html"><a href="panel.html">DeepHoard — панель</a>\n', encoding="utf-8")
+    (a.root / "scan.html").write_text('<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0; url=panel.html"><a href="panel.html">DeepHoard - panel</a>\n', encoding="utf-8")
     state: dict = {}
     if a.port and not a.once:
         serve(a.root, a.port)

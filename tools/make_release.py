@@ -7,11 +7,13 @@ Inside the archive:
     DeepHoard/DeepHoard.bat      the one thing to double-click (first time: desktop shortcut, then the program)
     DeepHoard/app/...            the repository files (tracked and new ones, nothing ignored)
     DeepHoard/app/bin/uv.exe     the package manager, so the first start downloads nothing but Python and the models
-uv.exe is taken from --uv, else from bin/uv.exe of this copy, else downloaded from the latest uv release (x86_64).
+uv.exe is taken from --uv, else from bin/uv.exe of this copy, else downloaded (the pinned UV_VERSION, x86_64,
+checked against UV_SHA256).
 """
 from __future__ import annotations
 
 import argparse
+import hashlib
 import io
 import subprocess
 import urllib.request
@@ -19,7 +21,10 @@ import zipfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-UV_URL = "https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-pc-windows-msvc.zip"
+# uv, pinned: its version and the sha256 of the archive (from the .sha256 file of that release; docs/developers.md)
+UV_VERSION = "0.13.13"
+UV_SHA256 = "b656d0fee47bfac6d2656743c74131b248aaadcfa7359fa0b0c05b07d8ed576a"
+UV_URL = f"https://github.com/astral-sh/uv/releases/download/{UV_VERSION}/uv-x86_64-pc-windows-msvc.zip"
 LAUNCHER = (
     "@echo off\r\n"
     "rem DeepHoard: double-click to start. The first time it makes a shortcut on the desktop.\r\n"
@@ -40,7 +45,10 @@ def main() -> None:
     else:
         print("downloading uv ...", flush=True)
         with urllib.request.urlopen(UV_URL, timeout=120) as r:
-            z = zipfile.ZipFile(io.BytesIO(r.read()))
+            data = r.read()
+        if hashlib.sha256(data).hexdigest() != UV_SHA256:
+            raise SystemExit(f"the downloaded uv {UV_VERSION} does not match its checksum; not using it")
+        z = zipfile.ZipFile(io.BytesIO(data))
         uv_bytes = z.read(next(n for n in z.namelist() if n.endswith("uv.exe")))
     out = subprocess.check_output(["git", "ls-files", "-co", "--exclude-standard", "-z"], cwd=REPO)
     files = [f for f in out.decode("utf-8").split("\0") if f and not f.startswith(("tools/", ".git"))]

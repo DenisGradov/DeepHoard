@@ -43,6 +43,10 @@ class Refused(Exception):
     """FamilySearch said no (the text is for the page)."""
 
 
+class LoggedOut(Refused):
+    """FamilySearch did not take the session: 401 / 403 or its sign-in page (a 403 may also be a closed film)."""
+
+
 def nap(seconds: float, stopped) -> None:
     end = time.time() + seconds
     while time.time() < end:
@@ -196,11 +200,11 @@ def fs_get(url: str, cookie: str, timeout: int = 90) -> bytes:
     try:
         with _FS.open(urllib.request.Request(url, headers={**FS_HEADERS, "Cookie": cookie}), timeout=timeout) as r:
             if "text/html" in (r.headers.get("Content-Type") or "") and not url.endswith(".jpg"):
-                raise Refused("FamilySearch просить увійти знову. Натисніть «Увійти у FamilySearch».")
+                raise LoggedOut("FamilySearch просить увійти знову. Натисніть «Увійти у FamilySearch».")
             return r.read()
     except urllib.error.HTTPError as e:
         if e.code in (401, 403):
-            raise Refused("FamilySearch не пускає: вхід застарів або ця плівка відкрита не всім. Увійдіть ще раз; якщо не допоможе, "
+            raise LoggedOut("FamilySearch не пускає: вхід застарів або ця плівка відкрита не всім. Увійдіть ще раз; якщо не допоможе, "
                           "плівку можна дивитися лише в читальні FamilySearch.") from e
         if e.code == 429:
             raise Refused("FamilySearch просить зупинитися (забагато запитів). Зачекайте кілька годин і натисніть «Продовжити».") from e
@@ -214,6 +218,17 @@ def fs_get(url: str, cookie: str, timeout: int = 90) -> bytes:
 def fs_session_ok(cookie: str) -> bool:
     try:
         json.loads(fs_get(f"{DAS}/dgs:007812391", cookie, 30))
+        return True
+    except (Refused, ValueError, RuntimeError):
+        return False
+
+
+def fs_session_gone(cookie: str) -> bool:
+    """FamilySearch itself refuses this session on an open film (not a closed film, not a broken connection)."""
+    try:
+        fs_get(f"{DAS}/dgs:007812391", cookie, 30)
+        return False
+    except LoggedOut:
         return True
     except (Refused, ValueError, RuntimeError):
         return False
@@ -241,7 +256,7 @@ def fs_film(kind: str, ident: str, cookie: str) -> dict:
 def fs_frame(apid: str, cookie: str, dest: Path) -> None:
     data = fs_get(f"{DAS}/{apid}/dist.jpg", cookie, 180)
     if data[:2] != b"\xff\xd8":
-        raise Refused("FamilySearch віддав не знімок, а сторінку входу. Увійдіть ще раз.")
+        raise LoggedOut("FamilySearch віддав не знімок, а сторінку входу. Увійдіть ще раз.")
     tmp = dest.with_suffix(".tmp")
     tmp.write_bytes(data)
     os.replace(tmp, dest)

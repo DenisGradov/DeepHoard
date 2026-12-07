@@ -28,7 +28,7 @@ from .textnorm import forms as old_forms
 NEG = -1e4
 FL = -60.0
 WIN = 120
-HY = "-–—=¬"
+HY = "-\u2013\u2014=¬"
 MINP = 2
 VOW = set("аеиоуыэюя")
 PROFILES = config.PROFILES

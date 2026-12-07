@@ -6,8 +6,12 @@
 книги, програма сама читає тисячі сторінок і показує рядки, де це прізвище, ймовірно, написане. Усе працює на
 вашому комп'ютері, безплатно, без хмари і без реєстрації.
 
-<p align="center"><a href="https://github.com/DenisGradov/DeepHoard/releases/download/v2.0/DeepHoard-video-uk.mp4"><img src="docs/video.uk.png" alt="Відео про DeepHoard" width="70%"></a><br>
-<b>Відео (6 хв 37 с):</b> що таке DeepHoard, як встановити на Windows і Mac, як користуватись. Натисніть на картинку.</p>
+<table align="center"><tr>
+<td align="center" width="50%"><a href="https://youtu.be/8ldnQvNm3Kw"><img src="docs/video1.uk.png" alt="Відео: як я шукаю свій рід" width="300"></a><br>
+<b><a href="https://youtu.be/8ldnQvNm3Kw">Навіщо це: як я шукаю свій рід</a></b><br>3 хв 44 с</td>
+<td align="center" width="50%"><a href="https://youtu.be/xLGW7Pam_GU"><img src="docs/video2.uk.png" alt="Відео: як встановити DeepHoard 2.0" width="300"></a><br>
+<b><a href="https://youtu.be/xLGW7Pam_GU">Як встановити і користуватись</a></b><br>6 хв 37 с, Windows і Mac</td>
+</tr></table>
 
 <p align="center"><img src="docs/home.uk.png" alt="Головний екран DeepHoard" width="49%"> <img src="docs/finds.uk.png" alt="Знахідки" width="49%"></p>
 
