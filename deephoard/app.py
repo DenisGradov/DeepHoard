@@ -1821,6 +1821,7 @@ def export_all() -> Path:
 # ---------------------------------------------------------------- agents (MCP)
 
 PORT = 8770
+MCP_LOG = False                                       # --mcp: one line per tool call on the console
 
 
 def mcp_state() -> dict:
@@ -2020,6 +2021,10 @@ def mcp_handle(msg: dict) -> dict | None:
             res, err = {"error": f"missing argument: {e.args[0] if e.args else ''}"}, True
         except (ValueError, TypeError, OSError) as e:
             res, err = {"error": str(e) or type(e).__name__}, True
+        if MCP_LOG:
+            args = json.dumps(p.get("arguments") or {}, ensure_ascii=False)
+            print(f"{time.strftime('%H:%M:%S')} mcp {p.get('name')} {args[:200]}"
+                  + (f"  -> {res['error']}" if err else ""), flush=True)
         return ok({"content": [{"type": "text", "text": json.dumps(res, ensure_ascii=False)}], "isError": err})
     return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": "method not found"}}
 
@@ -2458,7 +2463,7 @@ def stop_all() -> None:
 
 
 def main() -> None:
-    global JOBS, BOOKS, HTTPD, POWER, PORT
+    global JOBS, BOOKS, HTTPD, POWER, PORT, MCP_LOG
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--port", type=int, default=8770)
     ap.add_argument("--app", action="store_true", help="open the page in its own window (Edge / Chrome / Chromium, if there "
@@ -2531,6 +2536,7 @@ def main() -> None:
     if a.no_browser:
         print(f"open: {url}?k={page_key()}", flush=True)
     if a.mcp:
+        MCP_LOG = True
         mcp_set(True)
         print(mcp_howto(mcp_state()["url"]), flush=True)
     if not a.no_browser:
