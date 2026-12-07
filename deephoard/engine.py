@@ -58,7 +58,9 @@ def guard(max_frac: float = 0.6, need_mib: int = 6000) -> float:
     free, total = gpu_free_mib()
     if free < need_mib + 1500:
         sys.exit(f"GPU free {free} MiB < {need_mib + 1500}: not starting")
-    frac = min(max_frac, (free - 1500) / total)
+    # a small card (6-8 GB): the usual share would leave less than the search needs (about 3.3 GB measured), so the
+    # share grows until it covers 3.6 GB, never past what is free
+    frac = min(max(max_frac, min(0.75, 3600 / total)), (free - 1500) / total)
     torch.cuda.set_per_process_memory_fraction(frac)
     print(f"gpu free {free}/{total} MiB, fraction {frac:.2f}", flush=True)
     return frac

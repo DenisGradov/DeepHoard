@@ -538,6 +538,11 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     dev_cpu_only: ['Працює на будь-якому комп\'ютері, але повільно.', 'Works on any computer, but slowly.', 'Werkt op elke computer, maar langzaam.'],
     dev_broken: ['Відеокарта є, але програма не може нею користуватися. Оновіть драйвер NVIDIA і перезапустіть програму.', 'There is a graphics card, but the program cannot use it. Update the NVIDIA driver and restart the program.', 'Er is een videokaart, maar het programma kan die niet gebruiken. Werk het NVIDIA-stuurprogramma bij en start het programma opnieuw.'],
     dev_cputorch: ['Відеокарта NVIDIA є, але встановлено версію для процесора: її ставили, коли карти чи драйвера ще не було. Поставте версію для відеокарти (близько 3 ГБ; знахідки не зміняться).', 'There is an NVIDIA graphics card, but the processor version is installed: it was put there when the card or its driver was not there yet. Install the graphics card version (about 3 GB; the finds stay as they are).', 'Er is een NVIDIA-videokaart, maar de versie voor de processor is geïnstalleerd: die is geplaatst toen de kaart of het stuurprogramma er nog niet was. Installeer de versie voor de videokaart (ongeveer 3 GB; de vondsten blijven zoals ze zijn).'],
+    dev_lowvram_t: ['{0} ГБ відеопам\'яті: замало, потрібно від 6 ГБ.', '{0} GB of card memory: too little, 6 GB or more is needed.', '{0} GB videogeheugen: te weinig, er is 6 GB of meer nodig.'],
+    dev_lowvram: ['Моделі не вміщаються у {0} ГБ відеопам\'яті, тому пошук іде на процесорі. Це повільніше (10-20 секунд на сторінку), але знахідки ті самі.', 'The models do not fit into {0} GB of card memory, so the search runs on the processor. It is slower (10-20 seconds per page), but the finds are the same.', 'De modellen passen niet in {0} GB videogeheugen, dus het zoeken draait op de processor. Dat is langzamer (10-20 seconden per pagina), maar de vondsten zijn dezelfde.'],
+    dev_lowram: ['На комп\'ютері {0} ГБ оперативної пам\'яті, а пошуку потрібно від 8 ГБ: він може зупинитися з помилкою. Закрийте інші програми на час пошуку.', 'This computer has {0} GB of memory and the search needs 8 GB or more: it may stop with an error. Close other programs while it runs.', 'Deze computer heeft {0} GB werkgeheugen en het zoeken heeft 8 GB of meer nodig: het kan met een fout stoppen. Sluit andere programma\'s tijdens het zoeken.'],
+    e_vram: ['Не вистачило відеопам\'яті: її зайняли інші програми. Закрийте ігри та програми, що користуються відеокартою, і натисніть «Спробувати ще раз». Або виберіть «Процесор» у налаштуваннях («На чому шукати»): повільніше, але працює завжди. ', 'The graphics card ran out of memory: other programs hold it. Close games and programs that use the card and press Try again. Or choose Processor in the settings (What to search on): slower, but it always works. ', 'Het videogeheugen raakte vol: andere programma\'s gebruiken het. Sluit games en programma\'s die de videokaart gebruiken en druk op Opnieuw proberen. Of kies Processor in de instellingen (Waarop zoeken): langzamer, maar het werkt altijd. '],
+    e_ram: ['Не вистачило оперативної пам\'яті. Закрийте браузер з багатьма вкладками та інші програми і натисніть «Спробувати ще раз»: пошук продовжить з того ж місця. ', 'The computer ran out of memory. Close the browser with many tabs and other programs and press Try again: the search goes on from the same place. ', 'Het werkgeheugen raakte vol. Sluit de browser met veel tabbladen en andere programma\'s en druk op Opnieuw proberen: het zoeken gaat verder vanaf dezelfde plek. '],
     dev_retorch: ['Встановити версію для відеокарти', 'Install the graphics card version', 'Versie voor de videokaart installeren'],
     dev_none: ['Швидкої відеокарти (NVIDIA або чип Apple) не знайдено. Пошук працюватиме, але одна книга може тривати кілька годин.', 'No fast graphics card (NVIDIA or an Apple chip) was found. The search will work, but one book can take several hours.', 'Geen snelle videokaart (NVIDIA of een Apple-chip) gevonden. Zoeken werkt wel, maar één boek kan enkele uren duren.'],
     dev_busy_h: ['Зараз триває пошук', 'A search is running', 'Er wordt nu gezocht'],
@@ -878,7 +883,12 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
   // ------------------------------------------------------------ device
   function devHtml() {
     var d = S.device, h = '';
-    if (d.gpu) {
+    if (d.gpu && d.low_vram) {
+      // a card too small for the models: shown, not offered; the search runs on the processor by itself
+      h += '<button class="choice" disabled><span class="dot"></span><span class="t"><b>' + esc(T('dev_card', d.name)) + '</b><span>' + esc(T('dev_lowvram_t', d.vram_gb)) + '</span></span></button>';
+      h += '<button class="choice on" disabled><span class="dot"></span><span class="t"><b>' + T('dev_cpu') + '</b><span>' + esc(T('dev_cpu_only')) + '</span></span></button>';
+      h += '<div class="warn small">' + esc(T('dev_lowvram', d.vram_gb)) + '</div>';
+    } else if (d.gpu) {
       h += '<button class="choice' + (d.choice === 'gpu' ? ' on' : '') + '" data-dev="gpu"><span class="dot"></span><span class="t"><b>' + esc(d.gpu === 'mps' ? T('dev_apple') : T('dev_card', d.name)) + '</b><span>' + T('dev_fast') + '</span></span><span class="badge">' + T('rec') + '</span></button>';
       h += '<button class="choice' + (d.choice === 'cpu' ? ' on' : '') + '" data-dev="cpu"><span class="dot"></span><span class="t"><b>' + T('dev_cpu') + '</b><span>' + T('dev_cpu_t') + '</span></span></button>';
     } else {
@@ -886,6 +896,7 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
       h += '<div class="warn small">' + T(d.cpu_torch ? 'dev_cputorch' : d.broken ? 'dev_broken' : 'dev_none') +
         (d.cpu_torch ? '<div style="margin-top:8px"><button class="btn sm" data-retorch="1">' + T('dev_retorch') + '</button></div>' : '') + '</div>';
     }
+    if (d.low_ram) h += '<div class="warn small">' + esc(T('dev_lowram', d.ram_gb)) + '</div>';
     return h;
   }
   function devClick(e) {
@@ -1098,7 +1109,7 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     var h = '<div class="row' + (movable ? '' : ' fixed') + '"' + (movable ? ' draggable="true"' : '') + ' data-row="' + x.id + '">' + (movable ? '<span class="grip" aria-hidden="true">⋮⋮</span>' : '') +
       '<span class="st ' + st + '"></span><div class="t"><b>' + esc(x.name) + '</b><span class="muted small">' + T('k_' + x.kind) + ' · ' + esc(statusText(x)) + '</span>' +
       (lv && d ? '<div class="bar" style="margin-top:8px"><i style="width:' + pct.toFixed(1) + '%"></i></div>' : '') + '</div><div class="acts">' + a + '</div></div>';
-    if (x.status === 'error') h += '<div class="err small" style="margin-top:4px">' + (x.phase === 'download' ? esc(x.error) : T('e_search') + '<button class="link" data-open="contact">' + T('e_write') + '</button>.<details><summary>' + T('details') + '</summary><pre>' + esc(x.error) + '</pre></details>') + '</div>';
+    if (x.status === 'error') h += '<div class="err small" style="margin-top:4px">' + (x.phase === 'download' ? esc(x.error) : (x.hint === 'vram' || x.hint === 'ram' ? esc(T('e_' + x.hint)) + '<details>' : T('e_search') + '<button class="link" data-open="contact">' + T('e_write') + '</button>.<details>') + '<summary>' + T('details') + '</summary><pre>' + esc(x.error) + '</pre></details>') + '</div>';
     return h;
   }
   // nothing runs and nothing waits: what is already found, in the place of the running card

@@ -133,9 +133,10 @@ To stop: Ctrl+C in the terminal. To start again: the second command. The models 
 ### What the computer needs
 
 - 12 GB of free disk space and an internet connection for the first start.
-- Best: an NVIDIA graphics card (8 GB of memory or more) or a Mac with an Apple chip and 16 GB of memory. A page is
+- Best: an NVIDIA graphics card (8 GB of memory or more; 6 GB is enough too) or a Mac with an Apple chip and 16 GB of memory. A page is
   read in about a second.
-- Without them the program works too, on the processor, but slowly: 10-20 seconds per page. It needs 8 GB of RAM or
+- Without them the program works too, on the processor, but slowly: 10-20 seconds per page. If the graphics card has less than
+  6 GB of memory (4 GB in a laptop, say), the program sees that by itself and searches on the processor. It needs 8 GB of RAM or
   more.
 
 ## How to use it

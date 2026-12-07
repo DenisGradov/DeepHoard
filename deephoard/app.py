@@ -218,24 +218,73 @@ def mac_arm() -> bool:
 
 
 def hardware() -> dict:
-    """The fast device of this machine, known before torch is installed: {"kind": "cuda" / "mps" / "", "name"}."""
+    """The fast device of this machine, known before torch is installed: {"kind": "cuda" / "mps" / "", "name",
+    "vram_mib": memory of the NVIDIA card, 0 when not known}."""
     global _HW
     if _HW is None:
         kind = name = ""
+        vram = 0
         if sys.platform == "darwin":
             if mac_arm():
                 kind, name = "mps", "Apple Silicon"
         else:
             exe = shutil.which("nvidia-smi")
             try:
-                out = subprocess.run([exe, "--query-gpu=name", "--format=csv,noheader"], capture_output=True, text=True,
-                                     timeout=20) if exe else None
+                out = subprocess.run([exe, "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"],
+                                     capture_output=True, text=True, timeout=20) if exe else None
                 if out is not None and out.returncode == 0 and out.stdout.strip():
-                    kind, name = "cuda", out.stdout.strip().splitlines()[0].strip()
+                    first = out.stdout.strip().splitlines()[0]
+                    kind, name = "cuda", first.rsplit(",", 1)[0].strip()
+                    m = re.search(r",\s*(\d+)\s*$", first)
+                    vram = int(m.group(1)) if m else 0
             except (OSError, subprocess.TimeoutExpired):
                 pass
-        _HW = {"kind": kind, "name": name}
+        _HW = {"kind": kind, "name": name, "vram_mib": vram}
     return _HW
+
+
+# Measured with the process capped (December 2026): line detection (RF-DETR 2XL) needs about 3.4 GB of card memory and
+# the surname search about 2.6-3.3 GB, one after the other. A 6 GB card holds that; a 4 GB one does not, and the
+# search then runs on the processor by itself.
+MIN_VRAM_MIB = 5500
+MIN_RAM_GB = 7.5          # "8 GB" machines report a little less
+
+
+def ram_gb() -> tuple[float, float]:
+    """Total and free system memory in GB; (0, 0) when this system does not tell."""
+    try:
+        if WIN:
+            import ctypes
+
+            class MEMORYSTATUSEX(ctypes.Structure):
+                _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong)] + [
+                    (k, ctypes.c_ulonglong) for k in ("ullTotalPhys", "ullAvailPhys", "ullTotalPageFile", "ullAvailPageFile",
+                                                      "ullTotalVirtual", "ullAvailVirtual", "ullAvailExtendedVirtual")]
+            ms = MEMORYSTATUSEX()
+            ms.dwLength = ctypes.sizeof(ms)
+            if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(ms)):
+                return 0.0, 0.0
+            return ms.ullTotalPhys / 2**30, ms.ullAvailPhys / 2**30
+        page = os.sysconf("SC_PAGE_SIZE")
+        total = os.sysconf("SC_PHYS_PAGES") * page / 2**30
+        try:
+            free = os.sysconf("SC_AVPHYS_PAGES") * page / 2**30
+        except (ValueError, OSError):
+            free = 0.0                       # macOS does not have it
+        return total, free
+    except (ValueError, OSError, AttributeError):
+        return 0.0, 0.0
+
+
+def memory_hint(text: str) -> str:
+    """What a failed search ran out of, read from the end of its log: "vram", "ram" or ""."""
+    t = text.lower()
+    if "cuda out of memory" in t or "outofmemoryerror" in t or re.search(r"gpu free \d+ mib < \d+", t):
+        return "vram"
+    if any(x in t for x in ("memoryerror", "not enough memory", "unable to allocate", "cannot allocate memory",
+                            "paging file is too small")):
+        return "ram"
+    return ""
 
 
 def has_nvidia() -> bool:
@@ -282,7 +331,8 @@ def logs_text() -> str:
     dev = DEVICE.state()
     out = [f"DeepHoard, {time.strftime('%Y-%m-%d %H:%M:%S')}",
            f"system: {platform.system()} {platform.release()} {platform.machine()}, Python {platform.python_version()}",
-           f"folder: {REPO} ({free})", f"device: {dev['gpu'] or 'cpu'} {dev['name']}, used: {dev['choice']}",
+           f"folder: {REPO} ({free})", f"device: {dev['gpu'] or 'cpu'} {dev['name']}, used: {dev['choice']}, card memory {dev['vram_gb']} GB, "
+           f"RAM {dev['ram_gb']} GB ({dev['ram_free_gb']} free)",
            f"install: {INSTALL.status}, have: {INSTALL.have()}"]
     for title, text in (("install", file_tail(INSTALL_LOG, 150)), ("program", file_tail(REPO / "app.log", 80))):
         if text:
@@ -675,15 +725,23 @@ class Device:
         k, hw = self.kind(), hardware()
         gpu = k if k in ("cuda", "mps") else "" if k == "cpu" else hw["kind"]
         name = ((self.info or {}).get("name") or hw["name"] or "NVIDIA") if gpu == "cuda" else "Apple Silicon" if gpu == "mps" else ""
-        forced = os.environ.get("DEEPHOARD_DEVICE", "").lower() == "cpu"
-        cpu = not gpu or SETTINGS.get("device") == "cpu" or forced
+        env = os.environ.get("DEEPHOARD_DEVICE", "").strip().lower()
+        forced = env == "cpu"
+        # a card with too little memory for the models: the search runs on the processor by itself, unless
+        # DEEPHOARD_DEVICE asks for the card by name
+        vram = hw.get("vram_mib", 0) if gpu == "cuda" else 0
+        low_vram = bool(vram and vram < MIN_VRAM_MIB and env not in ("gpu", "cuda"))
+        total, free = ram_gb()
+        cpu = not gpu or SETTINGS.get("device") == "cpu" or forced or low_vram
         # an NVIDIA card that torch does not use: a CPU build of torch (installed when there was no card or driver; it
         # can be replaced from the page), or a CUDA build that cannot reach the card (the driver)
         lost = k == "cpu" and bool(hw["kind"]) and not forced
         own = not (os.environ.get("DEEPHOARD_PYTHON") or os.environ.get("DEEPHOARD_TORCH_INDEX") is not None)
         cpu_torch = bool(lost and hw["kind"] == "cuda" and "error" not in self.info and not self.info.get("build") and own)
         return {"gpu": gpu, "name": name, "choice": "cpu" if cpu else "gpu", "probed": bool(self.info),
-                "broken": bool(lost and not cpu_torch), "cpu_torch": cpu_torch}
+                "broken": bool(lost and not cpu_torch), "cpu_torch": cpu_torch,
+                "vram_gb": round(vram / 1024, 1), "low_vram": low_vram, "ram_gb": round(total, 1), "ram_free_gb": round(free, 1),
+                "low_ram": bool(total and total < MIN_RAM_GB)}
 
     @staticmethod
     def choose(choice: str) -> None:
@@ -1121,7 +1179,7 @@ class Jobs:
                 j["status"] = "queued" if self.pending(j) else "done"      # surnames were added while it ran
                 lean_apply(j)
             else:
-                j.update(status="error", error=self.tail(j, 3) or f"код виходу {code}")
+                j.update(status="error", error=self.tail(j, 3) or f"код виходу {code}", hint=memory_hint(self.tail(j, 40)))
             self.proc, self.running = None, None
             self.cache.pop(j["id"], None)
             self.save()
@@ -1248,6 +1306,7 @@ class Jobs:
     def entry(self, j: dict) -> dict:
         """One line of the list on the page."""
         x = {k: j.get(k) for k in ("id", "name", "status", "error", "order", "started", "finished")}
+        x["hint"] = j.get("hint") or "" if j["status"] == "error" else ""
         b = BOOKS.items.get(j.get("book") or "")
         x.update(kind=b["kind"] if b else "pdf" if j.get("pdf") else "folder", phase="search", path=j.get("pdf") or j["pages"],
                  progress=self.progress(j), has_results=(self.dir(j) / "summary.json").exists(),

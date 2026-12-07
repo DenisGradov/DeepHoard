@@ -44,7 +44,9 @@ def main():
     ap.add_argument("--max-size", type=int, default=768)
     ap.add_argument("--conf", type=float, default=0.15)
     ap.add_argument("--fp16", action="store_true")
-    ap.add_argument("--mem", type=float, default=0.35, help="share of GPU memory this process may use (CUDA only)")
+    ap.add_argument("--mem", type=float, default=None,
+                    help="share of GPU memory this process may use (CUDA only); default 0.35, more on a small card so "
+                         "that the model's 3.4 GB fit")
     ap.add_argument("--limit", type=int, default=0)
     a = ap.parse_args()
     ckpt = a.ckpt or default_ckpt()
@@ -69,7 +71,12 @@ def main():
                  "Check the torch build and the driver, or set DEEPHOARD_DEVICE=cpu to run on the CPU (slow).")
     sync = torch.cuda.synchronize if dev == "cuda" else torch.mps.synchronize if dev == "mps" else (lambda: None)
     if dev == "cuda":
-        torch.cuda.set_per_process_memory_fraction(a.mem)
+        free_b, total_b = torch.cuda.mem_get_info()
+        mem = a.mem if a.mem is not None else min(0.85, max(0.35, 3700 / (total_b >> 20)))
+        if a.mem is None and (free_b >> 20) < 3500:
+            sys.exit(f"GPU free {free_b >> 20} MiB < 3500: not starting (line detection needs about 3.4 GB of card memory; "
+                     "close the programs that use the card, or set DEEPHOARD_DEVICE=cpu)")
+        torch.cuda.set_per_process_memory_fraction(mem)
     from nafrec.seg_inference import load_rfdetr_model, masks_to_polygons, predict_masks
     ims = sorted(p.name for p in a.pages.iterdir() if p.suffix.lower() in (".jpg", ".jpeg", ".png", ".tif", ".tiff"))
     if a.frames_from:
