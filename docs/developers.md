@@ -160,6 +160,19 @@ Code: `deephoard/app.py` (standard library only).
 creates both environments and downloads all models, printing the progress to the terminal. After that the search is
 started with the commands below.
 
+**Without a window, for an agent.** `./start.sh --no-browser --mcp` (Windows: `start.bat --no-browser --mcp`; with
+make: `make mcp`) starts the program without a window, switches agent access on, as the button on the Agent tab does,
+and prints the MCP address with the command that connects Claude Code:
+
+```
+claude mcp add --scope user --transport http deephoard http://localhost:8770/mcp/<key>
+```
+
+While it runs, every tool call of the agent is printed as one line: the time, the tool, its arguments and the error
+if the call failed. Ctrl+C stops the program. If DeepHoard already runs, the command only prints the address of that
+copy (access must be on in its Agent tab). Access stays on at later starts until it is switched off on the Agent
+tab. The address is the key: whoever has it controls the program, so do not publish it.
+
 **In Docker.** The same image as for the application (see the README) also runs the search itself:
 
 ```
