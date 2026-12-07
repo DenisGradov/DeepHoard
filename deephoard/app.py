@@ -1836,6 +1836,15 @@ def mcp_set(on: bool) -> None:
     SETTINGS.set("mcp", bool(on))
 
 
+def mcp_howto(url: str) -> str:
+    return (f"MCP: {url}\n"
+            "How to connect:\n"
+            f"  Claude Code, in a shell:  claude mcp add --scope user --transport http deephoard {url}\n"
+            "  then start a new Claude session and ask, e.g.:\n"
+            "    Use the deephoard MCP: search the surname Иванов in the metric books of <village>, <district>.\n"
+            "  (the address works while DeepHoard runs; switching agent access off and on makes a new one)")
+
+
 def _obj(props: dict, req: list | None = None) -> dict:
     return {"type": "object", "properties": props, "required": req or [], "additionalProperties": False}
 
@@ -2480,7 +2489,7 @@ def main() -> None:
             tok = str(Settings().get("mcp_token") or "") if Settings().get("mcp") else ""
             if not tok:
                 sys.exit(f"DeepHoard already runs on port {port}: switch agent access on in its Agent tab, or stop it")
-            print(f"MCP: http://localhost:{port}/mcp/{tok}", flush=True)
+            print(mcp_howto(f"http://localhost:{port}/mcp/{tok}"), flush=True)
         if not a.no_browser:
             show(f"http://localhost:{port}/", a.app)
         return
@@ -2523,7 +2532,7 @@ def main() -> None:
         print(f"open: {url}?k={page_key()}", flush=True)
     if a.mcp:
         mcp_set(True)
-        print(f"MCP: {mcp_state()['url']}", flush=True)
+        print(mcp_howto(mcp_state()["url"]), flush=True)
     if not a.no_browser:
         threading.Timer(0.6, show, args=(url, a.app, quit_app)).start()
     for name in ("SIGTERM", "SIGHUP"):
