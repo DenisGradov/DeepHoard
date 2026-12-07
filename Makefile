@@ -29,7 +29,7 @@ SEARCH_ARGS = $(foreach s,$(Q),--q $(s)) $(if $(QUERIES),--queries "$(call home,
               --name "$$name" $(if $(BOXES),--boxes "$(call home,$(BOXES))",--segmenter rfdetr) $(ARGS)
 
 .DEFAULT_GOAL := help
-.PHONY: help setup models device search report scan scan-list panel power
+.PHONY: help setup models device search report scan scan-list panel power mcp
 
 help: ## list the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-10s %s\n", $$1, $$2}'
@@ -80,3 +80,6 @@ panel: ## progress panel with power regulator at http://localhost:8768/
 
 power: ## show the power level of a running scan, or set it: LEVEL=pause|low|half|max
 	$(RUN).power $(LEVEL)
+
+mcp: ## run the app without a window, agent access on; prints the MCP address (Ctrl+C stops)
+	python3 start.py --no-browser --mcp $(ARGS)

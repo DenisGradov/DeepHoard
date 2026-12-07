@@ -2455,6 +2455,7 @@ def main() -> None:
     ap.add_argument("--app", action="store_true", help="open the page in its own window (Edge / Chrome / Chromium, if there "
                     "is one); closing that window stops the program")
     ap.add_argument("--no-browser", action="store_true")
+    ap.add_argument("--mcp", action="store_true", help="switch agent access on and print its address (as the Agent tab does)")
     ap.add_argument("--install", action="store_true", help="install the environments and the models here in the terminal "
                     "and exit (for use without the page: python -m deephoard.search)")
     a = ap.parse_args()
@@ -2475,6 +2476,11 @@ def main() -> None:
                 port = int((APP / "port").read_text().strip())
             except (OSError, ValueError):
                 pass
+        if a.mcp:                            # the running copy holds the settings: only read its address
+            tok = str(Settings().get("mcp_token") or "") if Settings().get("mcp") else ""
+            if not tok:
+                sys.exit(f"DeepHoard already runs on port {port}: switch agent access on in its Agent tab, or stop it")
+            print(f"MCP: http://localhost:{port}/mcp/{tok}", flush=True)
         if not a.no_browser:
             show(f"http://localhost:{port}/", a.app)
         return
@@ -2515,6 +2521,9 @@ def main() -> None:
     print(f"DeepHoard: {url}\n(this window must stay open; Ctrl+C stops the program)", flush=True)
     if a.no_browser:
         print(f"open: {url}?k={page_key()}", flush=True)
+    if a.mcp:
+        mcp_set(True)
+        print(f"MCP: {mcp_state()['url']}", flush=True)
     if not a.no_browser:
         threading.Timer(0.6, show, args=(url, a.app, quit_app)).start()
     for name in ("SIGTERM", "SIGHUP"):
