@@ -1,0 +1,271 @@
+[Українська](README.md) | **English**
+
+<h1 align="center"><img src="deephoard/logo.png" alt="DeepHoard" width="460"></h1>
+
+**DeepHoard finds the surnames of your ancestors in scans of handwritten parish registers.** You type the surnames and
+add the books; the program reads thousands of pages by itself and shows the lines where a surname is probably
+written. Everything runs on your own computer, free of charge, with no cloud and no sign-up.
+
+<table align="center"><tr>
+<td align="center" width="50%"><a href="https://youtu.be/8ldnQvNm3Kw"><img src="docs/video1.uk.png" alt="Video: how I search for my family" width="300"></a><br>
+<b><a href="https://youtu.be/8ldnQvNm3Kw">Why: how I search for my family</a></b><br>3 min 44 s, in Ukrainian</td>
+<td align="center" width="50%"><a href="https://youtu.be/xLGW7Pam_GU"><img src="docs/video2.uk.png" alt="Video: how to install DeepHoard 2.0" width="300"></a><br>
+<b><a href="https://youtu.be/xLGW7Pam_GU">How to install and use it</a></b><br>6 min 37 s, in Ukrainian, Windows and Mac</td>
+</tr></table>
+
+<p align="center"><img src="docs/home.en.png" alt="The main screen of DeepHoard" width="49%"> <img src="docs/finds.en.png" alt="Finds" width="49%"></p>
+
+No programming is needed: the program installs with one line or one archive and opens as an ordinary window. And if
+you have an AI agent (Claude, Codex and others), you can hand the whole job to it.
+
+## Contents
+
+**For everyone**
+
+- [What it can do](#what-it-can-do)
+- [Install](#install)
+  - [Windows](#windows)
+  - [Mac with an Apple chip](#mac-with-an-apple-chip)
+  - [Linux](#linux)
+  - [Docker](#docker)
+  - [What the computer needs](#what-the-computer-needs)
+- [How to use it](#how-to-use-it)
+- [With an AI agent](#with-an-ai-agent)
+- [How far to trust it](#how-far-to-trust-it)
+- [Safety and privacy](#safety-and-privacy)
+
+**For developers**
+
+- [How the search works](#how-the-search-works)
+- [Test results](#test-results)
+- [Speed](#speed)
+- [Command line](#command-line)
+- [Full documentation](docs/developers.md)
+
+## What it can do
+
+- Reads pre-reform cursive in parish registers of the 1780s-1920s (Russian-language records of Orthodox parishes).
+- Looks for many surnames at once, in every grammatical case and in the feminine form.
+- Takes books from a folder on the computer (images or PDF), from Wikimedia Commons by a link, or from a FamilySearch film.
+- Shows the crop of the line with the place marked, opens the whole page and the original on its site.
+- Remembers where it stopped: you can switch the computer off and go on later.
+- Keeps all finds in a table that opens in Excel.
+- Languages: Ukrainian, English, Dutch.
+
+It is a search, not a transcription: a find is a candidate that has to be checked by eye on the image.
+
+## Install
+
+Nothing has to be installed beforehand: no Python, no git. On the first start the program downloads everything it
+needs by itself, about 8 GB: this usually takes 15-50 minutes.
+
+### Windows
+
+Windows 10 or 11.
+
+1. Download the archive: **[DeepHoard-windows.zip](https://github.com/DenisGradov/DeepHoard/releases/latest/download/DeepHoard-windows.zip)**.
+2. Unpack it: right-click the file, "Extract All". Put the folder where there are 12 GB of free space.
+3. In the unpacked folder double-click **DeepHoard**.
+4. If Windows shows a blue "Windows protected your PC" window, press "More info", then "Run anyway".
+5. In the program's window press "Install" and wait until it ends.
+
+From then on the **DeepHoard** icon on the desktop opens the program. To update: download the new archive and unpack
+it over the old folder.
+
+### Mac with an Apple chip
+
+A Mac with an M1 chip or newer (Apple menu, "About This Mac": the "Chip" line says Apple). For a Mac with an Intel
+chip see [Docker](#docker).
+
+1. Open the Terminal app: press Cmd+Space, type `Terminal` and press Enter.
+2. Copy this line, paste it into Terminal (Cmd+V) and press Enter:
+
+   ```
+   curl -fsSL https://raw.githubusercontent.com/DenisGradov/DeepHoard/main/install.sh | sh
+   ```
+
+3. The program is downloaded into the `DeepHoard` folder in your home folder and opens by itself.
+4. In the program's window press "Install" and wait until it ends.
+
+From then on **DeepHoard** in Launchpad or in the Applications folder opens the program. To update: the same line
+again; the downloaded models and your searches stay.
+
+### Linux
+
+Tested on Ubuntu. `curl` is needed (on Ubuntu: `sudo apt install curl`).
+
+1. Open a terminal (Ctrl+Alt+T).
+2. Copy this line, paste it (Ctrl+Shift+V) and press Enter:
+
+   ```
+   curl -fsSL https://raw.githubusercontent.com/DenisGradov/DeepHoard/main/install.sh | sh
+   ```
+
+3. The program is downloaded into `~/DeepHoard` and opens by itself. Press "Install" in its window.
+
+From then on **DeepHoard** in the applications menu, or the command `~/DeepHoard/start.sh`, opens the program. To
+update: the same line again. On a server without a screen the program prints an address with a key and explains how
+to open it from your own computer.
+
+### Docker
+
+For a Mac with an Intel chip, for servers, and for those who prefer it.
+
+1. Install [Docker Desktop](https://www.docker.com/products/docker-desktop/) (on Linux: the `docker.io` package) and
+   start it.
+2. Open a terminal and run two commands. In the second one replace `/path/to/your/scans` with the folder of your scans:
+
+   ```
+   docker build -t deephoard https://github.com/DenisGradov/DeepHoard.git
+   ```
+
+   ```
+   docker run --rm -it -p 127.0.0.1:8770:8770 -v deephoard:/deephoard -v /path/to/your/scans:/scans deephoard
+   ```
+
+3. The program prints an address that begins with `http://localhost:8770/`. Open it in your browser.
+4. Press "Install" on the page. Add your scans as the folder `/scans`.
+
+To stop: Ctrl+C in the terminal. To start again: the second command. The models and the results live in the volume
+`deephoard` and survive an update. In a container the search runs on the processor; with an NVIDIA card on Linux add
+`--gpus all`.
+
+### What the computer needs
+
+- 12 GB of free disk space and an internet connection for the first start.
+- Best: an NVIDIA graphics card (8 GB of memory or more) or a Mac with an Apple chip and 16 GB of memory. A page is
+  read in about a second.
+- Without them the program works too, on the processor, but slowly: 10-20 seconds per page. It needs 8 GB of RAM or
+  more.
+
+## How to use it
+
+1. Type the surnames into "Who are we looking for?" (in Cyrillic, in the masculine form).
+2. Press "Add books" and choose the source: a folder on the computer, a Wikimedia Commons link or a FamilySearch film.
+3. Wait: the program shows the stage and the time left. You can pause it or lower the load.
+4. Open "Finds" and check every one of them on the image.
+
+About FamilySearch: its terms forbid automated downloading. The program warns about the risk for the account and
+does not start without your consent; it never sees your password.
+
+## With an AI agent
+
+An agent (Claude Code, Codex and others) can do everything for you: find books on Wikimedia Commons, add them, change
+the surnames, watch the search and go through the finds.
+
+1. Open the "Agent" tab in the program and switch the access on.
+2. Copy the ready text and paste it to the agent.
+3. Tell the agent whom to look for and where.
+
+Technically it is an MCP server that answers only on this computer, at an address that holds a key.
+
+## How far to trust it
+
+On the test books the program finds about three quarters of the surnames that are really there, while being wrong on
+every twentieth page where the surname is absent. The most frequent mistake is a word spelled the same but used as a
+given name or a patronymic. So the result is a list of places worth looking at, not a finished family tree. Exact
+numbers, the method and the limitations: [the page for developers](docs/developers.md#results).
+
+## Safety and privacy
+
+- The scans, the surnames and the finds never leave your computer. The internet is needed only to download the models
+  and the books.
+- The page of the program answers only to the window the program itself opened.
+- The code is open; the models are checked against their checksums.
+
+## For developers
+
+Everything below is about the search itself: it can be run without the window, built into your own scripts and
+verified. The full version with every option: [docs/developers.md](docs/developers.md).
+
+### How the search works
+
+The program does not transcribe the whole page: it scores how likely it is that a given surname is written at a
+particular place of a particular line.
+
+1. **Lines.** A spread is cut into two pages; the lines are found by the RF-DETR model of the National Archives of
+   Finland.
+2. **The fast reader.** Every line is read once by a small model (a CRNN with CTC, 11M parameters). A Viterbi pass
+   over its per-frame posteriors scores every case form of every surname on every line (е/ѣ, и/і/ї, ф/ѳ are
+   treated as one) and points at the best span. This is cheap, so there can be many surnames.
+3. **Verification by the large model.** Only the best span is scored by "e10", a fine-tuned version of
+   `Kansallisarkisto/cyrillic-large-handwritten` (DINOv2-large encoder, ruRoberta-large decoder): the log-likelihood
+   of the letters of the surname at exactly that place.
+4. **Hyphenation.** A surname broken between two lines ("Симен-|ко") is looked for on neighbouring lines joined
+   together.
+5. **The page score.** A logistic regression over five features (the fast reader's score, the large model's score,
+   the margin over the second-best line, the length of the surname) gives one number. Two thresholds are shipped:
+   "sure" is the score at which 2 % of false pairs fire on the tests, "maybe" is 5 %.
+
+### Test results
+
+Recall of true (page, surname) pairs at 2 % / 5 % false alarms on three held-out test films:
+A = a familiar hand, 1890s; B = an early unseen hand, 1801-1810; D = an unseen village film, 1884.
+
+| Method | A | B | D |
+|---|---|---|---|
+| Base open model, text match on a full transcription | 44 / 56 | 34 / 44 | not measured |
+| e10 fine-tune, text match | 54 / 73 | 45 / 53 | 47 / 67 |
+| v2: CTC reader locates, e10 verifies | 59 / 75 | 65 / 74 | 61 / 75 |
+| v3: + hyphen-split words | ≈65 / 82.0 | ≈75 / 84.3 | 71.6 / 83.5 |
+| v4: + record binding and in-band forms | ≈65 / 82.0 | ≈75 / 85.3 | 72.5 / 86.9 |
+
+How it was measured, the confidence intervals and the caveats: [docs/developers.md](docs/developers.md#results).
+
+### Speed
+
+On one RTX 5080: about 0.7 s per frame for 18 surnames at once plus 0.24 s for finding the lines, that is about
+15 minutes for a film of 1000 frames. On an Apple M1 Pro: a few seconds per frame. On a CPU: 10-20 seconds per
+frame. The search resumes from where it stopped.
+
+### Command line
+
+Install everything without the window and look for one surname in a folder of scans:
+
+```
+git clone https://github.com/DenisGradov/DeepHoard.git
+cd DeepHoard
+./start.sh --install
+.venv-htr/bin/python -X utf8 -m deephoard.search --q Иванов --pages /path/to/scans --segmenter rfdetr --name my_book
+```
+
+On Windows: `start.bat --install` and `.venv-htr\Scripts\python.exe`. Without an NVIDIA card or an Apple chip the
+command-line search does not start by itself: set the variable `DEEPHOARD_DEVICE=cpu` first (slow; in Windows: `set DEEPHOARD_DEVICE=cpu`, on Mac and Linux: `export DEEPHOARD_DEVICE=cpu`). The same in Docker, with nothing installed on
+the computer:
+
+```
+docker run --rm -v deephoard:/deephoard -v /path/to/scans:/scans -v /path/for/results:/out deephoard search --q Иванов --pages /scans --segmenter rfdetr --name my_book --out /out
+```
+
+The output: `<surname>.html` (line crops, best first), `<surname>.jsonl` (ranked pages), `summary.txt`. A list of
+surnames from a file, your own line segmenter, `make`, scanning a whole library, the model weights and where to get
+them by hand, how it was trained and what did not work: [docs/developers.md](docs/developers.md).
+
+## Author
+
+Denys Gradov, [Telegram](https://t.me/Stenford). Questions, bugs, wishes: there or in
+[Issues](https://github.com/DenisGradov/DeepHoard/issues). If something does not work, press "Log" in the program and
+send that text.
+
+## Credits
+
+- National Archives of Finland (Kansallisarkisto): the base recogniser
+  [cyrillic-large-handwritten](https://huggingface.co/Kansallisarkisto/cyrillic-large-handwritten), the text-line
+  model [rfdetr-textline-textregion-detection-2xl](https://huggingface.co/Kansallisarkisto/rfdetr-textline-textregion-detection-2xl)
+  and the [nafrec](https://github.com/Kansallisarkisto-AI/nafrec) pipeline (Apache-2.0).
+- Achim Rabus: [crnn-ctc-russian](https://huggingface.co/achimrabus/crnn-ctc-russian) (Apache-2.0) and
+  [polyscriptor](https://github.com/achimrabus/polyscriptor) (MIT), whose CRNN definition `deephoard/crnn_model.py`
+  copies; the architecture is that of Puigcerver (2017).
+- [RF-DETR](https://github.com/roboflow/rf-detr) by Roboflow (Apache 2.0).
+- [Kraken](https://kraken.re) (Apache-2.0), the line segmenter of the earlier stages of the project.
+- The YeniseiGovReports-HWR line dataset, used in fine-tuning.
+- The [FamilySearch](https://www.familysearch.org) volunteer index, the source of all training labels and of the
+  test truth.
+- Myroslav Holyak ([vbhjckfd](https://github.com/vbhjckfd)): the Apple Silicon (MPS) port and the Makefile.
+- Ideas were reviewed with several AI assistants during development.
+
+## Licence
+
+The code in this repository is released under the [Apache License 2.0](LICENSE); third-party notices are in
+[NOTICE](NOTICE). Model weights are not part of the repository and keep their own licences; check each model card
+before redistributing weights.

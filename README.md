@@ -1,264 +1,265 @@
-**English** | [Українська](README.uk.md)
+**Українська** | [English](README.en.md)
 
 <h1 align="center"><img src="deephoard/logo.png" alt="DeepHoard" width="460"></h1>
 
-**DeepHoard finds the surnames of your ancestors in scans of handwritten parish registers.** You type the surnames and
-add the books; the program reads thousands of pages by itself and shows the lines where a surname is probably
-written. Everything runs on your own computer, free of charge, with no cloud and no sign-up.
+**DeepHoard шукає прізвища ваших предків у сканах рукописних метричних книг.** Ви вписуєте прізвища і додаєте
+книги, програма сама читає тисячі сторінок і показує рядки, де це прізвище, ймовірно, написане. Усе працює на
+вашому комп'ютері, безплатно, без хмари і без реєстрації.
 
-<p align="center"><img src="docs/home.en.png" alt="The main screen of DeepHoard" width="49%"> <img src="docs/finds.en.png" alt="Finds" width="49%"></p>
+<table align="center"><tr>
+<td align="center" width="50%"><a href="https://youtu.be/8ldnQvNm3Kw"><img src="docs/video1.uk.png" alt="Відео: як я шукаю свій рід" width="300"></a><br>
+<b><a href="https://youtu.be/8ldnQvNm3Kw">Навіщо це: як я шукаю свій рід</a></b><br>3 хв 44 с</td>
+<td align="center" width="50%"><a href="https://youtu.be/xLGW7Pam_GU"><img src="docs/video2.uk.png" alt="Відео: як встановити DeepHoard 2.0" width="300"></a><br>
+<b><a href="https://youtu.be/xLGW7Pam_GU">Як встановити і користуватись</a></b><br>6 хв 37 с, Windows і Mac</td>
+</tr></table>
 
-No programming is needed: the program installs with one line or one archive and opens as an ordinary window. And if
-you have an AI agent (Claude, Codex and others), you can hand the whole job to it.
+<p align="center"><img src="docs/home.uk.png" alt="Головний екран DeepHoard" width="49%"> <img src="docs/finds.uk.png" alt="Знахідки" width="49%"></p>
 
-## Contents
+Програмувати не треба: програма ставиться одним рядком або одним архівом і відкривається як звичайне вікно. А якщо у
+вас є ШІ-агент (Claude, Codex та інші), усю роботу можна доручити йому.
 
-**For everyone**
+## Зміст
 
-- [What it can do](#what-it-can-do)
-- [Install](#install)
+**Для всіх**
+
+- [Що вона вміє](#що-вона-вміє)
+- [Встановлення](#встановлення)
   - [Windows](#windows)
-  - [Mac with an Apple chip](#mac-with-an-apple-chip)
+  - [Mac з процесором Apple](#mac-з-процесором-apple)
   - [Linux](#linux)
   - [Docker](#docker)
-  - [What the computer needs](#what-the-computer-needs)
-- [How to use it](#how-to-use-it)
-- [With an AI agent](#with-an-ai-agent)
-- [How far to trust it](#how-far-to-trust-it)
-- [Safety and privacy](#safety-and-privacy)
+  - [Що потрібно від комп'ютера](#що-потрібно-від-компютера)
+- [Як користуватись](#як-користуватись)
+- [З ШІ-агентом](#з-ші-агентом)
+- [Наскільки їй можна вірити](#наскільки-їй-можна-вірити)
+- [Безпека і приватність](#безпека-і-приватність)
 
-**For developers**
+**Для програмістів**
 
-- [How the search works](#how-the-search-works)
-- [Test results](#test-results)
-- [Speed](#speed)
-- [Command line](#command-line)
-- [Full documentation](docs/developers.md)
+- [Як влаштований пошук](#як-влаштований-пошук)
+- [Результати на тестах](#результати-на-тестах)
+- [Швидкість](#швидкість)
+- [Командний рядок](#командний-рядок)
+- [Повна документація](docs/developers.uk.md)
 
-## What it can do
+## Що вона вміє
 
-- Reads pre-reform cursive in parish registers of the 1780s-1920s (Russian-language records of Orthodox parishes).
-- Looks for many surnames at once, in every grammatical case and in the feminine form.
-- Takes books from a folder on the computer (images or PDF), from Wikimedia Commons by a link, or from a FamilySearch film.
-- Shows the crop of the line with the place marked, opens the whole page and the original on its site.
-- Remembers where it stopped: you can switch the computer off and go on later.
-- Keeps all finds in a table that opens in Excel.
-- Languages: Ukrainian, English, Dutch.
+- Читає дореформений скоропис у метричних книгах 1780-х - 1920-х років (російськомовні записи православних парафій).
+- Шукає багато прізвищ одночасно, у всіх відмінках і в жіночій формі.
+- Бере книги з теки на комп'ютері (зображення або PDF), з Вікісховища за посиланням або з плівки FamilySearch.
+- Показує вирізку рядка з позначеним місцем, відкриває всю сторінку і оригінал на сайті.
+- Пам'ятає, де зупинилась: комп'ютер можна вимкнути і продовжити пізніше.
+- Зберігає всі знахідки в таблицю, яка відкривається в Excel.
+- Мова: українська, англійська, нідерландська.
 
-It is a search, not a transcription: a find is a candidate that has to be checked by eye on the image.
+Це пошук, а не розшифрування: знахідка - це кандидат, якого треба перевірити очима на зображенні.
 
-## Install
+## Встановлення
 
-Nothing has to be installed beforehand: no Python, no git. On the first start the program downloads everything it
-needs by itself, about 8 GB: this usually takes 15-50 minutes.
+Наперед нічого ставити не треба: ні Python, ні git. Під час першого запуску програма сама завантажить усе потрібне,
+близько 8 ГБ: зазвичай це 15-50 хвилин.
 
 ### Windows
 
-Windows 10 or 11.
+Windows 10 або 11.
 
-1. Download the archive: **[DeepHoard-windows.zip](https://github.com/DenisGradov/DeepHoard/releases/latest/download/DeepHoard-windows.zip)**.
-2. Unpack it: right-click the file, "Extract All". Put the folder where there are 12 GB of free space.
-3. In the unpacked folder double-click **DeepHoard**.
-4. If Windows shows a blue "Windows protected your PC" window, press "More info", then "Run anyway".
-5. In the program's window press "Install" and wait until it ends.
+1. Завантажте архів: **[DeepHoard-windows.zip](https://github.com/DenisGradov/DeepHoard/releases/latest/download/DeepHoard-windows.zip)**.
+2. Розпакуйте його: правою кнопкою по файлу, «Видобути все». Теку покладіть туди, де є 12 ГБ вільного місця.
+3. У розпакованій теці двічі клацніть **DeepHoard**.
+4. Якщо Windows покаже синє вікно «Захист комп'ютера», натисніть «Докладніше», потім «Виконати в будь-якому разі».
+5. У вікні програми натисніть «Встановити» і дочекайтесь кінця.
 
-From then on the **DeepHoard** icon on the desktop opens the program. To update: download the new archive and unpack
-it over the old folder.
+Далі програму відкриває значок **DeepHoard** на робочому столі. Щоб оновити: завантажте новий архів і розпакуйте
+його поверх старої теки.
 
-### Mac with an Apple chip
+### Mac з процесором Apple
 
-A Mac with an M1 chip or newer (Apple menu, "About This Mac": the "Chip" line says Apple). For a Mac with an Intel
-chip see [Docker](#docker).
+Mac з процесором M1 і новішим (меню Apple, «Про цей Mac»: у рядку «Чип» написано Apple). Для Mac з процесором Intel
+див. [Docker](#docker).
 
-1. Open the Terminal app: press Cmd+Space, type `Terminal` and press Enter.
-2. Copy this line, paste it into Terminal (Cmd+V) and press Enter:
+1. Відкрийте програму «Термінал»: натисніть Cmd+Пробіл, наберіть `Термінал` і натисніть Enter.
+2. Скопіюйте цей рядок, вставте його в «Термінал» (Cmd+V) і натисніть Enter:
 
    ```
    curl -fsSL https://raw.githubusercontent.com/DenisGradov/DeepHoard/main/install.sh | sh
    ```
 
-3. The program is downloaded into the `DeepHoard` folder in your home folder and opens by itself.
-4. In the program's window press "Install" and wait until it ends.
+3. Програма завантажиться в теку `DeepHoard` у вашій домашній теці й відкриється сама.
+4. У вікні програми натисніть «Встановити» і дочекайтесь кінця.
 
-From then on **DeepHoard** in Launchpad or in the Applications folder opens the program. To update: the same line
-again; the downloaded models and your searches stay.
+Далі програму відкриває **DeepHoard** у Launchpad або в теці «Програми». Щоб оновити: той самий рядок ще раз;
+завантажені моделі й ваші пошуки лишаються.
 
 ### Linux
 
-Tested on Ubuntu. `curl` is needed (on Ubuntu: `sudo apt install curl`).
+Перевірено на Ubuntu. Потрібен `curl` (в Ubuntu: `sudo apt install curl`).
 
-1. Open a terminal (Ctrl+Alt+T).
-2. Copy this line, paste it (Ctrl+Shift+V) and press Enter:
+1. Відкрийте термінал (Ctrl+Alt+T).
+2. Скопіюйте цей рядок, вставте його (Ctrl+Shift+V) і натисніть Enter:
 
    ```
    curl -fsSL https://raw.githubusercontent.com/DenisGradov/DeepHoard/main/install.sh | sh
    ```
 
-3. The program is downloaded into `~/DeepHoard` and opens by itself. Press "Install" in its window.
+3. Програма завантажиться в `~/DeepHoard` і відкриється сама. У вікні натисніть «Встановити».
 
-From then on **DeepHoard** in the applications menu, or the command `~/DeepHoard/start.sh`, opens the program. To
-update: the same line again. On a server without a screen the program prints an address with a key and explains how
-to open it from your own computer.
+Далі програму відкриває **DeepHoard** у меню програм або команда `~/DeepHoard/start.sh`. Щоб оновити: той самий
+рядок ще раз. На сервері без екрана програма друкує адресу з ключем і пояснює, як відкрити її зі свого комп'ютера.
 
 ### Docker
 
-For a Mac with an Intel chip, for servers, and for those who prefer it.
+Для Mac з процесором Intel, для серверів і для тих, кому так зручніше.
 
-1. Install [Docker Desktop](https://www.docker.com/products/docker-desktop/) (on Linux: the `docker.io` package) and
-   start it.
-2. Open a terminal and run two commands. In the second one replace `/path/to/your/scans` with the folder of your scans:
+1. Встановіть [Docker Desktop](https://www.docker.com/products/docker-desktop/) (у Linux: пакет `docker.io`) і
+   запустіть його.
+2. Відкрийте термінал і виконайте дві команди. У другій замініть `/шлях/до/ваших/сканів` на теку зі своїми сканами:
 
    ```
    docker build -t deephoard https://github.com/DenisGradov/DeepHoard.git
    ```
 
    ```
-   docker run --rm -it -p 127.0.0.1:8770:8770 -v deephoard:/deephoard -v /path/to/your/scans:/scans deephoard
+   docker run --rm -it -p 127.0.0.1:8770:8770 -v deephoard:/deephoard -v /шлях/до/ваших/сканів:/scans deephoard
    ```
 
-3. The program prints an address that begins with `http://localhost:8770/`. Open it in your browser.
-4. Press "Install" on the page. Add your scans as the folder `/scans`.
+3. Програма надрукує адресу, що починається з `http://localhost:8770/`. Відкрийте її у своєму браузері.
+4. На сторінці натисніть «Встановити». Свої скани додавайте як теку `/scans`.
 
-To stop: Ctrl+C in the terminal. To start again: the second command. The models and the results live in the volume
-`deephoard` and survive an update. In a container the search runs on the processor; with an NVIDIA card on Linux add
-`--gpus all`.
+Зупинити: Ctrl+C у терміналі. Запустити знову: друга команда. Моделі й результати лежать у томі `deephoard` і
+переживають оновлення. У контейнері пошук іде на процесорі; з відеокартою NVIDIA в Linux додайте `--gpus all`.
 
-### What the computer needs
+### Що потрібно від комп'ютера
 
-- 12 GB of free disk space and an internet connection for the first start.
-- Best: an NVIDIA graphics card (8 GB of memory or more) or a Mac with an Apple chip and 16 GB of memory. A page is
-  read in about a second.
-- Without them the program works too, on the processor, but slowly: 10-20 seconds per page. It needs 8 GB of RAM or
-  more.
+- 12 ГБ вільного місця на диску і інтернет для першого запуску.
+- Найкраще: відеокарта NVIDIA (від 8 ГБ пам'яті) або Mac з процесором Apple і 16 ГБ пам'яті. Сторінка читається
+  приблизно за секунду.
+- Без них програма теж працює, на процесорі, але повільно: 10-20 секунд на сторінку. Потрібно від 8 ГБ оперативної
+  пам'яті.
 
-## How to use it
+## Як користуватись
 
-1. Type the surnames into "Who are we looking for?" (in Cyrillic, in the masculine form).
-2. Press "Add books" and choose the source: a folder on the computer, a Wikimedia Commons link or a FamilySearch film.
-3. Wait: the program shows the stage and the time left. You can pause it or lower the load.
-4. Open "Finds" and check every one of them on the image.
+1. Впишіть прізвища в рядок «Кого шукаємо?» (кирилицею, у чоловічій формі).
+2. Натисніть «Додати книги» і виберіть джерело: тека на комп'ютері, посилання Вікісховища або плівка FamilySearch.
+3. Чекайте: програма показує етап і скільки лишилось. Її можна поставити на паузу або зменшити навантаження.
+4. Відкрийте «Знахідки» і перевірте кожну на зображенні.
 
-About FamilySearch: its terms forbid automated downloading. The program warns about the risk for the account and
-does not start without your consent; it never sees your password.
+Про FamilySearch: його правила забороняють автоматичне завантаження. Програма попереджає про ризик для акаунта і
+без вашої згоди не починає; пароля вона не бачить.
 
-## With an AI agent
+## З ШІ-агентом
 
-An agent (Claude Code, Codex and others) can do everything for you: find books on Wikimedia Commons, add them, change
-the surnames, watch the search and go through the finds.
+Агент (Claude Code, Codex та інші) може робити все замість вас: шукати книги у Вікісховищі, додавати їх, міняти
+прізвища, стежити за пошуком і розбирати знахідки.
 
-1. Open the "Agent" tab in the program and switch the access on.
-2. Copy the ready text and paste it to the agent.
-3. Tell the agent whom to look for and where.
+1. Відкрийте в програмі вкладку «Агент» і ввімкніть доступ.
+2. Скопіюйте готовий текст і вставте його агенту.
+3. Скажіть агенту, кого і де шукати.
 
-Technically it is an MCP server that answers only on this computer, at an address that holds a key.
+Технічно це MCP-сервер, який відповідає лише на цьому комп'ютері за адресою з ключем.
 
-## How far to trust it
+## Наскільки їй можна вірити
 
-On the test books the program finds about three quarters of the surnames that are really there, while being wrong on
-every twentieth page where the surname is absent. The most frequent mistake is a word spelled the same but used as a
-given name or a patronymic. So the result is a list of places worth looking at, not a finished family tree. Exact
-numbers, the method and the limitations: [the page for developers](docs/developers.md#results).
+На перевірочних книгах програма знаходить близько трьох чвертей прізвищ, які там справді є, і при цьому помиляється
+на кожній двадцятій сторінці, де прізвища немає. Найчастіша помилка - слово, яке пишеться так само, але є іменем чи
+по батькові. Тому результат - це список місць, куди варто подивитись, а не готовий родовід. Точні цифри, метод і
+обмеження: [сторінка для програмістів](docs/developers.uk.md#результати).
 
-## Safety and privacy
+## Безпека і приватність
 
-- The scans, the surnames and the finds never leave your computer. The internet is needed only to download the models
-  and the books.
-- The page of the program answers only to the window the program itself opened.
-- The code is open; the models are checked against their checksums.
+- Скани, прізвища і знахідки не покидають ваш комп'ютер. Інтернет потрібен лише для завантаження моделей і книг.
+- Сторінка програми відповідає лише вікну, яке відкрила сама програма.
+- Код відкритий, моделі звіряються за контрольними сумами.
 
-## For developers
+## Для програмістів
 
-Everything below is about the search itself: it can be run without the window, built into your own scripts and
-verified. The full version with every option: [docs/developers.md](docs/developers.md).
+Усе нижче - про сам пошук: його можна запускати без вікна, вбудовувати у свої скрипти і перевіряти. Повна версія з
+усіма параметрами: [docs/developers.uk.md](docs/developers.uk.md).
 
-### How the search works
+### Як влаштований пошук
 
-The program does not transcribe the whole page: it scores how likely it is that a given surname is written at a
-particular place of a particular line.
+Цілу сторінку програма не розшифровує: вона оцінює, наскільки ймовірно, що задане прізвище написане в конкретному
+місці конкретного рядка.
 
-1. **Lines.** A spread is cut into two pages; the lines are found by the RF-DETR model of the National Archives of
-   Finland.
-2. **The fast reader.** Every line is read once by a small model (a CRNN with CTC, 11M parameters). A Viterbi pass
-   over its per-frame posteriors scores every case form of every surname on every line (е/ѣ, и/і/ї, ф/ѳ are
-   treated as one) and points at the best span. This is cheap, so there can be many surnames.
-3. **Verification by the large model.** Only the best span is scored by "e10", a fine-tuned version of
-   `Kansallisarkisto/cyrillic-large-handwritten` (DINOv2-large encoder, ruRoberta-large decoder): the log-likelihood
-   of the letters of the surname at exactly that place.
-4. **Hyphenation.** A surname broken between two lines ("Симен-|ко") is looked for on neighbouring lines joined
-   together.
-5. **The page score.** A logistic regression over five features (the fast reader's score, the large model's score,
-   the margin over the second-best line, the length of the surname) gives one number. Two thresholds are shipped:
-   "sure" is the score at which 2 % of false pairs fire on the tests, "maybe" is 5 %.
+1. **Рядки.** Розворот ріжеться на дві сторінки; рядки знаходить модель RF-DETR Національного архіву Фінляндії.
+2. **Швидкий читач.** Кожен рядок один раз читає мала модель (CRNN з CTC, 11 млн параметрів). Прохід Вітербі по її
+   покадрових ймовірностях оцінює кожну відмінкову форму кожного прізвища в кожному рядку (е/ѣ, и/і/ї, ф/ѳ
+   ототожнюються) і вказує найкращий відрізок. Це дешево, тому прізвищ може бути багато.
+3. **Перевірка великою моделлю.** Лише найкращий відрізок оцінює «e10», донавчена версія
+   `Kansallisarkisto/cyrillic-large-handwritten` (кодер DINOv2-large, декодер ruRoberta-large): логарифм
+   правдоподібності літер прізвища саме в цьому місці.
+4. **Перенос.** Прізвище, розірване між двома рядками («Симен-|ко»), шукається на склеєних сусідніх рядках.
+5. **Оцінка сторінки.** Логістична регресія за п'ятьма ознаками (оцінка швидкого читача, оцінка великої моделі,
+   відрив від другого найкращого рядка, довжина прізвища) дає одне число. Два пороги в комплекті: «упевнено» - оцінка,
+   за якої на тестах спрацьовують 2 % хибних пар, «можливо» - 5 %.
 
-### Test results
+### Результати на тестах
 
-Recall of true (page, surname) pairs at 2 % / 5 % false alarms on three held-out test films:
-A = a familiar hand, 1890s; B = an early unseen hand, 1801-1810; D = an unseen village film, 1884.
+Повнота істинних пар (сторінка, прізвище) при 2 % / 5 % хибних спрацювань на трьох відкладених тестових плівках:
+A - знайомий почерк, 1890-ті; B - ранній незнайомий почерк, 1801-1810; D - незнайома сільська плівка, 1884.
 
-| Method | A | B | D |
+| Метод | A | B | D |
 |---|---|---|---|
-| Base open model, text match on a full transcription | 44 / 56 | 34 / 44 | not measured |
-| e10 fine-tune, text match | 54 / 73 | 45 / 53 | 47 / 67 |
-| v2: CTC reader locates, e10 verifies | 59 / 75 | 65 / 74 | 61 / 75 |
-| v3: + hyphen-split words | ≈65 / 82.0 | ≈75 / 84.3 | 71.6 / 83.5 |
-| v4: + record binding and in-band forms | ≈65 / 82.0 | ≈75 / 85.3 | 72.5 / 86.9 |
+| Базова відкрита модель, збіг тексту повної транскрипції | 44 / 56 | 34 / 44 | не вимірювалось |
+| Донавчена e10, збіг тексту | 54 / 73 | 45 / 53 | 47 / 67 |
+| v2: CTC-читач знаходить, e10 перевіряє | 59 / 75 | 65 / 74 | 61 / 75 |
+| v3: + слова з переносом | ≈65 / 82,0 | ≈75 / 84,3 | 71,6 / 83,5 |
+| v4: + прив'язка записів і форми в смузі | ≈65 / 82,0 | ≈75 / 85,3 | 72,5 / 86,9 |
 
-How it was measured, the confidence intervals and the caveats: [docs/developers.md](docs/developers.md#results).
+Як виміряно, довірчі інтервали і застереження: [docs/developers.uk.md](docs/developers.uk.md#результати).
 
-### Speed
+### Швидкість
 
-On one RTX 5080: about 0.7 s per frame for 18 surnames at once plus 0.24 s for finding the lines, that is about
-15 minutes for a film of 1000 frames. On an Apple M1 Pro: a few seconds per frame. On a CPU: 10-20 seconds per
-frame. The search resumes from where it stopped.
+На одній RTX 5080: близько 0,7 с на кадр для 18 прізвищ одночасно плюс 0,24 с на пошук рядків, тобто близько
+15 хвилин на плівку з 1000 кадрів. На Apple M1 Pro - кілька секунд на кадр. На процесорі - 10-20 секунд на кадр.
+Пошук відновлюється з місця зупинки.
 
-### Command line
+### Командний рядок
 
-Install everything without the window and look for one surname in a folder of scans:
+Поставити все без вікна і шукати одне прізвище в теці сканів:
 
 ```
 git clone https://github.com/DenisGradov/DeepHoard.git
 cd DeepHoard
 ./start.sh --install
-.venv-htr/bin/python -X utf8 -m deephoard.search --q Иванов --pages /path/to/scans --segmenter rfdetr --name my_book
+.venv-htr/bin/python -X utf8 -m deephoard.search --q Иванов --pages /шлях/до/сканів --segmenter rfdetr --name моя_книга
 ```
 
-On Windows: `start.bat --install` and `.venv-htr\Scripts\python.exe`. Without an NVIDIA card or an Apple chip the
-command-line search does not start by itself: set the variable `DEEPHOARD_DEVICE=cpu` first (slow; in Windows: `set DEEPHOARD_DEVICE=cpu`, on Mac and Linux: `export DEEPHOARD_DEVICE=cpu`). The same in Docker, with nothing installed on
-the computer:
+У Windows: `start.bat --install` і `.venv-htr\Scripts\python.exe`. Без відеокарти NVIDIA чи процесора Apple
+пошук із командного рядка сам не стартує: спершу задайте змінну `DEEPHOARD_DEVICE=cpu` (повільно; у Windows: `set DEEPHOARD_DEVICE=cpu`, на Mac і Linux: `export DEEPHOARD_DEVICE=cpu`). Те саме в Docker, без встановлення на комп'ютер:
 
 ```
-docker run --rm -v deephoard:/deephoard -v /path/to/scans:/scans -v /path/for/results:/out deephoard search --q Иванов --pages /scans --segmenter rfdetr --name my_book --out /out
+docker run --rm -v deephoard:/deephoard -v /шлях/до/сканів:/scans -v /шлях/для/результатів:/out deephoard search --q Иванов --pages /scans --segmenter rfdetr --name моя_книга --out /out
 ```
 
-The output: `<surname>.html` (line crops, best first), `<surname>.jsonl` (ranked pages), `summary.txt`. A list of
-surnames from a file, your own line segmenter, `make`, scanning a whole library, the model weights and where to get
-them by hand, how it was trained and what did not work: [docs/developers.md](docs/developers.md).
+Результат: `<прізвище>.html` (вирізки рядків, найкращі першими), `<прізвище>.jsonl` (упорядковані сторінки),
+`summary.txt`. Список прізвищ із файлу, власний сегментатор рядків, `make`, сканування цілої бібліотеки, ваги
+моделей і де їх узяти вручну, як навчали і що не спрацювало: [docs/developers.uk.md](docs/developers.uk.md).
 
-## Author
+## Автор
 
-Denys Gradov, [Telegram](https://t.me/Stenford). Questions, bugs, wishes: there or in
-[Issues](https://github.com/DenisGradov/DeepHoard/issues). If something does not work, press "Log" in the program and
-send that text.
+Денис Градов, [Telegram](https://t.me/Stenford). Питання, помилки, побажання: туди або в
+[Issues](https://github.com/DenisGradov/DeepHoard/issues). Якщо щось не працює, натисніть у програмі «Журнал» і
+надішліть цей текст.
 
-## Credits
+## Подяки
 
-- National Archives of Finland (Kansallisarkisto): the base recogniser
-  [cyrillic-large-handwritten](https://huggingface.co/Kansallisarkisto/cyrillic-large-handwritten), the text-line
-  model [rfdetr-textline-textregion-detection-2xl](https://huggingface.co/Kansallisarkisto/rfdetr-textline-textregion-detection-2xl)
-  and the [nafrec](https://github.com/Kansallisarkisto-AI/nafrec) pipeline (Apache-2.0).
-- Achim Rabus: [crnn-ctc-russian](https://huggingface.co/achimrabus/crnn-ctc-russian) (Apache-2.0) and
-  [polyscriptor](https://github.com/achimrabus/polyscriptor) (MIT), whose CRNN definition `deephoard/crnn_model.py`
-  copies; the architecture is that of Puigcerver (2017).
-- [RF-DETR](https://github.com/roboflow/rf-detr) by Roboflow (Apache 2.0).
-- [Kraken](https://kraken.re) (Apache-2.0), the line segmenter of the earlier stages of the project.
-- The YeniseiGovReports-HWR line dataset, used in fine-tuning.
-- The [FamilySearch](https://www.familysearch.org) volunteer index, the source of all training labels and of the
-  test truth.
-- Myroslav Holyak ([vbhjckfd](https://github.com/vbhjckfd)): the Apple Silicon (MPS) port and the Makefile.
-- Ideas were reviewed with several AI assistants during development.
+- Національний архів Фінляндії (Kansallisarkisto): базова модель
+  [cyrillic-large-handwritten](https://huggingface.co/Kansallisarkisto/cyrillic-large-handwritten), модель рядків
+  [rfdetr-textline-textregion-detection-2xl](https://huggingface.co/Kansallisarkisto/rfdetr-textline-textregion-detection-2xl)
+  і конвеєр [nafrec](https://github.com/Kansallisarkisto-AI/nafrec) (Apache-2.0).
+- Achim Rabus: [crnn-ctc-russian](https://huggingface.co/achimrabus/crnn-ctc-russian) (Apache-2.0) і
+  [polyscriptor](https://github.com/achimrabus/polyscriptor) (MIT), визначення CRNN з якого копіює
+  `deephoard/crnn_model.py`; архітектура - Puigcerver (2017).
+- [RF-DETR](https://github.com/roboflow/rf-detr) від Roboflow (Apache 2.0).
+- [Kraken](https://kraken.re) (Apache-2.0), сегментатор рядків на ранніх етапах проєкту.
+- Набір рядків YeniseiGovReports-HWR, використаний у донавчанні.
+- Волонтерський індекс [FamilySearch](https://www.familysearch.org) - джерело всієї навчальної розмітки і
+  тестової істини.
+- Myroslav Holyak ([vbhjckfd](https://github.com/vbhjckfd)): запуск на Apple Silicon (MPS) і Makefile.
+- Ідеї під час розробки обговорювалися з кількома ШІ-асистентами.
 
-## Licence
+## Ліцензія
 
-The code in this repository is released under the [Apache License 2.0](LICENSE); third-party notices are in
-[NOTICE](NOTICE). Model weights are not part of the repository and keep their own licences; check each model card
-before redistributing weights.
+Код цього репозиторію поширюється за ліцензією [Apache License 2.0](LICENSE); відомості про сторонній код -
+у файлі [NOTICE](NOTICE). Ваги моделей не входять до репозиторію і мають власні ліцензії; перед поширенням ваг
+перевірте картку кожної моделі.

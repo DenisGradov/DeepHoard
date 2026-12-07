@@ -1,4 +1,4 @@
-**English** | [Українська](developers.uk.md) · [back to the README](../README.md)
+**English** | [Українська](developers.uk.md) · [back to the README](../README.en.md)
 
 # DeepHoard for developers
 
@@ -122,7 +122,7 @@ can be changed by an environment variable, see `deephoard/config.py`):
 
 ## How to run
 
-How to install the application with a window is in the [README](../README.md#install). Here: how it works inside and how to use the command line.
+How to install the application with a window is in the [README](../README.en.md#install). Here: how it works inside and how to use the command line.
 
 The program opens in its own window: through Edge, Chrome or Chromium on Windows and Linux (when there is none,
 as a page in the default browser, http://localhost:8770/, this machine only), through the system's WebKit on macOS.
