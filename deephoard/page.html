@@ -443,8 +443,8 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
   <ol class="todo">
     <li><div><b data-t="fp_s1"></b><div style="margin-top:8px"><button class="btn sm" data-open="fs_home" data-t="fp_open"></button></div></div></li>
     <li><div><b id="fpS2"></b><div id="fpP1"></div></div></li>
-    <li><div><b data-t="fp_s3"></b><div id="fpP2"></div></div></li>
-    <li><div><b data-t="fp_s4"></b><div id="fpP3"></div></div></li>
+    <li><div><b id="fpS3"></b><div id="fpP2"></div></div></li>
+    <li><div><b id="fpS4"></b><div id="fpP3"></div></div></li>
     <li><div><b id="fpS5"></b><div id="fpP4"></div></div></li>
     <li><div><b data-t="fp_s6"></b><div class="field" style="margin-top:8px"><input id="fpIn" type="password" autocomplete="off" spellcheck="false"></div>
       <p class="small" id="fpMsg" style="margin-top:8px;color:var(--bad);min-height:1.4em"></p><button class="btn primary" id="fpGo" data-t="fp_go"></button></div></li>
@@ -674,7 +674,11 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     fp_s1: ['Увійдіть у FamilySearch у своєму браузері', 'Sign in to FamilySearch in your own browser', 'Meld u aan bij FamilySearch in uw eigen browser'],
     fp_s2: ['На сторінці сайту натисніть праву кнопку миші й виберіть «Перевірити». Або натисніть {0}.', 'On a page of the site click the right mouse button and choose Inspect. Or press {0}.', 'Klik op een pagina van de site met de rechtermuisknop en kies Inspecteren. Of druk op {0}.'],
     fp_ins: ['Перевірити (Inspect)', 'Inspect', 'Inspecteren'],
-    fp_s3: ['Угорі відкрийте вкладку Application. Не видно? Натисніть ».', 'At the top open the Application tab. Not there? Click ».', 'Open bovenaan het tabblad Application. Niet te zien? Klik op ».'],
+    fp_s2_saf: ['У Safari спершу ввімкніть панель: меню Safari - Параметри - Додатково - «Показувати функції для веброзробників». Потім на сторінці сайту натисніть {0} або праву кнопку миші й «Перевірити елемент».', 'In Safari switch the panel on first: menu Safari - Settings - Advanced - Show features for web developers. Then on a page of the site press {0}, or click the right mouse button and choose Inspect Element.', 'Zet in Safari eerst het paneel aan: menu Safari - Instellingen - Geavanceerd - Toon functies voor webontwikkelaars. Druk daarna op een pagina van de site op {0}, of klik met de rechtermuisknop en kies Inspecteer element.'],
+    fp_ins_saf: ['Перевірити елемент', 'Inspect Element', 'Inspecteer element'],
+    fp_tab_saf: ['Storage (Сховище)', 'Storage', 'Storage (Opslag)'],
+    fp_s4_host: ['Зліва розгорніть Cookies і натисніть www.familysearch.org', 'On the left expand Cookies and click www.familysearch.org', 'Vouw links Cookies uit en klik op www.familysearch.org'],
+    fp_s3: ['Угорі відкрийте вкладку {0}. Не видно? Натисніть ».', 'At the top open the {0} tab. Not there? Click ».', 'Open bovenaan het tabblad {0}. Niet te zien? Klik op ».'],
     fp_s4: ['Зліва розгорніть Cookies і натисніть https://www.familysearch.org', 'On the left expand Cookies and click https://www.familysearch.org', 'Vouw links Cookies uit en klik op https://www.familysearch.org'],
     fp_s5: ['У рядку fssessionid двічі клацніть значення (Value) і скопіюйте його: {0}', 'In the row fssessionid double-click the value and copy it: {0}', 'Dubbelklik in de rij fssessionid op de waarde (Value) en kopieer die: {0}'],
     fp_s6: ['Вставте значення сюди', 'Paste the value here', 'Plak de waarde hier'],
@@ -931,6 +935,8 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
   $('picNo').onclick = function () { $('dPic').close(); };
   $('dFs').addEventListener('click', function (e) { var b = e.target.closest('[data-pic]'); if (b) { $('picBig').innerHTML = fsPic(+b.dataset.pic); $('dPic').showModal(); } });
   // sketches of the browser's developer panel for the four steps (drawn, not screenshots: they follow the theme and the language)
+  // Safari and Firefox keep cookies under Storage, not Application
+  var BR = (function () { var u = navigator.userAgent; return /Firefox\//.test(u) ? 'ff' : /Safari\//.test(u) && !/Chrome|Chromium|CriOS|Edg|OPR/.test(u) ? 'saf' : ''; })();
   function fsPic(n) {
     var hl = 'fill="none" stroke="var(--accent)" stroke-width="3" rx="6"';
     var bar = function (x, y, w) { return '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="10" rx="5" fill="var(--line-2)"/>'; };
@@ -943,16 +949,16 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
       h += bar(30, 34, 300) + bar(30, 64, 220) + bar(30, 94, 260);
       h += '<rect x="230" y="62" width="280" height="206" rx="8" fill="var(--surface)" stroke="var(--line-2)"/>';
       h += bar(250, 90, 150) + bar(250, 122, 120) + bar(250, 154, 170) + bar(250, 186, 100);
-      h += '<line x1="240" y1="212" x2="500" y2="212" stroke="var(--line-2)"/>' + txt(252, 246, T('fp_ins'), { b: 1 }) + '<rect x="238" y="223" width="264" height="36" ' + hl + '/>';
+      h += '<line x1="240" y1="212" x2="500" y2="212" stroke="var(--line-2)"/>' + txt(252, 246, T(BR === 'saf' ? 'fp_ins_saf' : 'fp_ins'), { b: 1 }) + '<rect x="238" y="223" width="264" height="36" ' + hl + '/>';
     } else if (n === 2) {
       h += '<rect width="640" height="48" fill="var(--surface)"/><line x1="0" y1="48" x2="640" y2="48" stroke="var(--line-2)"/>';
       h += txt(20, 30, 'Elements', { c: 'ink-2' }) + txt(104, 30, 'Console', { c: 'ink-2' }) + txt(180, 30, 'Sources', { c: 'ink-2' }) + txt(258, 30, 'Network', { c: 'ink-2' });
-      h += txt(342, 30, 'Application', { b: 1 }) + txt(456, 30, '\u00bb', { c: 'ink-2', s: 18 }) + '<rect x="330" y="8" width="112" height="32" ' + hl + '/>';
+      h += txt(342, 30, BR ? 'Storage' : 'Application', { b: 1 }) + txt(456, 30, '\u00bb', { c: 'ink-2', s: 18 }) + '<rect x="330" y="8" width="' + (BR ? 84 : 112) + '" height="32" ' + hl + '/>';
       h += bar(30, 90, 320) + bar(30, 122, 240) + bar(30, 154, 280) + bar(30, 186, 200);
     } else if (n === 3) {
       h += '<rect width="250" height="290" fill="var(--surface)"/><line x1="250" y1="0" x2="250" y2="290" stroke="var(--line-2)"/>';
       h += txt(18, 36, 'Storage', { c: 'ink-3', s: 13 }) + txt(32, 68, 'Local storage', { c: 'ink-2' }) + txt(32, 100, 'Session storage', { c: 'ink-2' }) + txt(32, 132, '\u25be Cookies', { b: 1 });
-      h += txt(50, 165, 'https://www.familysearch.org', { s: 13 }) + '<rect x="42" y="145" width="200" height="30" ' + hl + '/>';
+      h += txt(50, 165, (BR === 'saf' ? '' : 'https://') + 'www.familysearch.org', { s: 13 }) + '<rect x="42" y="145" width="200" height="30" ' + hl + '/>';
       h += bar(280, 60, 300) + bar(280, 92, 220) + bar(280, 124, 260);
     } else {
       h += txt(20, 34, 'Name', { c: 'ink-3', s: 13 }) + txt(240, 34, 'Value', { c: 'ink-3', s: 13 }) + '<line x1="0" y1="48" x2="640" y2="48" stroke="var(--line-2)"/><line x1="224" y1="0" x2="224" y2="290" stroke="var(--line-2)"/>';
@@ -1196,8 +1202,9 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
 
     if (t.dataset.fs === 'paste') {
       var mac = /Mac/i.test(navigator.platform || navigator.userAgent);
-      $('fpIn').value = ''; $('fpMsg').textContent = ''; $('fpSaf').hidden = !mac;
-      $('fpS2').textContent = T('fp_s2', mac ? 'Cmd+Option+I' : 'F12'); $('fpS5').textContent = T('fp_s5', mac ? 'Cmd+C' : 'Ctrl+C');
+      $('fpIn').value = ''; $('fpMsg').textContent = ''; $('fpSaf').hidden = !mac || BR === 'saf';
+      $('fpS2').textContent = T(BR === 'saf' ? 'fp_s2_saf' : 'fp_s2', mac ? 'Cmd+Option+I' : 'F12');
+      $('fpS3').textContent = T('fp_s3', BR === 'saf' ? T('fp_tab_saf') : BR ? 'Storage' : 'Application'); $('fpS4').textContent = T(BR === 'saf' ? 'fp_s4_host' : 'fp_s4'); $('fpS5').textContent = T('fp_s5', mac ? 'Cmd+C' : 'Ctrl+C');
       [1, 2, 3, 4].forEach(function (n) { $('fpP' + n).innerHTML = '<button class="pic" data-pic="' + n + '" aria-label="' + T('fp_zoom') + '">' + fsPic(n) + '</button>'; });
       $('dFs').showModal(); return;
     }
