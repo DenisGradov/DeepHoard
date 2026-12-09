@@ -1,0 +1,67 @@
+# DeepHoard: notes for an AI assistant working on this repository
+
+DeepHoard is a desktop program that searches surnames in scanned handwritten parish registers. Users are
+non-programmers. Full developer docs: [docs/developers.md](docs/developers.md).
+
+## Layout
+
+- `deephoard/app.py`: the whole program behind the window. Standard library only (an HTTP server on 127.0.0.1,
+  cookie key, POST needs the header `X-DeepHoard: 1`). Also the MCP server for agents.
+- `deephoard/page.html`: the single page. Plain JS. Every text lives in the `L` dictionary as
+  `[Ukrainian, English, Dutch]`; a new text needs all three. Server errors are written in Ukrainian and translated
+  on the page by the `ERR_EN` list: a new error message needs a line there.
+- `deephoard/search.py` and the model code: the search itself, run as a child process in its own environment.
+- `deephoard/credits.json`: the Thanks tab. People first, most important first; then projects.
+- `CHANGELOG.md`: read by the program. `install.ps1`, `install.sh`, `start.*`, `update.bat`: installers and launchers.
+- Results and settings: `<out>/app/` (`settings.json`, `jobs.json`), `<out>` is `output/` or `DEEPHOARD_OUT`.
+
+## Surnames: how the pieces fit
+
+- `SETTINGS["queries"]`: one list of surnames for the whole program.
+- `SETTINGS["skip"]`: `{book_key: [surnames]}`, surnames taken off for one book. `book_key` is the FamilySearch film
+  (shared by all its parts), else the downloaded book, else the job id.
+- `SETTINGS["hold"]`: surnames of an earlier search ("New search" puts the whole list here): their finds stay, books
+  never read for them are not searched for them.
+- `wanted(j)` = list − skip − (hold not in `searched`/`tried`). `j["queries"]` is always `wanted(j)`; `j["searched"]`
+  is what a finished run covered; `j["tried"]` what any run was started for. A book is "read" when `searched` is not
+  empty, not when its status is `done`.
+- Any change goes through `set_surnames` / `set_skip` / `set_hold`, which call `JOBS.requery()`. Do not write
+  `j["queries"]` anywhere else.
+- `j["runs"]`: the history of a book (last 30 runs).
+
+## Versions and updates
+
+- The version is `__version__` in `deephoard/__init__.py`. Users see an update offer only when that number grows on
+  the `main` branch. So a release is: raise `__version__`, add a `## <version>` section at the top of `CHANGELOG.md`.
+- `CHANGELOG.md` format is fixed: one short line per point; Ukrainian points first, then `### English` and the
+  English ones. The first four points are shown in the update offer.
+- The program checks once a day and only offers; it installs on the user's click (`Updater.apply`: the zip of `main`
+  is laid over the program files, old files go to `<out>/app/update/backup-<version>/`, a failure rolls back).
+  Never make it install by itself.
+- Files that must survive an update are in `KEEP_OUT` (and `.venv*`, `.git`). `start.bat` and `install.ps1` are
+  replaced after the restart (`LATE`), because Windows is running them.
+- A copy made with git or Docker is not updated by the button (the page says `git pull` / `docker pull`).
+- `update.bat` is for version 2.0, which has no button: it finds the program folder and runs `install.ps1` over it.
+  Mac and Linux update by running the install line again.
+- A new contributor goes into `deephoard/credits.json` and into the Thanks section of both READMEs.
+
+## Rules
+
+- `README.md` (Ukrainian) and `README.en.md` say the same thing; change both. The same for `docs/*.md` / `*.uk.md`.
+- Keep the redirect guard in `deephoard/fetch.py` (no following redirects outside FamilySearch).
+- Wikimedia Commons: one connection, the DeepHoard User-Agent, obey Retry-After. No ways around limits.
+- The working copy uses CRLF for most files; keep each file's line endings when editing with a script.
+- Commit only when the owner asks; push only on his explicit word.
+
+## Testing without the GPU
+
+Run a scratch copy on another port; it does not touch the real results:
+
+```
+DEEPHOARD_OUT=<scratch dir> DEEPHOARD_PYTHON=<any python> python start.py --port 8791 --no-browser
+```
+
+`DEEPHOARD_UPDATE_SOURCE=<zip of the repository>` makes the updater use a local archive instead of GitHub (test an
+update on a copy of the program without `.git`). `DEEPHOARD_NO_UPDATE_CHECK=1` switches the daily check off.
+Syntax checks: `python -c "import ast; ast.parse(open('deephoard/app.py', encoding='utf-8').read())"` and
+`node --check` on the script cut out of `page.html`.

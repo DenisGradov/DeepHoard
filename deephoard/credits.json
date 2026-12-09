@@ -1,0 +1,100 @@
+{
+ "_": "The Thanks tab of the program. People first, the most important contribution first; then the projects DeepHoard stands on. what: [Ukrainian, English, Dutch]. url must be https.",
+ "people": [
+  {
+   "name": "Myroslav Holyak",
+   "nick": "vbhjckfd",
+   "url": "https://github.com/vbhjckfd",
+   "what": [
+    "Запуск на Mac з чипом Apple (MPS), Makefile, тихіші прогони, запуск для агента без вікна (make mcp).",
+    "Running on Apple Silicon Macs (MPS), the Makefile, quieter runs, starting for an agent without a window (make mcp).",
+    "Draaien op Macs met Apple-chip (MPS), de Makefile, stillere runs, starten voor een agent zonder venster (make mcp)."
+   ]
+  },
+  {
+   "name": "Дарія Возна",
+   "nick": "dariia_vozna",
+   "url": "https://www.threads.com/@dariia_vozna",
+   "what": [
+    "Патч, з якого виросли прізвища для окремої книги.",
+    "The patch that the surnames for a single book grew from.",
+    "De patch waaruit de achternamen per boek zijn ontstaan."
+   ]
+  },
+  {
+   "name": "Константин Щипанов",
+   "nick": "sh_kostya_v",
+   "url": "https://www.threads.com/@sh_kostya_v",
+   "what": [
+    "Ідея «Нового пошуку»: інші прізвища в інших книгах, не перечитуючи старі.",
+    "The idea of New search: other surnames in other books without reading the old ones again.",
+    "Het idee van Nieuwe zoekactie: andere achternamen in andere boeken, zonder de oude opnieuw te lezen."
+   ]
+  }
+ ],
+ "projects": [
+  {
+   "name": "Kansallisarkisto",
+   "url": "https://huggingface.co/Kansallisarkisto",
+   "what": [
+    "Національний архів Фінляндії: базова модель читання cyrillic-large-handwritten, модель рядків rfdetr-textline-textregion-detection-2xl і конвеєр nafrec.",
+    "The National Archives of Finland: the base reading model cyrillic-large-handwritten, the line model rfdetr-textline-textregion-detection-2xl and the nafrec pipeline.",
+    "Het Nationaal Archief van Finland: het basisleesmodel cyrillic-large-handwritten, het regelmodel rfdetr-textline-textregion-detection-2xl en de nafrec-pijplijn."
+   ]
+  },
+  {
+   "name": "Achim Rabus",
+   "url": "https://github.com/achimrabus/polyscriptor",
+   "what": [
+    "Модель crnn-ctc-russian і polyscriptor, з якого взято визначення CRNN.",
+    "The crnn-ctc-russian model and polyscriptor, which the CRNN definition comes from.",
+    "Het model crnn-ctc-russian en polyscriptor, waar de CRNN-definitie vandaan komt."
+   ]
+  },
+  {
+   "name": "RF-DETR (Roboflow)",
+   "url": "https://github.com/roboflow/rf-detr",
+   "what": [
+    "Детектор, на якому побудовано пошук рядків.",
+    "The detector the line search is built on.",
+    "De detector waarop het vinden van regels is gebouwd."
+   ]
+  },
+  {
+   "name": "Kraken",
+   "url": "https://kraken.re",
+   "what": [
+    "Сегментатор рядків на ранніх етапах проєкту.",
+    "The line segmenter of the early stages of the project.",
+    "De regelsegmentatie in de vroege fasen van het project."
+   ]
+  },
+  {
+   "name": "YeniseiGovReports-HWR",
+   "url": "",
+   "what": [
+    "Набір рукописних рядків, використаний у донавчанні.",
+    "A set of handwritten lines used in the fine-tuning.",
+    "Een set handgeschreven regels, gebruikt bij het bijtrainen."
+   ]
+  },
+  {
+   "name": "FamilySearch",
+   "url": "https://www.familysearch.org",
+   "what": [
+    "Волонтерський індекс: джерело всієї навчальної розмітки і тестової істини.",
+    "The volunteer index: the source of all training labels and of the test truth.",
+    "De vrijwilligersindex: de bron van alle trainingslabels en van de testwaarheid."
+   ]
+  },
+  {
+   "name": "Wikimedia Commons",
+   "url": "https://commons.wikimedia.org",
+   "what": [
+    "Скани архівних книг, які викладають архіви та волонтери.",
+    "Scans of archive books, published by archives and volunteers.",
+    "Scans van archiefboeken, gepubliceerd door archieven en vrijwilligers."
+   ]
+  }
+ ]
+}

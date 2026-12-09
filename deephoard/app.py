@@ -43,11 +43,13 @@ import threading
 import time
 import urllib.request
 import webbrowser
+import zipfile
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
+from . import __version__ as VERSION
 from . import config
 from . import fetch as F
 from . import power as SP
@@ -927,7 +929,84 @@ def surnames() -> list[str]:
     return [str(q) for q in (SETTINGS.get("queries") or [])]
 
 
-def set_surnames(queries: list[str]) -> list[str]:
+def book_key(x: dict) -> str:
+    """What a book's own choice of surnames is kept under: the FamilySearch film (one film is one book, also when it
+    came in parts), else the downloaded book, else the entry itself."""
+    b = x if x.get("kind") else BOOKS.items.get(x.get("book") or "") or {}
+    if b.get("film"):
+        return "fs" + str(b["film"])
+    return b.get("id") or x["id"]
+
+
+def skipped(x: dict) -> list[str]:
+    """The surnames of the list this one book is not searched for (the person took them off for it)."""
+    return list((SETTINGS.get("skip") or {}).get(book_key(x), []))
+
+
+def held() -> list[str]:
+    """Surnames on hold: kept with their finds, but looked for in no book that has not been read for them yet."""
+    return [str(q) for q in (SETTINGS.get("hold") or [])]
+
+
+def wanted(x: dict) -> list[str]:
+    """The surnames this book is searched for: the list, less the ones taken off for this book and the ones on hold
+    that it was never read for."""
+    off = {s.lower() for s in skipped(x)}
+    hold = {s.lower() for s in held()}
+    had = {s.lower() for s in (x.get("searched") or []) + (x.get("tried") or [])}
+    return [q for q in surnames() if q.lower() not in off and (q.lower() not in hold or q.lower() in had)]
+
+
+def any_item(iid: str) -> dict:
+    x = JOBS.jobs.get(iid) or BOOKS.items.get(iid)
+    if not x:
+        raise ValueError("Такої книги немає.")
+    return x
+
+
+def set_skip(iid: str, names: list[str]) -> list[str]:
+    """Take these surnames off for one book only (an empty list: it is searched for the whole list again)."""
+    with LOCK:
+        x = any_item(iid)
+        low = {str(n).lower() for n in names}
+        keep = [q for q in surnames() if q.lower() in low]
+        sk = dict(SETTINGS.get("skip") or {})
+        if keep:
+            sk[book_key(x)] = keep
+        else:
+            sk.pop(book_key(x), None)
+        SETTINGS.set("skip", sk)
+    JOBS.requery()
+    return keep
+
+
+def set_hold(names: list[str]) -> list[str]:
+    """Put these surnames on hold (and no others): their finds stay, books read from now on are not searched for them."""
+    low = {str(n).lower() for n in names}
+    keep = [q for q in surnames() if q.lower() in low]
+    SETTINGS.set("hold", keep)
+    JOBS.requery()
+    return keep
+
+
+def tidy_choices() -> None:
+    """Drop the choices that no longer mean anything: of surnames taken off the list, of books that are gone."""
+    with LOCK:
+        low = {q.lower() for q in surnames()}
+        keys = {book_key(x) for x in list(JOBS.jobs.values()) + list(BOOKS.items.values())}
+        old = SETTINGS.get("skip") or {}
+        sk = {k: [q for q in v if q.lower() in low] for k, v in old.items() if k in keys}
+        sk = {k: v for k, v in sk.items() if v}
+        if sk != old:
+            SETTINGS.set("skip", sk)
+        hold = [q for q in held() if q.lower() in low]
+        if hold != held():
+            SETTINGS.set("hold", hold)
+
+
+def set_surnames(queries: list[str], old: bool = True) -> list[str]:
+    """old=False: the surnames that are new in the list are not looked for in the books already read (each of those
+    books gets them taken off; the person can put them back book by book)."""
     out: list[str] = []
     for q in queries:
         q = str(q).strip()
@@ -938,7 +1017,19 @@ def set_surnames(queries: list[str]) -> list[str]:
         out.append(q)
     if len(out) > 300:
         raise ValueError("Забагато прізвищ: не більше 300.")
-    SETTINGS.set("queries", out)
+    with LOCK:
+        prev = {q.lower() for q in surnames()}
+        new = [q for q in out if q.lower() not in prev]
+        SETTINGS.set("queries", out)
+        if new and not old:
+            sk = dict(SETTINGS.get("skip") or {})
+            read: dict = {}
+            for j in JOBS.jobs.values():
+                read[book_key(j)] = read.get(book_key(j), True) and bool(j.get("searched"))
+            for k in [k for k, v in read.items() if v]:
+                sk[k] = list(sk.get(k) or []) + [q for q in new if q.lower() not in {s.lower() for s in sk.get(k) or []}]
+            SETTINGS.set("skip", sk)
+        tidy_choices()
     JOBS.requery()
     return out
 
@@ -996,14 +1087,15 @@ class Jobs:
         return any(q.lower() not in done for q in j["queries"])
 
     def requery(self) -> None:
-        """The list of surnames changed: every book gets it; a finished book with a new surname goes back in line
-        (its lines are already found, only the reading is repeated)."""
-        qs = surnames()
+        """The list of surnames changed, or a book's own choice of them: every book gets the surnames it is searched for;
+        a finished book with a new surname goes back in line (its lines are already found, only the reading is repeated)."""
         with LOCK:
             for j in self.jobs.values():
-                j["queries"] = list(qs)
+                j["queries"] = wanted(j)
                 if j["status"] == "done" and self.pending(j):
                     j.update(status="queued", error="")
+                elif j["status"] == "queued" and j.get("searched") and j["queries"] and not self.pending(j):
+                    j["status"] = "done"                      # it waited only for a surname that is off now
             self.save()
         self.wake.set()
 
@@ -1046,13 +1138,14 @@ class Jobs:
                     if ims or Path(j["pages"]) == d:      # else: space saving keeps only the search's own copies
                         grew = total > int(j.get("total") or 0)
                         j.update(total=total, cut=cut, pages=str(d))
-                    j.update(queries=list(queries))
+                    j.update(queries=wanted(j))
                     self.cache.pop(jid, None)
                     again = j["status"] in ("new", "stopped", "error") or (j["status"] == "done" and (grew or self.pending(j)))
                 else:
                     j = {"id": jid, "name": title or jid, "pages": str(d), "queries": list(queries), "status": "new",
                          "total": total, "cut": cut, "created": time.time(), "pdf": str(src) if pdf else "",
                          "order": order if order is not None and len(films) == 1 else next_order(), "book": book}
+                    j["queries"] = wanted(j)                # a book of a film whose surnames were chosen already
                     self.jobs[jid] = j
                     again = True
                 if again:
@@ -1163,6 +1256,7 @@ class Jobs:
                     j["total"] = len(images_in(Path(j["pages"])))
                     self.cache.pop(j["id"], None)
                 ran = list(j["queries"])
+                j["tried"] = [q for q in dict.fromkeys(list(j.get("tried") or []) + ran)][-300:]
                 self.go_on(j)
                 proc = popen(self.command(j, ran), stdout=lf, stderr=subprocess.STDOUT, cwd=str(REPO), env=env)
                 self.hold(j, proc)
@@ -1171,10 +1265,15 @@ class Jobs:
                 code = -1
                 lf.write(f"cannot run: {e}\n")
         with LOCK:
-            if j["status"] == "stopping":
+            closing = CLOSING and j["status"] == "running" and code != 0
+            if closing:
+                j["status"] = "queued"                    # the program is closing or restarting: it goes on at the next start
+                ran = []
+            elif j["status"] == "stopping":
                 j["status"] = "stopped"
             elif code == 0:
                 j.update(finished=time.time(), searched=ran)
+                j["queries"] = wanted(j)                  # a surname put on hold while it ran keeps its finds here
                 self.keep_speed(j, fresh)
                 j["status"] = "queued" if self.pending(j) else "done"      # surnames were added while it ran
                 lean_apply(j)
@@ -1182,6 +1281,13 @@ class Jobs:
                 j.update(status="error", error=self.tail(j, 3) or f"код виходу {code}", hint=memory_hint(self.tail(j, 40)))
             self.proc, self.running = None, None
             self.cache.pop(j["id"], None)
+            if ran:                                       # the history of this book: what was looked for, when, with what end
+                run = {"t0": round(j.get("started") or 0), "t1": round(time.time()), "surnames": ran, "frames": int(j.get("total") or 0),
+                       "status": j["status"] if j["status"] in ("stopped", "error") else "done", "whole": fresh}
+                if run["status"] == "done":
+                    f = self.finds(j)
+                    run.update(sure=f["sure"], all=f["all"])
+                j["runs"] = (list(j.get("runs") or []) + [run])[-30:]
             self.save()
         export_all()
 
@@ -1310,7 +1416,8 @@ class Jobs:
         b = BOOKS.items.get(j.get("book") or "")
         x.update(kind=b["kind"] if b else "pdf" if j.get("pdf") else "folder", phase="search", path=j.get("pdf") or j["pages"],
                  progress=self.progress(j), has_results=(self.dir(j) / "summary.json").exists(),
-                 finds={k: v for k, v in self.finds(j).items() if k != "by"})
+                 finds={k: v for k, v in self.finds(j).items() if k != "by"}, skip=skipped(j), queries=list(j["queries"]),
+                 can_clean=can_clean(j), read=bool(j.get("searched")))
         if j["status"] in ("running", "stopping"):
             x["tail"] = self.tail(j, 1)
         return x
@@ -1661,7 +1768,7 @@ class Books:
             t0, n0 = self.dl[0]
             if now - t0 >= 8 and (d["done"] or 0) > n0:
                 d["eta_s"] = round((d["total"] - d["done"]) * (now - t0) / (d["done"] - n0))
-        x.update(phase="download", download=d, path=b["dir"])
+        x.update(phase="download", download=d, path=b["dir"], skip=skipped(b), queries=wanted(b), can_clean=False)
         return x
 
 
@@ -1691,22 +1798,49 @@ def origin(j: dict, frame: str) -> str:
     return ""
 
 
-def lean_apply(j: dict) -> None:
+def can_clean(j: dict) -> bool:
+    """This book's downloaded pages can be deleted without losing anything of its finds."""
+    return bool(j.get("book") and j["status"] == "done" and not j.get("cut"))
+
+
+def lean_apply(j: dict, force: bool = False) -> bool:
     """Space saving: the pages this program downloaded for a finished book are deleted. The search keeps its own cut
-    copies (they show the finds and serve later surnames), so nothing of the results is lost."""
-    if not (SETTINGS.get("lean") is True and j.get("book") and j["status"] == "done" and not j.get("cut")):
-        return
+    copies (they show the finds and serve later surnames), so nothing of the results is lost. force: this one book,
+    whatever the setting says."""
+    if not ((force or SETTINGS.get("lean") is True) and can_clean(j)):
+        return False
     src, panels = Path(j["pages"]), JOBS.dir(j) / "panels" / KEY
     try:
         if BOOKS_DIR.resolve() not in src.resolve().parents or not any(panels.iterdir()):
-            return
+            return False
         for p in src.iterdir():
             if p.is_file():
                 p.unlink()
     except OSError:
-        return
+        return False
     j.update(pages=str(panels), cut=True)
     JOBS.cache.pop(j["id"], None)
+    return True
+
+
+def clean_book(iid: str) -> bool:
+    with LOCK:
+        j = JOBS.jobs.get(iid)
+        if not j:
+            raise ValueError("Такої книги немає.")
+        ok = lean_apply(j, True)
+        JOBS.save()
+    return ok
+
+
+def book_info(iid: str) -> dict:
+    """One book for its own window: the surnames it is searched for and its history."""
+    with LOCK:
+        x = any_item(iid)
+        e = JOBS.entry(x) if iid in JOBS.jobs else BOOKS.entry(x)
+        return {"id": iid, "name": x["name"], "kind": e["kind"], "path": e["path"], "status": x["status"], "skip": e["skip"],
+                "surnames": surnames(), "hold": [q for q in held() if q not in e["queries"]],
+                "searched": list(x.get("searched") or []), "runs": list(x.get("runs") or [])[::-1], "can_clean": e["can_clean"]}
 
 
 def lean_set(on: bool) -> None:
@@ -1731,6 +1865,8 @@ def queue_state() -> list[dict]:
 
 def item_act(iid: str, action: str) -> None:
     (BOOKS if iid in BOOKS.items else JOBS).act(iid, action)
+    if action == "delete":
+        tidy_choices()
 
 
 def reorder(ids: list[str]) -> None:
@@ -1767,8 +1903,8 @@ def finds_all(q: str | None = None, limit: int = 1000):
         return {"id": "", "name": "", "queries": [{"q": k, "n2": v[0], "n5": v[1]} for k, v in found().items()],
                 "thr5": float(w["threshold_5pct"]), "thr2": float(w["threshold_2pct"])}
     q = next((x for x in surnames() if x.lower() == q.lower()), q)
-    with LOCK:
-        jobs = list(JOBS.jobs.values())
+    with LOCK:                                        # not the books this surname was taken off for
+        jobs = [j for j in JOBS.jobs.values() if q.lower() in {x.lower() for x in j["queries"]}]
     rows = []
     for j in jobs:
         for r in JOBS.rows(j["id"], q, 400):
@@ -1857,8 +1993,17 @@ MCP_TOOLS = [
      "whether FamilySearch is signed in, whether the program is installed.", "inputSchema": _obj({})},
     {"name": "set_surnames", "description": "Replace the list of surnames searched for in every book. Cyrillic, one word each, "
      "as written in the books (e.g. masculine form; the feminine form is found by itself). Finished books are searched "
-     "again for new surnames automatically.",
-     "inputSchema": _obj({"surnames": {"type": "array", "items": {"type": "string"}}}, ["surnames"])},
+     "again for new surnames, unless `rerun_finished` is false: then the new surnames are taken off for the books "
+     "already read (see skip_surnames).",
+     "inputSchema": _obj({"surnames": {"type": "array", "items": {"type": "string"}}, "rerun_finished": {"type": "boolean"}}, ["surnames"])},
+    {"name": "skip_surnames", "description": "Leave surnames of the list out for one book only (e.g. a family that never lived "
+     "in that village). `skip` replaces that book's own list; an empty list searches it for every surname again. The parts "
+     "of one FamilySearch film share it. status shows each book's `skip`.",
+     "inputSchema": _obj({"id": _ID, "skip": {"type": "array", "items": {"type": "string"}}}, ["id", "skip"])},
+    {"name": "hold_surnames", "description": "Put surnames of the list on hold (`hold` replaces the set; an empty list ends it): "
+     "their finds stay, but books not yet read for them are no longer searched for them. Use it to start a new search "
+     "with other surnames in other books without losing the earlier finds.",
+     "inputSchema": _obj({"hold": {"type": "array", "items": {"type": "string"}}}, ["hold"])},
     {"name": "list_folder", "description": "Look into a folder of this computer to choose scans: its subfolders and how many "
      "images and PDFs it holds. Without `path`, the home folder.", "inputSchema": _obj({"path": {"type": "string"}})},
     {"name": "find_wikimedia", "description": "Search Wikimedia Commons for scanned books: files and categories whose name matches "
@@ -1906,7 +2051,7 @@ def mcp_call(name: str, a: dict) -> object:
         for k, x in enumerate(queue_state()):
             p = x.get("progress") or {}
             e = {"position": k + 1, "id": x["id"], "name": x["name"], "source": x["kind"], "status": x["status"],
-                 "phase": x["phase"], "error": x.get("error") or ""}
+                 "phase": x["phase"], "error": x.get("error") or "", "skip": x.get("skip") or []}
             if x["phase"] == "search":
                 e.update(percent=p.get("pct"), frames=p.get("total"), frames_read=p.get("read"), finds_sure=x["finds"]["sure"],
                          finds_all=x["finds"]["all"], seconds_left=p.get("eta_s"))
@@ -1914,11 +2059,15 @@ def mcp_call(name: str, a: dict) -> object:
                 e["download"] = x["download"]
             q.append(e)
         inst = INSTALL.state()
-        return {"surnames": surnames(), "list": q, "power": POWER.mode, "power_now": SP.level(),
+        return {"surnames": surnames(), "on_hold": held(), "version": VERSION, "list": q, "power": POWER.mode, "power_now": SP.level(),
                 "familysearch": BOOKS.fs_state(), "familysearch_risk_accepted": SETTINGS.get("fs_risk") is True,
                 "installed": bool(inst["ready"] and inst["have"]["e10"]), "finds_table": str(FINDS)}
     if name == "set_surnames":
-        return {"surnames": set_surnames([str(x) for x in a["surnames"]])}
+        return {"surnames": set_surnames([str(x) for x in a["surnames"]], a.get("rerun_finished") is not False)}
+    if name == "skip_surnames":
+        return {"id": a["id"], "skip": set_skip(str(a["id"]), [str(x) for x in a.get("skip") or []])}
+    if name == "hold_surnames":
+        return {"on_hold": set_hold([str(x) for x in a.get("hold") or []])}
     if name == "list_folder":
         d = ls(str(a.get("path") or ""))
         return {"path": d["path"], "parent": d["parent"], "images": d["images"], "pdfs": d["pdfs"],
@@ -2008,7 +2157,7 @@ def mcp_handle(msg: dict) -> dict | None:
     if method == "initialize":
         v = str((msg.get("params") or {}).get("protocolVersion") or "")
         return ok({"protocolVersion": v if v in ("2024-11-05", "2025-03-26", "2025-06-18") else "2025-06-18",
-                   "capabilities": {"tools": {}}, "serverInfo": {"name": "deephoard", "version": "1.0"}, "instructions": MCP_ABOUT})
+                   "capabilities": {"tools": {}}, "serverInfo": {"name": "deephoard", "version": VERSION}, "instructions": MCP_ABOUT})
     if method == "ping":
         return ok({})
     if method == "tools/list":
@@ -2113,6 +2262,7 @@ def enter(k: str) -> bool:
         USED.add(k)
     return True
 LINKS = {"contact": config.CONTACT, "github": "https://github.com/DenisGradov/DeepHoard",
+         "changes": "https://github.com/DenisGradov/DeepHoard/blob/main/CHANGELOG.md",
          "fs": "https://www.familysearch.org/search/catalog",
          "bench": "https://github.com/DenisGradov/genealogy-agent-bench", "commons": "https://commons.wikimedia.org/",
          "fs_home": "https://www.familysearch.org/",
@@ -2120,7 +2270,17 @@ LINKS = {"contact": config.CONTACT, "github": "https://github.com/DenisGradov/De
 
 
 def open_thing(what: str) -> dict:
-    """Open the author's Telegram, the repository or the folder of the reading model with the system's own programs."""
+    """Open the author's Telegram, the repository or the folder of the reading model with the system's own programs.
+    "credit:<n>": the page of the n-th person or project of the thanks (credits.json)."""
+    if what.startswith("credit:"):
+        c = credits()
+        rows = list(c.get("people") or []) + list(c.get("projects") or [])
+        url = str(rows[int(what[7:])].get("url") or "") if what[7:].isdigit() and int(what[7:]) < len(rows) else ""
+        if not url.startswith("https://"):
+            raise ValueError("unknown thing")
+        if not HEADLESS:
+            webbrowser.open(url)
+        return {"url": url}
     if what in LINKS:
         if not HEADLESS:
             webbrowser.open(LINKS[what])
@@ -2137,6 +2297,246 @@ def open_thing(what: str) -> dict:
             subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", str(d)],
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     return {"path": str(d)}
+
+
+# ---------------------------------------------------------------- version, update, thanks
+
+GITHUB = "https://github.com/DenisGradov/DeepHoard"
+UPDATE_ZIP = GITHUB + "/archive/refs/heads/main.zip"            # what install.sh / install.ps1 take as well
+UPDATE_VER = "https://raw.githubusercontent.com/DenisGradov/DeepHoard/main/deephoard/__init__.py"
+UPDATE_LOG = "https://raw.githubusercontent.com/DenisGradov/DeepHoard/main/CHANGELOG.md"
+LATE = ("start.bat", "install.ps1")        # Windows runs start.bat while the program works: replaced after the restart
+KEEP_OUT = ("output", "models", "bin", "library", "films", "fs_index", "profiles")   # never written by an update
+CREDITS = Path(__file__).with_name("credits.json")
+
+
+def ver_key(v: str) -> tuple:
+    return tuple(int(x) for x in re.findall(r"\d+", v)[:4])
+
+
+def ver_in(text: str) -> str:
+    m = re.search(r"""^__version__\s*=\s*["']([0-9][0-9A-Za-z.-]{0,20})["']""", text, re.M)
+    return m.group(1) if m else ""
+
+
+def notes_of(text: str, version: str) -> dict:
+    """What is new in this version, from CHANGELOG.md: the points under "## <version>", Ukrainian first, the ones
+    after "### English" in English. Short plain lines for the page."""
+    out: dict = {"uk": [], "en": []}
+    text, lang = text.replace("\r\n", "\n"), "uk"
+    m = re.search(r"^##[ \t]*v?" + re.escape(version) + r"[ \t]*$(.*?)(?=^##[ \t]|\Z)", text, re.M | re.S)
+    for line in (m.group(1) if m else "").splitlines():
+        if re.match(r"\s*###\s*english", line, re.I):
+            lang = "en"
+            continue
+        b = re.match(r"\s*[-*]\s+(.+)", line)
+        if b and len(out[lang]) < 8:
+            out[lang].append(re.sub(r"[*`]", "", b.group(1)).strip()[:240])
+    return out
+
+
+def late_files() -> None:
+    """After a restart that followed an update on Windows: the files that could not be replaced while they ran."""
+    d = APP / "update" / "late"
+    for name in LATE:
+        try:
+            if (d / name).is_file():
+                shutil.copyfile(d / name, REPO / name)
+                (d / name).unlink()
+        except OSError:
+            pass
+
+
+class Updater:
+    """The program's own update, only when the person presses the button: the same archive of the main branch the
+    installer takes is laid over the program's files. Environments, models, books and finds are not touched. A copy
+    made with git, or one in Docker, is not updated from here: the page says how."""
+
+    def __init__(self):
+        self.latest = ""                     # the version on GitHub, once asked
+        self.notes: dict = {}                # what is new in it: {"uk": [...], "en": [...]}
+        self.status = "idle"                 # idle / check / work / done / error
+        self.error = ""
+        self.lock = threading.Lock()
+
+    @staticmethod
+    def how() -> str:
+        return "git" if (REPO / ".git").exists() else "docker" if os.environ.get("DEEPHOARD_DOCKER") else "zip"
+
+    @staticmethod
+    def source() -> str:
+        return os.environ.get("DEEPHOARD_UPDATE_SOURCE") or UPDATE_ZIP      # a zip of the repository: a path or an address
+
+    def state(self) -> dict:
+        newer = bool(self.latest) and ver_key(self.latest) > ver_key(VERSION)
+        return {"version": VERSION, "latest": self.latest, "newer": newer, "notes": self.notes if newer else {},
+                "later": str(SETTINGS.get("update_later") or ""), "status": self.status, "error": self.error, "how": self.how()}
+
+    def auto(self) -> None:
+        """Once after the start and then once a day the program asks GitHub whether there is a newer version (one small
+        request; nothing is installed). The page then offers it. DEEPHOARD_NO_UPDATE_CHECK=1 switches this off."""
+        if os.environ.get("DEEPHOARD_NO_UPDATE_CHECK"):
+            return
+        time.sleep(8)
+        while True:
+            try:
+                self.check(quiet=True)
+            except Exception:
+                pass
+            time.sleep(24 * 3600)
+
+    @staticmethod
+    def get(url: str, dst: Path | None = None, limit: int = 300 << 20) -> bytes:
+        if not url.lower().startswith("https://"):
+            raise ValueError("Оновлення беремо лише з https-адреси.")
+        req = urllib.request.Request(url, headers={"User-Agent": f"DeepHoard/{VERSION}"})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            if dst is None:
+                return r.read(1 << 20)
+            n = 0
+            with dst.open("wb") as f:
+                for chunk in iter(lambda: r.read(1 << 16), b""):
+                    n += len(chunk)
+                    if n > limit:
+                        raise ValueError("Архів оновлення завеликий.")
+                    f.write(chunk)
+        return b""
+
+    @staticmethod
+    def root_of(z: zipfile.ZipFile) -> str:
+        """The folder of the archive that holds the program ("DeepHoard-main/")."""
+        names = set(z.namelist())
+        for n in names:
+            if n.count("/") == 1 and n.endswith("/start.py") and n[:-8] + "deephoard/app.py" in names:
+                return n[:-8]
+        raise ValueError("В архіві немає DeepHoard.")
+
+    def check(self, quiet: bool = False) -> dict:
+        """Ask GitHub which version is there and what is new in it. Nothing is installed. quiet: the program's own
+        daily question, a failure of which is not shown."""
+        with self.lock:
+            self.status, self.error = "check", ""
+            try:
+                src, log = self.source(), ""
+                if src != UPDATE_ZIP and Path(src).is_file():
+                    with zipfile.ZipFile(src) as z:
+                        text = z.read(self.root_of(z) + "deephoard/__init__.py").decode("utf-8", "replace")
+                        if self.root_of(z) + "CHANGELOG.md" in z.namelist():
+                            log = z.read(self.root_of(z) + "CHANGELOG.md").decode("utf-8", "replace")
+                else:
+                    text = self.get(UPDATE_VER).decode("utf-8", "replace")
+                latest = ver_in(text) or "0"                                 # no number there: an older program
+                if ver_key(latest) > ver_key(VERSION) and not log:
+                    try:
+                        log = self.get(UPDATE_LOG).decode("utf-8", "replace")
+                    except (OSError, ValueError):
+                        log = ""                                             # the offer goes without the list
+                self.latest, self.notes, self.status = latest, notes_of(log, latest), "idle"
+            except Exception as e:                     # the network and a broken archive fail in many ways
+                self.status, self.error = ("idle", "") if quiet else ("error", str(getattr(e, "reason", e)) or type(e).__name__)
+        return self.state()
+
+    def apply(self) -> dict:
+        """Download the archive and lay its files over the program. The old files of the program go to
+        <out>/app/update/backup-<version>/ first. Then the page asks for a restart."""
+        if self.how() == "git":
+            raise ValueError("Ця копія зроблена через git: оновіть її командою git pull.")
+        if self.how() == "docker":
+            raise ValueError("Програма працює в Docker: оновіть образ (docker pull).")
+        if INSTALL.status == "running":
+            raise ValueError("Триває встановлення. Дочекайтеся його кінця.")
+        if not self.lock.acquire(timeout=20):          # the program's own daily question may hold it for a moment
+            raise ValueError("Оновлення вже триває.")
+        work, put = APP / "update", []
+        try:
+            self.status, self.error = "work", ""
+            shutil.rmtree(work / "new", ignore_errors=True)
+            (work / "new").mkdir(parents=True, exist_ok=True)
+            src, arc = self.source(), work / "src.zip"
+            if Path(src).is_file():
+                shutil.copyfile(src, arc)
+            else:
+                self.get(src, arc)
+            with zipfile.ZipFile(arc) as z:
+                root = self.root_of(z)
+                new = ver_in(z.read(root + "deephoard/__init__.py").decode("utf-8", "replace"))
+                if not new:
+                    raise ValueError("В архіві немає номера версії.")
+                if ver_key(new) <= ver_key(VERSION):
+                    self.latest, self.status = new, "idle"
+                    raise ValueError(f"У вас уже остання версія ({VERSION}).")
+                files = []
+                for i in z.infolist():
+                    rel = i.filename[len(root):] if i.filename.startswith(root) else ""
+                    parts = rel.split("/")
+                    if not rel or i.is_dir() or (i.external_attr >> 16) & 0o170000 == 0o120000:      # folders, links
+                        continue
+                    if any(x in ("", ".", "..") or re.search(r'[\\:*?"<>|]', x) for x in parts) or len(rel) > 200:
+                        raise ValueError("В архіві є файл з недозволеним ім'ям: " + rel[:80])
+                    if parts[0] in KEEP_OUT or parts[0].startswith((".venv", ".git")) and parts[0] not in (".gitignore", ".gitattributes", ".github"):
+                        continue
+                    dst = work / "new" / rel
+                    dst.parent.mkdir(parents=True, exist_ok=True)
+                    with z.open(i) as a, dst.open("wb") as b:
+                        shutil.copyfileobj(a, b)
+                    files.append((rel, (i.external_attr >> 16) & 0o777))
+            back = work / f"backup-{safe_name(VERSION)}"
+            shutil.rmtree(back, ignore_errors=True)
+            reqs = {r: (REPO / r).read_bytes() if (REPO / r).exists() else b"" for r in ("requirements.txt", "requirements-rfdetr.txt")}
+            for rel, _ in files:                          # what is about to be replaced is kept first
+                if (REPO / rel).is_file():
+                    (back / rel).parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(REPO / rel, back / rel)
+            for rel, mode in files:
+                dst = REPO / rel
+                if WIN and rel in LATE and dst.is_file() and dst.read_bytes() != (work / "new" / rel).read_bytes():
+                    (work / "late").mkdir(parents=True, exist_ok=True)       # cmd is reading start.bat right now
+                    shutil.copyfile(work / "new" / rel, work / "late" / rel)
+                    continue
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                tmp = dst.with_name(dst.name + ".new")
+                shutil.copyfile(work / "new" / rel, tmp)
+                if mode & 0o111 and not WIN:
+                    os.chmod(tmp, 0o755)
+                put.append(rel)
+                replace(tmp, dst)
+            for r, venv in (("requirements.txt", ".venv-htr"), ("requirements-rfdetr.txt", ".venv-rfdetr")):
+                if (REPO / r).exists() and (REPO / r).read_bytes() != reqs[r]:      # its packages changed: the page installs them
+                    try:
+                        (REPO / venv / ".installed").unlink()
+                    except OSError:
+                        pass
+            shutil.rmtree(work / "new", ignore_errors=True)
+            arc.unlink(missing_ok=True)
+            self.latest, self.status = new, "done"
+        except Exception as e:
+            for rel in put:                               # a half-laid update: the old files go back
+                try:
+                    old = work / f"backup-{safe_name(VERSION)}" / rel
+                    if old.is_file():
+                        shutil.copyfile(old, REPO / rel)
+                    else:
+                        (REPO / rel).unlink(missing_ok=True)
+                    (REPO / (rel + ".new")).unlink(missing_ok=True)
+                except OSError:
+                    pass
+            shutil.rmtree(work / "late", ignore_errors=True)
+            if self.status == "work":
+                self.status, self.error = "error", str(getattr(e, "reason", e)) or type(e).__name__
+            raise ValueError(str(getattr(e, "reason", e)) or type(e).__name__) from e
+        finally:
+            self.lock.release()
+        return self.state()
+
+
+UPDATE = Updater()
+
+
+def credits() -> dict:
+    try:
+        return dict(json.loads(CREDITS.read_text(encoding="utf-8")))
+    except (OSError, ValueError, TypeError):
+        return {"people": [], "projects": []}
 
 
 # ---------------------------------------------------------------- http
@@ -2201,7 +2601,12 @@ class Handler(BaseHTTPRequestHandler):
                                 "queries": surnames(), "power": POWER.mode, "power_now": SP.level(),
                                 "contact": config.CONTACT, "author": "Денис Градов", "fs": BOOKS.fs_state(),
                                 "fs_risk": SETTINGS.get("fs_risk") is True, "lang": SETTINGS.get("lang", "uk"), "found": found(), "intro": SETTINGS.get("intro") is True, "lean": SETTINGS.get("lean") is True,
-                                "mcp": mcp_state(), "books_dir": str(BOOKS_DIR), "finds_file": str(FINDS)})
+                                "mcp": mcp_state(), "books_dir": str(BOOKS_DIR), "finds_file": str(FINDS),
+                                "hold": held(), "update": UPDATE.state()})
+            if u.path == "/api/book":
+                return self.js(book_info(q.get("id", "")))
+            if u.path == "/api/credits":
+                return self.js(credits())
             if u.path == "/api/logs":
                 return self.js({"text": logs_text()})
             if u.path == "/api/films":
@@ -2263,7 +2668,23 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/add":
                 return self.js({"jobs": [j["id"] for j in JOBS.add(str(d.get("path") or ""))]})
             if self.path == "/api/queries":
-                return self.js({"queries": set_surnames([str(x) for x in (d.get("queries") or [])])})
+                return self.js({"queries": set_surnames([str(x) for x in (d.get("queries") or [])], d.get("old") is not False)})
+            if self.path == "/api/skip":
+                return self.js({"skip": set_skip(str(d.get("id")), [str(x) for x in (d.get("skip") or [])])})
+            if self.path == "/api/hold":
+                return self.js({"hold": set_hold([str(x) for x in (d.get("hold") or [])])})
+            if self.path == "/api/clean":
+                return self.js({"ok": clean_book(str(d.get("id")))})
+            if self.path == "/api/update/check":
+                return self.js(UPDATE.check())
+            if self.path == "/api/update/apply":
+                return self.js(UPDATE.apply())
+            if self.path == "/api/update/later":
+                SETTINGS.set("update_later", str(d.get("version") or "")[:30])
+                return self.js(UPDATE.state())
+            if self.path == "/api/restart":
+                self.js({"ok": True})
+                return quit_app(restart=True)
             if self.path == "/api/item":
                 item_act(str(d.get("id")), str(d.get("action")))
                 return self.js({"ok": True})
@@ -2442,13 +2863,48 @@ def show(base: str, app: bool, on_close=None) -> None:
 HTTPD: ThreadingHTTPServer | None = None
 WINDOW: subprocess.Popen | None = None     # the program's own window (open_window), while there is one
 CLOSING = False
+RESTART = False                            # after an update: the program starts itself again with the new files
 
 
-def quit_app() -> None:
-    global CLOSING
+def quit_app(restart: bool = False) -> None:
+    global CLOSING, RESTART
     CLOSING = True
+    RESTART = RESTART or restart
     if HTTPD is not None:
         threading.Thread(target=HTTPD.shutdown, daemon=True).start()
+
+
+def relaunch(args: list[str]) -> None:
+    """Start the program again, as it was started. Its own window is closed and the new copy opens a new one (a window
+    left behind would no longer stop the program when closed); a page in the usual browser stays and loads itself anew."""
+    own = WINDOW is not None and WINDOW.poll() is None
+    stop_all()
+    if own:
+        try:
+            if WIN:
+                subprocess.run(["taskkill", "/PID", str(WINDOW.pid), "/T", "/F"], capture_output=True)
+            else:
+                WINDOW.terminate()
+        except OSError:
+            pass
+    for f in _ONE:                                   # the lock of the folder of results: the new copy takes it
+        try:
+            f.close()
+        except OSError:
+            pass
+    if not own and "--no-browser" not in args:
+        args = args + ["--no-browser"]
+    script = Path(sys.argv[0]).name
+    cmd = [sys.executable, "-X", "utf8"] + ([str(REPO / "start.py")] if script == "start.py" else ["-m", "deephoard.app"]) + args
+    time.sleep(1.0 if own else 0.3)
+    if WIN:
+        try:                                         # out of the job of the launcher (uv), which may end its children
+            subprocess.Popen(cmd, cwd=str(REPO), creationflags=0x00000200 | 0x01000000)
+        except OSError:
+            subprocess.Popen(cmd, cwd=str(REPO), creationflags=0x00000200)
+    else:
+        os.chdir(REPO)
+        os.execv(sys.executable, cmd)
 
 
 def stop_all() -> None:
@@ -2528,6 +2984,8 @@ def main() -> None:
             if not j.get("book") and Path(j["pages"]) == Path(b["dir"]):
                 j.update(book=b["id"], name=b["name"])
     JOBS.requery()
+    threading.Thread(target=UPDATE.auto, daemon=True).start()
+    threading.Timer(6, late_files).start()
     atexit.register(stop_all)
     DEVICE.probe_async()
     url = f"http://localhost:{httpd.server_address[1]}/"
@@ -2552,6 +3010,11 @@ def main() -> None:
     except KeyboardInterrupt:
         pass
     globals()["CLOSING"] = True
+    if RESTART:
+        print("restarting", flush=True)
+        httpd.server_close()
+        relaunch(sys.argv[1:])
+        return
     print("stopping", flush=True)
 
 

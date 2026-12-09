@@ -49,6 +49,20 @@ button,input{font:inherit;color:inherit}
 .btn.primary:hover{background:var(--accent-2);border-color:var(--accent-2)}
 .btn.big{min-height:60px;padding:0 34px;font-size:19px}
 .btn.sm{min-height:40px;padding:0 16px;font-size:15px}
+.qs{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.qc{font:inherit;font-family:var(--serif);font-size:18px;line-height:1;padding:9px 15px;border-radius:999px;border:1.5px solid var(--line-2);background:var(--surface);color:var(--ink);cursor:pointer}
+.qc.off{text-decoration:line-through;color:var(--ink-3);background:transparent;border-style:dashed}
+.qc:disabled{cursor:default}
+.qc:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.chip.hold{color:var(--ink-3)}
+.upd{background:var(--accent-soft);border-radius:var(--radius);padding:16px 20px;margin-bottom:26px}
+.upd .rules{margin:8px 0 0}
+.hist{width:100%;border-collapse:collapse;font-size:15px}
+.hist td{padding:8px 12px 8px 0;border-bottom:1px solid var(--line);vertical-align:top}
+.hist td:last-child{padding-right:0;text-align:right;white-space:nowrap}
+.who{padding:14px 0;border-bottom:1px solid var(--line)}
+.who b{font-size:18px}
+.who p{margin-top:4px}
 .btn.ghost{background:transparent;border-color:transparent}
 .btn.ghost:hover{background:var(--surface-2)}
 .btn.danger{color:var(--bad)}
@@ -216,6 +230,7 @@ mark{background:var(--mark);color:var(--mark-ink);border-radius:4px;padding:0 3p
 .inp{flex:1;min-width:0;min-height:52px;padding:0 18px;border-radius:999px;border:1.5px solid var(--line-2);background:var(--surface);outline:0}
 .inp:focus{border-color:var(--accent)}
 .inp.n{flex:none;width:110px;text-align:center}
+.inp.area{padding:14px 18px;border-radius:26px;resize:none;font:inherit;line-height:1.4;max-height:220px;overflow-y:auto;white-space:pre;overflow-x:hidden}
 .line{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:10px}
 .files{border:1px solid var(--line);border-radius:12px;margin-top:12px;max-height:220px;overflow:auto;background:var(--surface)}
 .files label{display:flex;gap:12px;align-items:center;padding:11px 14px;border-bottom:1px solid var(--line);cursor:pointer}
@@ -278,6 +293,7 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     <button data-v="home"><span data-t="nav_home"></span><span class="count num" id="navN" hidden></span></button>
     <button data-v="agent"><span data-t="nav_agent"></span></button>
     <button data-v="set"><span data-t="nav_set"></span></button>
+    <button data-v="thanks"><span data-t="nav_thanks"></span></button>
   </nav>
   <div class="foot-a"><span data-t="author"></span> <button class="link" data-open="contact">Денис Градов</button></div>
 </aside>
@@ -345,7 +361,8 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
 
   <!-- home: surnames and the one list of books -->
   <section id="vHome" hidden>
-    <div class="head"><h1 data-t="q_h"></h1><span class="hint" tabindex="0">?<span class="tip" data-t="q_tip"></span></span></div>
+    <div id="hUp"></div>
+    <div class="head"><h1 data-t="q_h"></h1><span class="hint" tabindex="0">?<span class="tip" data-t="q_tip"></span></span><span class="sp"></span><button class="btn sm ghost" id="newBtn" data-t="ns_b" hidden></button></div>
     <div style="margin-top:18px">
       <div class="field" id="qField"><span id="qChips" style="display:contents"></span><input id="qIn" autocomplete="off" spellcheck="false" maxlength="60"></div>
       <p class="small" id="qMsg" style="margin-top:8px;min-height:1.4em"></p>
@@ -389,6 +406,7 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     <div class="sect"><p class="label" data-t="se_pow"></p><div class="seg" id="sePow"></div><p class="small muted" id="sePowT" style="margin-top:8px"></p></div>
     <div class="sect"><p class="label" data-t="se_lean_l"></p><div class="head"><label class="switch"><input type="checkbox" id="seLean"><i></i></label><span data-t="se_lean"></span><span class="hint" tabindex="0">?<span class="tip" data-t="se_lean_t"></span></span></div></div>
     <div class="sect"><p class="label">FamilySearch</p><div class="line" id="seFs" style="margin-top:0"></div></div>
+    <div class="sect"><p class="label" data-t="up_l"></p><div id="seUp"></div></div>
     <div class="sect"><p class="label" data-t="se_about_l"></p>
       <p data-t="se_about"></p>
       <p style="margin-top:8px" data-t="se_oss"></p>
@@ -397,7 +415,25 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     </div>
     <div class="go"><button class="btn danger" id="seQuit" data-t="se_quit"></button></div>
   </section>
+
+  <!-- thanks -->
+  <section id="vThanks" hidden>
+    <h1 data-t="th_h"></h1>
+    <p class="lead" data-t="th_lead"></p>
+    <div class="sect"><p class="label" data-t="th_people"></p><div id="thPeople"></div></div>
+    <div class="sect"><p class="label" data-t="th_proj"></p><div id="thProj"></div></div>
+    <p class="muted" style="margin-top:24px" data-t="th_join"></p>
+  </section>
 </main></div>
+
+<!-- one book: its surnames, its history, its scans -->
+<dialog id="dBook"><div class="dlg">
+  <h2 id="bkT" style="overflow-wrap:anywhere"></h2><p class="muted small" id="bkP" style="overflow-wrap:anywhere;margin-top:4px"></p>
+  <div style="margin-top:22px"><div class="head"><p class="label" style="margin:0" data-t="bk_q"></p><span class="hint" tabindex="0">?<span class="tip" data-t="bk_q_tip"></span></span></div><div class="qs" id="bkQ"></div></div>
+  <div style="margin-top:26px"><p class="label" data-t="bk_hist"></p><div id="bkH"></div></div>
+  <div id="bkCleanBox" style="margin-top:26px" hidden><p class="label" data-t="bk_scans"></p><p class="small muted" data-t="bk_clean_t"></p><div style="margin-top:10px"><button class="btn sm" id="bkClean" data-t="bk_clean"></button></div></div>
+  <div class="foot"><button class="btn primary" id="bkNo" data-t="close"></button></div>
+</div></dialog>
 
 <!-- add books -->
 <dialog id="dAdd"><div class="dlg">
@@ -417,8 +453,10 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
 
   <div class="pane" id="gWiki" hidden>
     <div class="head"><b data-t="w_lab"></b><span class="hint" tabindex="0">?<span class="tip" data-t="w_tip"></span></span></div>
-    <div class="line"><input class="inp" id="wUrl" placeholder="https://commons.wikimedia.org/wiki/File:..." autocomplete="off" spellcheck="false"><button class="btn" id="wCheck" data-t="check"></button></div>
+    <div class="line"><textarea class="inp area" id="wUrl" rows="1" placeholder="https://commons.wikimedia.org/wiki/File:..." autocomplete="off" spellcheck="false"></textarea><button class="btn" id="wCheck" data-t="check"></button></div>
+    <p class="small muted" data-t="w_many" style="margin-top:8px"></p>
     <p class="small" id="wMsg" style="margin-top:8px;min-height:1.4em"></p>
+    <div class="small" id="wBad" style="color:var(--bad);overflow-wrap:anywhere" hidden></div>
     <div id="wRes" hidden><div class="files" id="wFiles"></div><div class="line"><button class="btn primary" id="wGo" data-t="to_list"></button><span class="muted small" id="wSum"></span></div></div>
   </div>
 
@@ -470,7 +508,7 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
   <div class="pg"><img id="vwImg" alt=""></div>
 </div></dialog>
 
-<div id="off" hidden><div><h1 data-t="off_h"></h1><p class="lead" id="offT"></p></div></div>
+<div id="off" hidden><div><h1 id="offH" data-t="off_h"></h1><p class="lead" id="offT"></p></div></div>
 
 <script>
 (function () {
@@ -480,6 +518,60 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     nav_home: ['Головна', 'Home', 'Start'],
     nav_agent: ['Агент', 'Agent', 'Agent'],
     nav_set: ['Налаштування', 'Settings', 'Instellingen'],
+    nav_thanks: ['Подяки', 'Thanks', 'Dank'],
+    th_h: ['Подяки', 'Thanks', 'Dankwoord'],
+    th_lead: ['DeepHoard робить не одна людина. Дякуємо всім, хто допоміг кодом, ідеями та відкритими моделями.', 'DeepHoard is not the work of one person. Thank you to everyone who helped with code, ideas and open models.', 'DeepHoard is niet het werk van één persoon. Dank aan iedereen die hielp met code, ideeën en open modellen.'],
+    th_people: ['Люди, які зробили внесок', 'People who contributed', 'Mensen die hebben bijgedragen'],
+    th_proj: ['Проєкти й моделі, на яких стоїть програма', 'Projects and models the program stands on', 'Projecten en modellen waarop het programma steunt'],
+    th_join: ['Хочете потрапити сюди? Надішліть pull request на <button class="link" data-open="github">GitHub</button> або <button class="link" data-open="contact">напишіть авторові</button> свою ідею.', 'Want to be here? Send a pull request on <button class="link" data-open="github">GitHub</button> or <button class="link" data-open="contact">write to the author</button> with your idea.', 'Wilt u hier staan? Stuur een pull request op <button class="link" data-open="github">GitHub</button> of <button class="link" data-open="contact">schrijf de auteur</button> uw idee.'],
+    th_open: ['Відкрити сторінку', 'Open the page', 'Pagina openen'],
+    up_l: ['Версія й оновлення', 'Version and updates', 'Versie en updates'],
+    up_ver: ['Версія {0}', 'Version {0}', 'Versie {0}'],
+    up_check: ['Перевірити оновлення', 'Check for updates', 'Controleren op updates'],
+    up_checking: ['Перевіряємо…', 'Checking…', 'Bezig met controleren…'],
+    up_last: ['У вас остання версія.', 'You have the latest version.', 'U hebt de nieuwste versie.'],
+    up_new: ['Є нова версія {0}.', 'Version {0} is available.', 'Versie {0} is beschikbaar.'],
+    up_go: ['Оновити', 'Update', 'Bijwerken'],
+    up_changes: ['Що змінилося (GitHub)', 'What changed (GitHub)', 'Wat is er veranderd (GitHub)'],
+    up_note: ['Програма раз на день сама дивиться, чи вийшла нова версія. Ставить її лише коли ви натиснете «Оновити».', 'Once a day the program looks whether a new version is out. It installs it only when you press Update.', 'Eén keer per dag kijkt het programma of er een nieuwe versie is. Die wordt alleen geïnstalleerd als u op Bijwerken klikt.'],
+    bk_clean_no: ['Скани цієї книги зараз не можна видалити: вона ще читається або їх уже немає.', 'The scans of this book cannot be deleted now: it is still being read, or they are already gone.', 'De scans van dit boek kunnen nu niet worden verwijderd: het wordt nog gelezen of ze zijn al weg.'],
+    up_later: ['Пізніше', 'Later', 'Later'],
+    up_restart_b: ['Перезапустити', 'Restart', 'Opnieuw starten'],
+    up_done: ['Нову версію завантажено. Перезапустіть програму.', 'The new version is downloaded. Restart the program.', 'De nieuwe versie is gedownload. Start het programma opnieuw.'],
+    ns_b: ['Новий пошук', 'New search', 'Nieuwe zoekactie'],
+    ns_h: ['Почати новий пошук?', 'Start a new search?', 'Een nieuwe zoekactie starten?'],
+    ns_t: ['Прізвища {0} лишаться зі своїми знахідками, але в книгах, які ще не прочитані, їх більше не шукатимемо. Далі впишіть нові прізвища й додайте нові книги. Повернути прізвище в пошук: кнопка ▶ біля нього.', 'The surnames {0} keep their finds, but books not read yet are no longer searched for them. Then type the new surnames and add the new books. To bring a surname back into the search: the ▶ button next to it.', 'De achternamen {0} houden hun vondsten, maar boeken die nog niet gelezen zijn worden er niet meer op doorzocht. Typ daarna de nieuwe achternamen en voeg de nieuwe boeken toe. Een achternaam weer laten zoeken: de knop ▶ ernaast.'],
+    ns_y: ['Почати', 'Start', 'Starten'],
+    ns_done: ['Готово. Впишіть нові прізвища й додайте книги.', 'Done. Type the new surnames and add books.', 'Klaar. Typ de nieuwe achternamen en voeg boeken toe.'],
+    up_git: ['Ця копія зроблена через git. Оновлюйте її командою git pull.', 'This copy was made with git. Update it with git pull.', 'Deze kopie is met git gemaakt. Werk haar bij met git pull.'],
+    up_docker: ['Програма працює в Docker. Оновлюйте образ (docker pull).', 'The program runs in Docker. Update the image (docker pull).', 'Het programma draait in Docker. Werk de image bij (docker pull).'],
+    up_ask_h: ['Оновити до версії {0}?', 'Update to version {0}?', 'Bijwerken naar versie {0}?'],
+    up_ask: ['Програма завантажить нові файли й перезапуститься. Книги, знахідки й моделі лишаються. Пошук, що триває, продовжиться з того ж місця.', 'The program downloads the new files and restarts. Books, finds and models stay. A running search goes on from the same place.', 'Het programma downloadt de nieuwe bestanden en start opnieuw. Boeken, vondsten en modellen blijven. Een lopende zoekactie gaat op dezelfde plek verder.'],
+    up_work_h: ['Оновлюємо…', 'Updating…', 'Bezig met bijwerken…'],
+    up_work: ['Завантажуємо нову версію. Не закривайте вікно.', 'Downloading the new version. Do not close the window.', 'De nieuwe versie wordt gedownload. Sluit het venster niet.'],
+    up_restart: ['Перезапускаємо програму. Вікно відкриється знову саме.', 'Restarting the program. The window opens again by itself.', 'Het programma start opnieuw. Het venster gaat vanzelf weer open.'],
+    qa_h: ['Шукати «{0}» і в прочитаних книгах?', 'Search the books already read for {0} too?', 'Ook de al gelezen boeken doorzoeken op {0}?'],
+    qa_t: ['Прочитаних книг: {0}. «Так»: кожну дочитаємо за новим прізвищем (це швидше, ніж уперше). «Ні»: шукатимемо його лише в книгах, які ще не прочитані. Для окремої книги це можна змінити будь-коли.', 'Books already read: {0}. Yes: each of them is read again for the new surname (faster than the first time). No: it is looked for only in books not read yet. You can change this for a single book at any time.', 'Al gelezen boeken: {0}. Ja: elk boek wordt opnieuw gelezen voor de nieuwe achternaam (sneller dan de eerste keer). Nee: er wordt alleen gezocht in boeken die nog niet gelezen zijn. Voor een afzonderlijk boek kunt u dit altijd wijzigen.'],
+    qa_yes: ['Так, у всіх', 'Yes, in all', 'Ja, in alle'],
+    qa_no: ['Ні, лише в нових', 'No, only in new ones', 'Nee, alleen in nieuwe'],
+    q_newonly: ['Збережено. У прочитаних книгах це прізвище не шукаємо.', 'Saved. The books already read are not searched for this surname.', 'Opgeslagen. In de al gelezen boeken wordt niet op deze achternaam gezocht.'],
+    q_unhold: ['Знову шукати {0} в усіх книгах', 'Look for {0} in all books again', '{0} weer in alle boeken zoeken'],
+    s_off: ['без: {0}', 'without: {0}', 'zonder: {0}'],
+    a_book: ['Прізвища та історія книги', 'Surnames and history of the book', 'Achternamen en geschiedenis van het boek'],
+    a_book_s: ['Прізвища книги', 'Book surnames', 'Achternamen van het boek'],
+    bk_q: ['Прізвища для цієї книги', 'Surnames for this book', 'Achternamen voor dit boek'],
+    bk_q_tip: ['Натисніть прізвище, щоб не шукати його саме в цій книзі. Натисніть ще раз, щоб шукати знову: прочитану книгу дочитаємо за ним.', 'Click a surname to stop looking for it in this book only. Click again to look for it again: a book already read is read once more for it.', 'Klik op een achternaam om die alleen in dit boek niet te zoeken. Klik nogmaals om weer te zoeken: een al gelezen boek wordt er opnieuw voor gelezen.'],
+    bk_held: ['Прізвище з попереднього пошуку: у цій книзі не шукаємо', 'A surname of an earlier search: not looked for in this book', 'Een achternaam van een eerdere zoekactie: in dit boek niet gezocht'],
+    bk_noq: ['Прізвищ ще немає. Впишіть їх на головній.', 'No surnames yet. Type them on the home page.', 'Nog geen achternamen. Typ ze op de startpagina.'],
+    bk_hist: ['Історія', 'History', 'Geschiedenis'],
+    bk_nohist: ['Цю книгу ще не читали.', 'This book has not been read yet.', 'Dit boek is nog niet gelezen.'],
+    h_done: ['знахідок: {0}', 'finds: {0}', 'vondsten: {0}'],
+    h_stopped: ['зупинено', 'stopped', 'gestopt'],
+    h_error: ['помилка', 'error', 'fout'],
+    bk_scans: ['Скани', 'Scans', 'Scans'],
+    bk_clean_t: ['Завантажені сторінки цієї книги можна видалити: знахідки й зображення рядків лишаться.', 'The downloaded pages of this book can be deleted: the finds and the images of the lines stay.', 'De gedownloade pagina\'s van dit boek kunnen worden verwijderd: de vondsten en de afbeeldingen van de regels blijven.'],
+    bk_clean: ['Видалити скани цієї книги', 'Delete the scans of this book', 'Scans van dit boek verwijderen'],
+    bk_clean_h: ['Видалити скани?', 'Delete the scans?', 'Scans verwijderen?'],
     author: ['Автор:', 'Author:', 'Auteur:'],
     boot: ['Запускаємо…', 'Starting…', 'Bezig met starten…'],
     rec: ['Рекомендовано', 'Recommended', 'Aanbevolen'],
@@ -755,8 +847,11 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     fi_book: ['{0} · сторінка {1}', '{0} · page {1}', '{0} · pagina {1}'],
     fi_n: ['Знахідки {0}', 'Finds {0}', 'Vondsten {0}'],
     ad_tip: ['Скани - це фото сторінок метричних книг, сповідних відомостей чи ревізьких казок: файли jpg, png або PDF. Програма читає рукописні книги, писані російською (здебільшого до 1920-х років).', 'Scans are photographs of the pages of parish registers, confession lists or census revisions: jpg, png or PDF files. The program reads handwritten books in Russian (mostly before the 1920s).', 'Scans zijn foto\'s van pagina\'s uit kerkboeken, biechtlijsten of revisielijsten: jpg-, png- of PDF-bestanden. Het programma leest handgeschreven boeken in het Russisch (meestal van vóór de jaren 1920).'],
-    w_lab: ['Посилання на книгу', 'A link to the book', 'Link naar het boek'],
-    w_tip: ['У <button class="link" data-open="wiki">переліку архівів</button> відкрийте свій архів, фонд, опис і справу. На сторінці файлу книги (PDF) скопіюйте адресу з рядка браузера.<br><br>Можна дати й адресу категорії: програма покаже всі її файли.', 'In the <button class="link" data-open="wiki">list of archives</button> open your archive, fond, inventory and file. On the page of the book file (PDF) copy the address from the browser.<br><br>A category address works too: the program shows all its files.', 'Open in de <button class="link" data-open="wiki">lijst met archieven</button> uw archief, het fonds, de inventaris en het dossier. Kopieer op de pagina van het boekbestand (PDF) het adres uit de browser.<br><br>Het adres van een categorie kan ook: het programma toont dan alle bestanden erin.'],
+    w_lab: ['Посилання на книги', 'Links to the books', 'Links naar de boeken'],
+    w_many: ['Посилань може бути кілька: кожне з нового рядка.', 'There can be several links: each on its own line.', 'Het mogen meerdere links zijn: elk op een eigen regel.'],
+    w_step: ['Перевіряємо посилання {0} з {1}…', 'Checking link {0} of {1}…', 'Link {0} van {1} controleren…'],
+    w_bad: ['Не вдалося відкрити посилань: {0}.', 'Links that could not be opened: {0}.', 'Links die niet geopend konden worden: {0}.'],
+    w_tip: ['У <button class="link" data-open="wiki">переліку архівів</button> відкрийте свій архів, фонд, опис і справу. На сторінці файлу книги (PDF) скопіюйте адресу з рядка браузера.<br><br>Можна дати й адресу категорії: програма покаже всі її файли.<br><br>Посилань може бути кілька: кожне з нового рядка.', 'In the <button class="link" data-open="wiki">list of archives</button> open your archive, fond, inventory and file. On the page of the book file (PDF) copy the address from the browser.<br><br>A category address works too: the program shows all its files.<br><br>There can be several links: each on its own line.', 'Open in de <button class="link" data-open="wiki">lijst met archieven</button> uw archief, het fonds, de inventaris en het dossier. Kopieer op de pagina van het boekbestand (PDF) het adres uit de browser.<br><br>Het adres van een categorie kan ook: het programma toont dan alle bestanden erin.<br><br>Het mogen meerdere links zijn: elk op een eigen regel.'],
     fs_lab: ['Номер плівки або посилання на неї', 'The film number or a link to it', 'Het filmnummer of een link ernaar'],
     fs_tip: ['У <button class="link" data-open="fs">каталозі FamilySearch</button> впишіть своє село чи місто, відкрийте книгу і натисніть фотоапарат біля плівки. Скопіюйте адресу з рядка браузера або номер плівки (7-9 цифр).<br><br>Ключ замість фотоапарата: плівку видно лише в читальнях FamilySearch.', 'In the <button class="link" data-open="fs">FamilySearch catalog</button> type your village or town, open the book and click the camera next to the film. Copy the address from the browser, or the film number (7-9 digits).<br><br>A key instead of a camera: the film is visible only in FamilySearch reading rooms.', 'Typ in de <button class="link" data-open="fs">catalogus van FamilySearch</button> uw dorp of stad, open het boek en klik op de camera naast de film. Kopieer het adres uit de browser, of het filmnummer (7-9 cijfers).<br><br>Een sleutel in plaats van een camera: de film is alleen te zien in leeszalen van FamilySearch.'],
     ag_sw: ['Доступ для агента', 'Agent access', 'Toegang voor de agent'],
@@ -777,7 +872,10 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
   var ERR_EN = [[/^Папку не знайдено: /, 'Folder not found: '], [/^У цій папці та в її підпапках немає сканів.*/, 'This folder and its subfolders hold no scans (jpg, png or PDF).'],
     [/^Спершу увійдіть у FamilySearch.*/, 'Sign in to FamilySearch first (step 1).'], [/^Вставте посилання\.$/, 'Paste a link.'], [/^Це не схоже на сесію FamilySearch.*/, 'This does not look like a FamilySearch session. Copy the whole value of the fssessionid row.'],
     [/^FamilySearch не прийняв цю сесію.*/, 'FamilySearch did not accept this session. Sign in on the site again and copy the value anew.'], [/^Спершу перевірте посилання на плівку\.$/, 'Check the film link first.'],
-    [/^Спершу зупиніть.*/, 'Stop it first.'], [/^Відеокарту NVIDIA не знайдено\.$/, 'No NVIDIA graphics card was found.'], [/^Позначте хоча б один файл\.$/, 'Tick at least one file.'], [/^Для входу потрібен браузер.*/, 'Signing in needs the Chrome or Edge browser. Install one of them and try again.']];
+    [/^Спершу зупиніть.*/, 'Stop it first.'], [/^Відеокарту NVIDIA не знайдено\.$/, 'No NVIDIA graphics card was found.'], [/^Позначте хоча б один файл\.$/, 'Tick at least one file.'], [/^Для входу потрібен браузер.*/, 'Signing in needs the Chrome or Edge browser. Install one of them and try again.'],
+    [/^Такої книги немає\.$/, 'No such book.'], [/^Ця копія зроблена через git.*/, 'This copy was made with git: update it with git pull.'], [/^Програма працює в Docker.*/, 'The program runs in Docker: update the image (docker pull).'],
+    [/^У вас уже остання версія \((.*)\)\.$/, 'You already have the latest version ($1).'], [/^Оновлення вже триває\.$/, 'An update is already running.'], [/^Триває встановлення.*/, 'The installation is running. Wait until it ends.'],
+    [/^В архіві немає номера версії\.$/, 'The update archive has no version number.'], [/^В архіві є файл з недозволеним ім'ям: /, 'The update archive holds a file with a name that is not allowed: '], [/^В архіві .*/, 'The update archive is not a DeepHoard archive.']];
 
   
   var LANGS = ['uk', 'en', 'nl'], LOC = ['uk-UA', 'en-US', 'nl-NL'];
@@ -823,12 +921,12 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     return h ? h + ' ' + T('hr') + ' ' + (m % 60) + ' ' + T('min') : m + ' ' + T('min');
   }
   function mb(n) { return n >= 1e9 ? (n / 1e9).toFixed(1).replace('.', LANG === 1 ? '.' : ',') + ' ' + T('gb') : Math.max(1, Math.round(n / 1e6)) + ' ' + T('mb'); }
-  function ask(title, text, yes) {
+  function ask(title, text, yes, no, esc) {
     return new Promise(function (ok) {
-      $('aTitle').textContent = title; $('aText').textContent = text; $('aYes').textContent = yes;
+      $('aTitle').textContent = title; $('aText').textContent = text; $('aYes').textContent = yes; $('aNo').textContent = no || T('cancel');
       var d = $('dAsk'), done = function (v) { d.close(); ok(v); };
-      $('aYes').onclick = function () { done(true); }; $('aNo').onclick = function () { done(false); }; d.oncancel = function () { ok(false); };
-      d.showModal(); $('aNo').focus();
+      $('aYes').onclick = function () { done(true); }; $('aNo').onclick = function () { done(false); }; d.oncancel = function () { ok(esc === undefined ? false : esc); };
+      d.showModal(); (esc === undefined ? $('aNo') : $('aYes')).focus();
     });
   }
   function oops(e) { ask(T('failed'), e.message, T('ok')); }
@@ -858,9 +956,9 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
   }
   function show(v) {
     VIEW = v;
-    ['Boot', 'Lang', 'About', 'Done', 'Setup', 'Model', 'Home', 'Finds', 'Agent', 'Set'].forEach(function (n) { $('v' + n).hidden = n.toLowerCase() !== v; });
+    ['Boot', 'Lang', 'About', 'Done', 'Setup', 'Model', 'Home', 'Finds', 'Agent', 'Set', 'Thanks'].forEach(function (n) { $('v' + n).hidden = n.toLowerCase() !== v; });
     $('main').className = v === 'finds' ? 'wide' : '';
-    var tab = v === 'agent' || v === 'set' ? v : 'home';
+    var tab = v === 'agent' || v === 'set' || v === 'thanks' ? v : 'home';
     [].forEach.call($('nav').children, function (b) { b.className = b.dataset.v === tab ? 'on' : ''; });
     $('scroll').scrollTo(0, 0);
   }
@@ -877,6 +975,7 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     if (VIEW === 'home') renderHome();
     if (VIEW === 'agent') renderAgent();
     if (VIEW === 'set') renderSet();
+    if (VIEW === 'thanks') renderThanks();
     if ($('dAdd').open) renderAdd();
   }
 
@@ -1001,11 +1100,16 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     return '';
   }
   function qMsg(t, bad) { $('qMsg').textContent = t; $('qMsg').style.color = bad ? 'var(--bad)' : 'var(--cand)'; $('qField').className = 'field' + (bad ? ' bad' : ''); }
+  function same(a) { a = a.toLowerCase(); return function (b) { return b.toLowerCase() === a; }; }
   function saveQ(note) {
     qBusy++;
-    api('/api/queries', { queries: Q }).then(function () {
-      var again = S.queue.some(function (x) { return x.status === 'done'; });
-      if (note !== undefined) qMsg(note || (again && note === '' ? T('q_again') : ''), false);
+    // a new surname and books already read: the person says whether those are read again for it
+    var fresh = Q.filter(function (q) { return !S.queries.some(same(q)); }), read = S.queue.filter(function (x) { return x.read; }).length;
+    (fresh.length && read ? ask(T('qa_h', fresh.join(', ')), T('qa_t', nf.format(read)), T('qa_yes'), T('qa_no'), null) : Promise.resolve(true)).then(function (old) {
+      if (old === null) { Q = Q.filter(function (q) { return S.queries.some(same(q)); }); delete cache.qChips; return; }   // Esc: the surname is not added
+      return api('/api/queries', { queries: Q, old: old }).then(function () {
+        if (note !== undefined) qMsg(note || (fresh.length && read && note === '' ? T(old ? 'q_again' : 'q_newonly') : ''), false);
+      });
     }).catch(function (e) { qMsg(e.message, true); }).then(function () { qBusy--; return pull(); });
   }
   function addQuery() {
@@ -1027,12 +1131,21 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
   function renderQ() {
     put('qChips', Q.map(function (q, i) {
       var n = S && S.found[q] ? S.found[q][0] : 0, any = S && S.found[q] && S.found[q][1];
-      return '<span class="chip' + (any ? ' has' : '') + '" data-q="' + esc(q) + '">' + esc(q) + (any ? '<b class="cnt num">' + n + '</b>' : '') + '<button data-i="' + i + '" aria-label="' + esc(T('q_rm', q)) + '">✕</button></span>';
+      var hold = S && S.hold.some(same(q));
+      return '<span class="chip' + (any ? ' has' : '') + (hold ? ' hold' : '') + '" data-q="' + esc(q) + '"><span class="nm">' + esc(q) + '</span>' + (any ? '<b class="cnt num">' + n + '</b>' : '') +
+        (hold ? '<button data-h="' + esc(q) + '" title="' + esc(T('q_unhold', q)) + '" aria-label="' + esc(T('q_unhold', q)) + '">▶︎</button>' : '') +
+        '<button data-i="' + i + '" aria-label="' + esc(T('q_rm', q)) + '">✕</button></span>';
     }).join(''));
     $('qIn').placeholder = T(Q.length ? 'q_ph2' : 'q_ph');
   }
   $('qField').onclick = function (e) {
-    var b = e.target.closest('button[data-i]'), c = e.target.closest('.chip.has');
+    var b = e.target.closest('button[data-i]'), c = e.target.closest('.chip.has'), h = e.target.closest('button[data-h]');
+    if (h) {
+      var on = S.hold.filter(function (x) { return !same(x)(h.dataset.h); });
+      if (on.length === S.hold.length) on.push(h.dataset.h);
+      h.disabled = true;
+      return api('/api/hold', { hold: on }).then(pull).catch(oops);
+    }
     if (b) { Q.splice(+b.dataset.i, 1); renderQ(); saveQ(); }
     else if (c) return openFinds('', c.dataset.q);
     $('qIn').focus();
@@ -1070,7 +1183,7 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
       stage(T('r_1'), p.cut, N, act === 'cut') + stage(T('r_2'), p.seg, N, act === 'seg') + stage(T('r_3'), p.read, N, act === 'read')) +
       '</div></div>' +
       '<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:18px"><div class="seg" data-pow>' + powHtml() + '</div><span class="hint" tabindex="0">?<span class="tip">' + esc(powText()) + '<br><br>' + esc(T('r_note')) + '</span></span><span class="sp"></span>' +
-      '<button class="btn" data-a="stop" data-id="' + j.id + '"' + (stop ? ' disabled' : '') + '>' + T('a_stop') + '</button></div></div>';
+      '<button class="btn ghost" data-a="book" data-id="' + j.id + '">' + T('a_book_s') + '</button><button class="btn" data-a="stop" data-id="' + j.id + '"' + (stop ? ' disabled' : '') + '>' + T('a_stop') + '</button></div></div>';
   }
   // a book that is being downloaded and nothing is searched meanwhile: the same big card, the download as its first stage
   function dlHtml(x) {
@@ -1096,7 +1209,13 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     if (x.status === 'done') return T('s_done');
     if (x.status === 'stopped') return x.progress.pct >= 99.5 ? T('s_stopped0') : T('s_stopped', Math.floor(x.progress.pct));
     if (x.status === 'error') return T('s_error');
-    return S.queries.length ? T('s_queued') : T('s_noq');
+    return (x.queries || S.queries).length ? T('s_queued') : T('s_noq');
+  }
+  // the surnames of the list this book is not searched for
+  function offText(x) {
+    var off = x.queries ? S.queries.filter(function (q) { return !x.queries.some(same(q)); }) : [];
+    if (!off.length) return '';
+    return ' · ' + T('s_off', off.slice(0, 3).join(', ') + (off.length > 3 ? ' +' + (off.length - 3) : ''));
   }
   function rowHtml(x, movable, first, last) {
     var lv = live(x), a = '', d = x.download, pct = lv && d && d.total ? Math.min(100, 100 * (d.done || 0) / d.total) : 0;
@@ -1104,10 +1223,11 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     if (x.status === 'stopped' || x.status === 'error') a += '<button class="btn sm" data-a="run" data-id="' + x.id + '">' + T(x.status === 'error' && x.phase === 'search' ? 'retry' : 'a_resume') + '</button>';
     if (lv || x.status === 'queued') a += '<button class="btn sm" data-a="stop" data-id="' + x.id + '"' + (x.status === 'stopping' ? ' disabled' : '') + '>' + T('a_stop') + '</button>';
     if (movable) a += '<button class="btn sm ico ghost" data-a="up" data-id="' + x.id + '" title="' + T('a_up') + '" aria-label="' + T('a_up') + '"' + (first ? ' disabled' : '') + '>▲</button><button class="btn sm ico ghost" data-a="down" data-id="' + x.id + '" title="' + T('a_down') + '" aria-label="' + T('a_down') + '"' + (last ? ' disabled' : '') + '>▼</button>';
+    a += '<button class="btn sm ico ghost" data-a="book" data-id="' + x.id + '" title="' + T('a_book') + '" aria-label="' + T('a_book') + '">⋯</button>';
     if (!lv) a += '<button class="btn sm ico ghost danger" data-a="delete" data-id="' + x.id + '" title="' + T('a_del') + '" aria-label="' + T('a_del') + '">✕</button>';
     var st = lv ? 'live' : x.status === 'new' ? 'queued' : x.status;
     var h = '<div class="row' + (movable ? '' : ' fixed') + '"' + (movable ? ' draggable="true"' : '') + ' data-row="' + x.id + '">' + (movable ? '<span class="grip" aria-hidden="true">⋮⋮</span>' : '') +
-      '<span class="st ' + st + '"></span><div class="t"><b>' + esc(x.name) + '</b><span class="muted small">' + T('k_' + x.kind) + ' · ' + esc(statusText(x)) + '</span>' +
+      '<span class="st ' + st + '"></span><div class="t"><b>' + esc(x.name) + '</b><span class="muted small">' + T('k_' + x.kind) + ' · ' + esc(statusText(x) + offText(x)) + '</span>' +
       (lv && d ? '<div class="bar" style="margin-top:8px"><i style="width:' + pct.toFixed(1) + '%"></i></div>' : '') + '</div><div class="acts">' + a + '</div></div>';
     if (x.status === 'error') h += '<div class="err small" style="margin-top:4px">' + (x.phase === 'download' ? esc(x.error) : (x.hint === 'vram' || x.hint === 'ram' ? esc(T('e_' + x.hint)) + '<details>' : T('e_search') + '<button class="link" data-open="contact">' + T('e_write') + '</button>.<details>') + '<summary>' + T('details') + '</summary><pre>' + esc(x.error) + '</pre></details>') + '</div>';
     return h;
@@ -1131,6 +1251,8 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
   function renderHome() {
     if (!qBusy && document.activeElement !== $('qIn') || Q === null) { Q = S.queries.slice(); }
     renderQ();
+    put('hUp', bannerHtml());
+    $('newBtn').hidden = !(S.queue.some(function (x) { return x.status === 'done'; }) && active().length);
     if (DRAG) return;
     var q = S.queue, run = bigOne();
     var wait = waiting(), done = q.filter(function (x) { return x.status === 'done'; });
@@ -1142,6 +1264,13 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
       : !q.length ? '<div class="empty"><h2>' + T('b_empty_h') + '</h2><p class="lead">' + T('b_empty') + '</p></div>' : '');
   }
   $('allBtn').onclick = function () { openFinds(); };
+  // a new search: the surnames of now keep their finds and are not looked for in the books that come next
+  function active() { return S.queries.filter(function (q) { return !S.hold.some(same(q)); }); }
+  $('newBtn').onclick = function () {
+    ask(T('ns_h'), T('ns_t', active().join(', ')), T('ns_y')).then(function (y) {
+      if (y) api('/api/hold', { hold: S.queries }).then(pull).then(function () { qMsg(T('ns_done'), false); $('qIn').focus(); }).catch(oops);
+    });
+  };
   document.addEventListener('click', function (e) {
     if (!e.target.closest('[data-log]')) return;
     $('lgText').textContent = '…'; $('lgCopy').textContent = T('ag_copy'); $('dLog').showModal();
@@ -1163,6 +1292,7 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     if (a === 'all') return openFinds();
     if (id && !x) return pull();
     if (a === 'open') return openFinds(id);
+    if (a === 'book') return openBook(id);
     if (a === 'up' || a === 'down') {
       var ids = waiting().map(function (w) { return w.id; }), i = ids.indexOf(id), k = i + (a === 'up' ? -1 : 1);
       if (i < 0 || k < 0 || k >= ids.length) return;
@@ -1265,19 +1395,41 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     $('wGo').disabled = !on.length;
     $('wSum').textContent = on.length ? T('w_sel', on.length, mb(size)) : T('w_pick');
   }
+  function wLinks() {                                // one link per line; pasted in one line they still part at "http"
+    var seen = {};
+    return $('wUrl').value.split(/[\r\n]+|\s*(?=https?:\/\/)/).map(function (x) { return x.trim(); })
+      .filter(function (x) { return x && !seen[x] && (seen[x] = 1); });
+  }
+  function wGrow() { var a = $('wUrl'); a.style.height = 'auto'; a.style.height = Math.min(220, a.scrollHeight + 3) + 'px'; }
   $('wCheck').onclick = function () {
-    var b = this; b.disabled = true; $('wRes').hidden = true; gMsg('wMsg', T('w_checking'), false);
-    api('/api/book/check', { kind: 'wiki', url: $('wUrl').value }).then(function (d) {
-      WF = d.files; gMsg('wMsg', d.files.length === 1 ? T('w_one') : T('w_n', d.files.length), false);
+    var b = this, links = wLinks(), files = [], have = {}, bad = [], i = 0;
+    b.disabled = true; $('wRes').hidden = true; $('wBad').hidden = true;
+    function done() {
+      b.disabled = false;
+      if (bad.length) {
+        $('wBad').innerHTML = (links.length > 1 ? esc(T('w_bad', bad.length)) + '<br>' : '') + bad.map(function (x) { return (links.length > 1 ? esc(x.url) + ': ' : '') + esc(x.why); }).join('<br>');
+        $('wBad').hidden = false;
+      }
+      if (!files.length) return gMsg('wMsg', '', false);
+      WF = files; gMsg('wMsg', files.length === 1 ? T('w_one') : T('w_n', files.length), false);
       $('wFiles').innerHTML = WF.map(function (f, i) { return '<label><input type="checkbox" value="' + i + '" checked><span>' + esc(f.title) + '</span><small class="muted num">' + (f.pdf ? 'PDF, ' : '') + mb(f.size) + '</small></label>'; }).join('');
       $('wRes').hidden = false; wSum();
-    }).catch(function (e) { gMsg('wMsg', e.message, true); }).then(function () { b.disabled = false; });
+    }
+    (function next() {                               // one after another: one connection to Wikimedia at a time
+      if (i >= Math.max(links.length, 1)) return done();
+      var url = links[i++] || '';
+      gMsg('wMsg', links.length > 1 ? T('w_step', i, links.length) : T('w_checking'), false);
+      api('/api/book/check', { kind: 'wiki', url: url }).then(function (d) {
+        d.files.forEach(function (f) { if (!have[f.url]) { have[f.url] = 1; files.push(f); } });
+      }).catch(function (e) { bad.push({ url: url, why: e.message }); }).then(next);
+    })();
   };
   $('wFiles').onchange = wSum;
-  $('wUrl').onkeydown = function (e) { if (e.key === 'Enter') $('wCheck').click(); };
+  $('wUrl').onkeydown = function (e) { if (e.key === 'Enter' && !e.shiftKey && wLinks().length < 2 && this.value.indexOf('\n') < 0) { e.preventDefault(); $('wCheck').click(); } };
+  $('wUrl').oninput = wGrow;
   $('wGo').onclick = function () {
     var urls = [].filter.call($('wFiles').querySelectorAll('input'), function (i) { return i.checked; }).map(function (i) { return WF[+i.value].url; });
-    api('/api/book/add', { kind: 'wiki', files: urls }).then(function () { $('wRes').hidden = true; $('wUrl').value = ''; return added(); })
+    api('/api/book/add', { kind: 'wiki', files: urls }).then(function () { $('wRes').hidden = true; $('wBad').hidden = true; $('wUrl').value = ''; wGrow(); return added(); })
       .catch(function (e) { gMsg('wMsg', e.message, true); });
   };
   // FamilySearch
@@ -1406,9 +1558,101 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     navigator.clipboard.writeText($('agPrompt').textContent).then(function () { c.textContent = T('copied'); setTimeout(function () { delete cache.agBox; renderAgent(); }, 1500); }).catch(function () {});
   };
 
+  // ------------------------------------------------------------ one book: its surnames, history, scans
+  var BK = null;
+  function when(t) { try { return new Date(t * 1000).toLocaleString(LOC[LANG], { dateStyle: 'short', timeStyle: 'short' }); } catch (e) { return ''; } }
+  function renderBook(d) {
+    BK = d;
+    $('bkT').textContent = d.name; $('bkP').textContent = d.path || '';
+    $('bkQ').innerHTML = d.surnames.length ? d.surnames.map(function (q) {
+      var held = d.hold.some(same(q)), off = held || d.skip.some(same(q));
+      return '<button class="qc' + (off ? ' off' : '') + '" data-q="' + esc(q) + '" aria-pressed="' + !off + '"' + (held ? ' disabled title="' + esc(T('bk_held')) + '"' : '') + '>' + esc(q) + '</button>';
+    }).join('') : '<span class="muted">' + T('bk_noq') + '</span>';
+    $('bkH').innerHTML = d.runs.length ? '<table class="hist">' + d.runs.map(function (r) {
+      return '<tr><td class="num muted">' + esc(when(r.t1)) + '</td><td>' + esc(r.surnames.join(', ')) + '</td><td class="num">' +
+        (r.status === 'done' ? T('h_done', nf.format(r.sure || 0)) : T(r.status === 'error' ? 'h_error' : 'h_stopped')) + ' · ' + dur(r.t1 - r.t0) + '</td></tr>';
+    }).join('') + '</table>' : '<p class="muted">' + T('bk_nohist') + '</p>';
+    $('bkCleanBox').hidden = !d.can_clean;
+  }
+  function openBook(id, keep) {
+    return api('/api/book?id=' + encodeURIComponent(id)).then(function (d) { renderBook(d); if (!keep && !$('dBook').open) { $('dBook').showModal(); $('bkNo').focus(); } }).catch(oops);
+  }
+  $('bkNo').onclick = function () { $('dBook').close(); };
+  $('bkQ').onclick = function (e) {
+    var b = e.target.closest('.qc'); if (!b || b.disabled || !BK) return;
+    var q = b.dataset.q, skip = BK.skip.filter(function (x) { return !same(x)(q); });
+    if (skip.length === BK.skip.length) skip.push(q);
+    b.disabled = true;
+    api('/api/skip', { id: BK.id, skip: skip }).then(function () { pull(); return openBook(BK.id, true); }).catch(oops);
+  };
+  $('bkClean').onclick = function () {
+    var id = BK.id;
+    ask(T('bk_clean_h'), T('bk_clean_t'), T('bk_clean')).then(function (y) {
+      if (y) api('/api/clean', { id: id }).then(function (r) { if (r && r.ok === false) oops(new Error(T('bk_clean_no'))); pull(); return openBook(id, true); }).catch(oops);
+    });
+  };
+
+  // ------------------------------------------------------------ version and update (only by the button), thanks
+  var V0 = '', UPD = 0;
+  // what is new in the version on offer, and the button that takes it (or says how, for a copy made with git or Docker)
+  function upNew(u) {
+    var n = u.notes || {}, list = (n[LANGS[LANG]] || []).length ? n[LANGS[LANG]] : (n.en || []).length ? n.en : n.uk || [];
+    return (list.length ? '<ul class="rules">' + list.slice(0, 4).map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>' : '') +
+      (u.status === 'done' ? '<p class="small" style="margin-top:8px">' + T('up_done') + '</p>' : u.how !== 'zip' ? '<p class="small muted" style="margin-top:8px">' + T('up_' + u.how) + '</p>' : '');
+  }
+  function upGo(u) {
+    return u.status === 'done' ? '<button class="btn primary sm" data-up="restart">' + T('up_restart_b') + '</button>'
+      : u.how === 'zip' ? '<button class="btn primary sm" data-up="apply">' + T('up_go') + '</button>' : '';
+  }
+  // the offer on the home page, until the person takes it or puts it off
+  function bannerHtml() {
+    var u = S.update;
+    if (!u.newer || u.later === u.latest && u.status !== 'done') return '';
+    return '<div class="upd"><div class="head"><b>' + esc(T('up_new', u.latest)) + '</b><span class="sp"></span>' + upGo(u) +
+      (u.status === 'done' ? '' : '<button class="btn sm ghost" data-up="later">' + T('up_later') + '</button>') + '</div>' + upNew(u) +
+      '<p class="small" style="margin-top:8px"><button class="link" data-open="changes">' + T('up_changes') + '</button></p></div>';
+  }
+  function upHtml() {
+    var u = S.update, h = '<p>' + T('up_ver', '<b class="num">' + esc(u.version) + '</b>') + '</p>';
+    if (u.status === 'error' && u.error) h += '<p class="small" style="margin-top:8px;color:var(--bad)">' + esc(u.error) + '</p>';
+    else if (u.latest) h += '<p style="margin-top:8px">' + (u.newer ? '<b>' + esc(T('up_new', u.latest)) + '</b>' : T('up_last')) + '</p>' + (u.newer ? upNew(u) : '');
+    h += '<div class="line">' + (u.newer ? upGo(u) : '') +
+      '<button class="btn sm" data-up="check"' + (u.status === 'check' ? ' disabled' : '') + '>' + T(u.status === 'check' ? 'up_checking' : 'up_check') + '</button>' +
+      '<button class="link" data-open="changes">' + T('up_changes') + '</button></div>';
+    return h + '<p class="small muted" style="margin-top:10px">' + T('up_note') + '</p>';
+  }
+  function cover(h, t) { $('offH').textContent = h; $('offT').textContent = t; $('off').hidden = false; }
+  function upFail(x) { UPD = 0; $('off').hidden = true; $('offH').textContent = T('off_h'); oops(x); pull(); }
+  function upClick(e) {
+    var b = e.target.closest('[data-up]'); if (!b) return;
+    var a = b.dataset.up;
+    b.disabled = true;
+    if (a === 'check') return api('/api/update/check', {}).then(pull, function (x) { oops(x); return pull(); });
+    if (a === 'later') return api('/api/update/later', { version: S.update.latest }).then(pull).catch(oops);
+    if (a === 'restart') { UPD = Date.now(); cover(T('up_work_h'), T('up_restart')); return api('/api/restart', {}).catch(upFail); }
+    ask(T('up_ask_h', S.update.latest), T('up_ask'), T('up_go')).then(function (y) {
+      if (!y) { delete cache.seUp; delete cache.hUp; return render(); }
+      UPD = Date.now(); cover(T('up_work_h'), T('up_work'));
+      api('/api/update/apply', {}).then(function () { $('offT').textContent = T('up_restart'); return api('/api/restart', {}); }).catch(upFail);
+    });
+  }
+  $('seUp').onclick = upClick; $('hUp').onclick = upClick;
+  var CRED = null;
+  function whoHtml(list, at) {
+    return list.map(function (c, i) {
+      var w = c.what || [];
+      return '<div class="who"><b>' + esc(c.name) + '</b>' + (c.nick ? ' <span class="muted">' + esc(c.nick) + '</span>' : '') +
+        (c.url ? ' · <button class="link small" data-open="credit:' + (at + i) + '">' + T('th_open') + '</button>' : '') + '<p class="muted">' + esc(w[LANG] || w[1] || w[0] || '') + '</p></div>';
+    }).join('');
+  }
+  function renderThanks() {
+    if (!CRED) { CRED = { people: [], projects: [] }; api('/api/credits').then(function (d) { CRED = { people: d.people || [], projects: d.projects || [] }; if (VIEW === 'thanks') renderThanks(); }).catch(function () { CRED = null; }); }
+    put('thPeople', whoHtml(CRED.people, 0)); put('thProj', whoHtml(CRED.projects, CRED.people.length));
+  }
+
   // ------------------------------------------------------------ settings, links, quit
   $('seLean').onchange = function () { api('/api/lean', { on: this.checked }).then(pull).catch(oops); };
-  function renderSet() { $('seLean').checked = S.lean; $('seLean').setAttribute('aria-label', T('se_lean')); put('seDev', devHtml()); put('sePow', powHtml()); $('sePowT').textContent = powText(); put('seFs', S.fs === 'out' ? '<button class="btn sm" data-fs="paste">' + T('fs_in') + '</button>' : fsHtml()); }
+  function renderSet() { $('seLean').checked = S.lean; $('seLean').setAttribute('aria-label', T('se_lean')); put('seDev', devHtml()); put('sePow', powHtml()); $('sePowT').textContent = powText(); put('seFs', S.fs === 'out' ? '<button class="btn sm" data-fs="paste">' + T('fs_in') + '</button>' : fsHtml()); put('seUp', upHtml()); }
   $('sePow').onclick = powClick;
   $('seLang').onclick = function (e) { var b = e.target.closest('[data-lang]'); if (b) api('/api/lang', { lang: b.dataset.lang }).then(pull); };
   $('seQuit').onclick = function () {
@@ -1423,11 +1667,19 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     if (o) api('/api/open', { what: o.dataset.open }).then(function (d) { if (d.url) $('seLink').textContent = d.url; }).catch(function () {});
     if (v && S && !v.disabled) { var f = forced(); show(v.dataset.v === 'home' && f ? f : v.dataset.v); render(); }
   });
-  window.addEventListener('beforeunload', function (e) { if (!off && busy()) { e.preventDefault(); e.returnValue = ''; } });
+  window.addEventListener('beforeunload', function (e) { if (!off && !UPD && busy()) { e.preventDefault(); e.returnValue = ''; } });
 
   function pull() {
-    return api('/api/state').then(function (d) { S = d; lost = 0; $('off').hidden = true; render(); })
-      .catch(function () { if (++lost >= 3 && !off) { $('offT').textContent = T('off_lost'); $('off').hidden = false; } });
+    return api('/api/state').then(function (d) {
+      if (!V0) V0 = d.update.version;
+      if (d.update.version !== V0) { UPD = UPD || 1; return location.reload(); }      // the program was updated: the new page
+      S = d; lost = 0;
+      if (!UPD) $('off').hidden = true;
+      render();
+    }).catch(function () {
+      if (UPD && Date.now() - UPD < 120000) return;                                   // it is restarting
+      if (++lost >= 3 && !off) { UPD = 0; $('offH').textContent = T('off_h'); $('offT').textContent = T('off_lost'); $('off').hidden = false; }
+    });
   }
   setLang('uk'); show('boot'); pull(); setInterval(function () { if (!off) pull(); }, 2000);
   // a window in the background is slowed down by the system: refresh at once when the person comes back

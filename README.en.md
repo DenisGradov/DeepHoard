@@ -50,6 +50,10 @@ you have an AI agent (Claude, Codex and others), you can hand the whole job to i
 - Shows the crop of the line with the place marked, opens the whole page and the original on its site.
 - Remembers where it stopped: you can switch the computer off and go on later.
 - Keeps all finds in a table that opens in Excel.
+- Surnames can be changed at any time: a new surname is looked for in the books already read too, or only in new
+  ones, as you choose; a surname can be switched off for a single book. "New search" starts other surnames in other
+  books, the earlier finds stay.
+- Shows its version, tells you about a new one and updates with one button.
 - Languages: Ukrainian, English, Dutch.
 
 It is a search, not a transcription: a find is a candidate that has to be checked by eye on the image.
@@ -69,8 +73,11 @@ Windows 10 or 11.
 4. If Windows shows a blue "Windows protected your PC" window, press "More info", then "Run anyway".
 5. In the program's window press "Install" and wait until it ends.
 
-From then on the **DeepHoard** icon on the desktop opens the program. To update: download the new archive and unpack
-it over the old folder.
+From then on the **DeepHoard** icon on the desktop opens the program. To update: in the program,
+Settings → Check for updates → Update (nothing updates by itself; what changed is in
+[CHANGELOG.md](CHANGELOG.md)). If your version has no such button yet (2.0): download
+[update.bat](https://github.com/DenisGradov/DeepHoard/raw/main/update.bat) and double-click it. It finds the
+program folder and updates it; your books, finds and models stay.
 
 ### Mac with an Apple chip
 
@@ -88,7 +95,7 @@ chip see [Docker](#docker).
 4. In the program's window press "Install" and wait until it ends.
 
 From then on **DeepHoard** in Launchpad or in the Applications folder opens the program. To update: the same line
-again; the downloaded models and your searches stay.
+again; the downloaded models and your searches stay. Or in the program: Settings → Update.
 
 ### Linux
 
@@ -105,7 +112,8 @@ Tested on Ubuntu. `curl` is needed (on Ubuntu: `sudo apt install curl`).
 
 From then on **DeepHoard** in the applications menu, or the command `~/DeepHoard/start.sh`, opens the program. To
 update: the same line again. On a server without a screen the program prints an address with a key and explains how
-to open it from your own computer.
+to open it from your own computer. How to rent a server with a graphics card and work on it, step by step:
+[docs/server.md](docs/server.md).
 
 ### Docker
 
@@ -145,6 +153,7 @@ To stop: Ctrl+C in the terminal. To start again: the second command. The models 
 2. Press "Add books" and choose the source: a folder on the computer, a Wikimedia Commons link or a FamilySearch film.
 3. Wait: the program shows the stage and the time left. You can pause it or lower the load.
 4. Open "Finds" and check every one of them on the image.
+5. The "⋯" button in the line of a book: which surnames it is searched for, when it was read, deleting its scans.
 
 About FamilySearch: its terms forbid automated downloading. The program warns about the risk for the account and
 does not start without your consent; it never sees your password.
@@ -171,6 +180,8 @@ numbers, the method and the limitations: [the page for developers](docs/develope
 
 - The scans, the surnames and the finds never leave your computer. The internet is needed only to download the models
   and the books.
+- Once a day the program asks GitHub whether a new version is out (one request, none of your data). To switch it
+  off: the environment variable `DEEPHOARD_NO_UPDATE_CHECK=1`. It installs nothing by itself.
 - The page of the program answers only to the window the program itself opened.
 - The code is open; the models are checked against their checksums.
 
@@ -262,7 +273,12 @@ send that text.
 - The YeniseiGovReports-HWR line dataset, used in fine-tuning.
 - The [FamilySearch](https://www.familysearch.org) volunteer index, the source of all training labels and of the
   test truth.
-- Myroslav Holyak ([vbhjckfd](https://github.com/vbhjckfd)): the Apple Silicon (MPS) port and the Makefile.
+- Myroslav Holyak ([vbhjckfd](https://github.com/vbhjckfd)): the Apple Silicon (MPS) port, the Makefile, the start
+  without a window for an agent.
+- Dariia Vozna ([dariia_vozna](https://www.threads.com/@dariia_vozna)): the patch that the surnames for a single
+  book grew from.
+- Kostiantyn Shchypanov ([sh_kostya_v](https://www.threads.com/@sh_kostya_v)): the idea of New search.
+- The full list is in the program too, on the Thanks tab.
 - Ideas were reviewed with several AI assistants during development.
 
 ## Licence
