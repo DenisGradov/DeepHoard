@@ -369,7 +369,7 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     </div>
 
     <div class="sect" style="margin-top:22px">
-      <div class="head"><h2 data-t="b_h"></h2><span class="sp"></span><button class="btn sm ghost" id="allBtn" data-t="b_all" hidden></button><button class="btn sm ghost" id="tblBtn" data-open="finds" data-t="b_table" hidden></button><button class="btn primary" id="addBtn" data-t="b_add"></button></div>
+      <div class="head"><h2 data-t="b_h"></h2><span class="sp"></span><button class="btn sm ghost" id="allBtn" data-t="b_all" hidden></button><button class="btn sm ghost" id="tblBtn" data-open="finds" data-t="b_table" hidden></button><button class="btn sm ghost" id="rsBtn" data-t="rs_b" hidden></button><button class="btn primary" id="addBtn" data-t="b_add"></button></div>
       <div id="bRun"></div>
       <div id="bQueue"></div>
       <div id="bDone"></div>
@@ -535,6 +535,12 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     up_changes: ['Що змінилося (GitHub)', 'What changed (GitHub)', 'Wat is er veranderd (GitHub)'],
     up_note: ['Програма раз на день сама дивиться, чи вийшла нова версія. Ставить її лише коли ви натиснете «Оновити».', 'Once a day the program looks whether a new version is out. It installs it only when you press Update.', 'Eén keer per dag kijkt het programma of er een nieuwe versie is. Die wordt alleen geïnstalleerd als u op Bijwerken klikt.'],
     bk_clean_no: ['Скани цієї книги зараз не можна видалити: вона ще читається або їх уже немає.', 'The scans of this book cannot be deleted now: it is still being read, or they are already gone.', 'De scans van dit boek kunnen nu niet worden verwijderd: het wordt nog gelezen of ze zijn al weg.'],
+    rs_b: ['Перевірити папки', 'Check folders', 'Mappen nakijken'],
+    rs_tip: ['Подивитись, чи з\'явились нові книги в папках, які ви вже додавали. Прочитане не перечитується.', 'Look whether new books appeared in the folders you added before. Nothing read is read again.', 'Kijken of er nieuwe boeken zijn in de mappen die u eerder toevoegde. Wat gelezen is, wordt niet opnieuw gelezen.'],
+    rs_h: ['Папки перевірено', 'Folders checked', 'Mappen nagekeken'],
+    rs_none: ['Нових книг і нових сканів у ваших папках немає.', 'There are no new books and no new scans in your folders.', 'Er zijn geen nieuwe boeken en geen nieuwe scans in uw mappen.'],
+    rs_found: ['Нових книг: {0}. Книг, у яких додалися скани: {1}. Вони вже в черзі.', 'New books: {0}. Books that got more scans: {1}. They are in the queue.', 'Nieuwe boeken: {0}. Boeken met extra scans: {1}. Ze staan in de wachtrij.'],
+    rs_gone: [' Папок, яких уже немає на місці: {0}.', ' Folders that are no longer there: {0}.', ' Mappen die er niet meer zijn: {0}.'],
     up_later: ['Пізніше', 'Later', 'Later'],
     up_restart_b: ['Перезапустити', 'Restart', 'Opnieuw starten'],
     up_done: ['Нову версію завантажено. Перезапустіть програму.', 'The new version is downloaded. Restart the program.', 'De nieuwe versie is gedownload. Start het programma opnieuw.'],
@@ -1252,6 +1258,7 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     if (!qBusy && document.activeElement !== $('qIn') || Q === null) { Q = S.queries.slice(); }
     renderQ();
     put('hUp', bannerHtml());
+    $('rsBtn').hidden = !S.folders; $('rsBtn').title = T('rs_tip');
     $('newBtn').hidden = !(S.queue.some(function (x) { return x.status === 'done'; }) && active().length);
     if (DRAG) return;
     var q = S.queue, run = bigOne();
@@ -1264,6 +1271,14 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
       : !q.length ? '<div class="empty"><h2>' + T('b_empty_h') + '</h2><p class="lead">' + T('b_empty') + '</p></div>' : '');
   }
   $('allBtn').onclick = function () { openFinds(); };
+  // the folders added before are looked through for new books
+  $('rsBtn').onclick = function () {
+    var b = $('rsBtn'); b.disabled = true;
+    api('/api/rescan', {}).then(function (r) {
+      var t = (r.new || r.grown ? T('rs_found', nf.format(r.new), nf.format(r.grown)) : T('rs_none')) + (r.gone ? T('rs_gone', nf.format(r.gone)) : '');
+      pull(); return ask(T('rs_h'), t, T('ok'));
+    }).catch(oops).then(function () { b.disabled = false; });
+  };
   // a new search: the surnames of now keep their finds and are not looked for in the books that come next
   function active() { return S.queries.filter(function (q) { return !S.hold.some(same(q)); }); }
   $('newBtn').onclick = function () {

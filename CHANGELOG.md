@@ -12,6 +12,7 @@ The program shows when a new version is out and installs it only when you press 
 - Нове прізвище: ви обираєте, чи шукати його і в уже прочитаних книгах.
 - «Новий пошук»: інші прізвища в інших книгах, попередні знахідки лишаються.
 - Історія кожної книги: коли і за якими прізвищами її читали.
+- «Перевірити папки»: нові книги в папках, які ви вже додавали, одним натиском; прочитане не перечитується.
 - Скани однієї книги можна видалити окремо.
 - Програма показує версію, сама повідомляє про нову й оновлюється кнопкою.
 - Вкладка «Подяки».
@@ -23,6 +24,7 @@ The program shows when a new version is out and installs it only when you press 
 - A new surname: you choose whether the books already read are searched for it too.
 - New search: other surnames in other books, the earlier finds stay.
 - The history of every book: when and for which surnames it was read.
+- Check folders: new books in the folders you added before, with one press; nothing read is read again.
 - The scans of a single book can be deleted.
 - The program shows its version, tells you about a new one and updates with one button.
 - A Thanks tab.

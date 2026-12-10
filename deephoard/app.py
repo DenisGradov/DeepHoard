@@ -957,6 +957,47 @@ def wanted(x: dict) -> list[str]:
     return [q for q in surnames() if q.lower() not in off and (q.lower() not in hold or q.lower() in had)]
 
 
+def folders() -> list[str]:
+    """The folders the person added books from: looked through again for new books by one button."""
+    return [str(f) for f in (SETTINGS.get("folders") or [])]
+
+
+def remember_folder(path: str) -> None:
+    try:
+        f = str(Path(path).expanduser().resolve())
+    except OSError:
+        return
+    if f not in folders():
+        SETTINGS.set("folders", (folders() + [f])[-200:])
+
+
+def add_folder(path: str) -> list[dict]:
+    out = JOBS.add(path)
+    remember_folder(path)
+    return out
+
+
+def rescan_folders() -> dict:
+    """Look through the folders added before: new books go into the list, a book that got more scans is read on.
+    Nothing already read is read again."""
+    before = {i: int(j.get("total") or 0) for i, j in JOBS.jobs.items()}
+    seen, gone, new, grown = 0, 0, set(), set()
+    for f in folders():
+        if not Path(f).is_dir():
+            gone += 1
+            continue
+        seen += 1
+        try:
+            for j in JOBS.add(f, quiet=True):
+                if j["id"] not in before:
+                    new.add(j["id"])
+                elif int(j.get("total") or 0) > before[j["id"]] and j["status"] == "queued":
+                    grown.add(j["id"])
+        except ValueError:
+            pass                                      # the folder is empty now
+    return {"folders": seen, "gone": gone, "new": len(new), "grown": len(grown)}
+
+
 def any_item(iid: str) -> dict:
     x = JOBS.jobs.get(iid) or BOOKS.items.get(iid)
     if not x:
@@ -1109,8 +1150,9 @@ class Jobs:
     def dir(job: dict) -> Path:
         return JOBS_DIR / job["id"]
 
-    def add(self, path: str, name: str = "", order: float | None = None, book: str = "") -> list[dict]:
-        """Put a folder of scans (or a folder of such folders, or PDF files) into the list."""
+    def add(self, path: str, name: str = "", order: float | None = None, book: str = "", quiet: bool = False) -> list[dict]:
+        """Put a folder of scans (or a folder of such folders, or PDF files) into the list. quiet: a look for new
+        books in a folder added before; a book the person stopped stays stopped."""
         root = Path(path).expanduser()
         if not path.strip() or not root.is_dir():
             raise ValueError("Папку не знайдено: " + path)
@@ -1140,7 +1182,7 @@ class Jobs:
                         j.update(total=total, cut=cut, pages=str(d))
                     j.update(queries=wanted(j))
                     self.cache.pop(jid, None)
-                    again = j["status"] in ("new", "stopped", "error") or (j["status"] == "done" and (grew or self.pending(j)))
+                    again = j["status"] == "done" and (grew or self.pending(j)) or not quiet and j["status"] in ("new", "stopped", "error")
                 else:
                     j = {"id": jid, "name": title or jid, "pages": str(d), "queries": list(queries), "status": "new",
                          "total": total, "cut": cut, "created": time.time(), "pdf": str(src) if pdf else "",
@@ -2083,7 +2125,7 @@ def mcp_call(name: str, a: dict) -> object:
         item_act(str(a["id"]), "delete")
         return {"ok": True}
     if name == "add_folder":
-        return {"added": [{"id": j["id"], "name": j["name"], "status": j["status"]} for j in JOBS.add(str(a["path"]))]}
+        return {"added": [{"id": j["id"], "name": j["name"], "status": j["status"]} for j in add_folder(str(a["path"]))]}
     if name == "add_wikimedia":
         files = BOOKS.check("wiki", str(a["url"]))["files"]
         want = {str(t) for t in (a.get("titles") or [])}
@@ -2602,7 +2644,7 @@ class Handler(BaseHTTPRequestHandler):
                                 "contact": config.CONTACT, "author": "Денис Градов", "fs": BOOKS.fs_state(),
                                 "fs_risk": SETTINGS.get("fs_risk") is True, "lang": SETTINGS.get("lang", "uk"), "found": found(), "intro": SETTINGS.get("intro") is True, "lean": SETTINGS.get("lean") is True,
                                 "mcp": mcp_state(), "books_dir": str(BOOKS_DIR), "finds_file": str(FINDS),
-                                "hold": held(), "update": UPDATE.state()})
+                                "hold": held(), "folders": len(folders()), "update": UPDATE.state()})
             if u.path == "/api/book":
                 return self.js(book_info(q.get("id", "")))
             if u.path == "/api/credits":
@@ -2666,7 +2708,9 @@ class Handler(BaseHTTPRequestHandler):
                 INSTALL.start(d.get("torch") is True)
                 return self.js({"ok": True})
             if self.path == "/api/add":
-                return self.js({"jobs": [j["id"] for j in JOBS.add(str(d.get("path") or ""))]})
+                return self.js({"jobs": [j["id"] for j in add_folder(str(d.get("path") or ""))]})
+            if self.path == "/api/rescan":
+                return self.js(rescan_folders())
             if self.path == "/api/queries":
                 return self.js({"queries": set_surnames([str(x) for x in (d.get("queries") or [])], d.get("old") is not False)})
             if self.path == "/api/skip":
@@ -2984,6 +3028,9 @@ def main() -> None:
             if not j.get("book") and Path(j["pages"]) == Path(b["dir"]):
                 j.update(book=b["id"], name=b["name"])
     JOBS.requery()
+    if SETTINGS.get("folders") is None:              # a copy from before 2.1: the folders of its books (not of single PDFs)
+        SETTINGS.set("folders", list(dict.fromkeys(str(Path(j["pages"]).parent if Path(j["pages"]).name == "frames" else j["pages"])
+                                                   for j in JOBS.jobs.values() if not j.get("book") and not j.get("pdf")))[-200:])
     threading.Thread(target=UPDATE.auto, daemon=True).start()
     threading.Timer(6, late_files).start()
     atexit.register(stop_all)

@@ -53,6 +53,7 @@ you have an AI agent (Claude, Codex and others), you can hand the whole job to i
 - Surnames can be changed at any time: a new surname is looked for in the books already read too, or only in new
   ones, as you choose; a surname can be switched off for a single book. "New search" starts other surnames in other
   books, the earlier finds stay.
+- "Check folders" finds new books in the folders you added before and reads only those.
 - Shows its version, tells you about a new one and updates with one button.
 - Languages: Ukrainian, English, Dutch.
 
@@ -277,7 +278,8 @@ send that text.
   without a window for an agent.
 - Dariia Vozna ([dariia_vozna](https://www.threads.com/@dariia_vozna)): the patch that the surnames for a single
   book grew from.
-- Kostiantyn Shchypanov ([sh_kostya_v](https://www.threads.com/@sh_kostya_v)): the idea of New search.
+- Kostiantyn Shchypanov ([sh_kostya_v](https://www.threads.com/@sh_kostya_v)): the ideas of New search and of the
+  Check folders button.
 - The full list is in the program too, on the Thanks tab.
 - Ideas were reviewed with several AI assistants during development.
 
