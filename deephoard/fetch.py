@@ -188,7 +188,12 @@ class _FsOnly(urllib.request.HTTPRedirectHandler):
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         u = urlparse(newurl)
-        if u.scheme != "https" or not ("." + (u.hostname or "")).endswith(".familysearch.org"):
+        host = "." + (u.hostname or "")
+        if u.scheme == "https" and host.endswith(".amazonaws.com") and urlparse(req.full_url).path.endswith("/dist.jpg"):
+            # FamilySearch now answers dist.jpg with a pre-signed S3 link: follow it with a fresh request that carries
+            # neither the session nor the old Host header (S3 refuses that with 403)
+            return urllib.request.Request(newurl, headers={"User-Agent": FS_HEADERS["User-Agent"]}, method="GET")
+        if u.scheme != "https" or not host.endswith(".familysearch.org"):
             raise urllib.error.HTTPError(newurl, code, "redirect outside FamilySearch", headers, fp)
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
