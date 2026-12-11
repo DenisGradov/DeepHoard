@@ -6,6 +6,14 @@ The program shows when a new version is out and installs it only when you press 
 <!-- The program reads this file: the points under "## <version>" are shown in the update offer (the first four),
      Ukrainian first, the ones after "### English" in English. Keep each point one short line. -->
 
+## 2.1.1
+
+- Виправлено: плівки FamilySearch знову завантажуються (була «помилка 302» на кожному кадрі).
+
+### English
+
+- Fixed: FamilySearch films download again (every frame failed with "error 302").
+
 ## 2.1
 
 - Прізвище можна вимкнути для окремої книги: кнопка «⋯» у рядку книги.

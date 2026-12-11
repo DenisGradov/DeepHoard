@@ -276,6 +276,7 @@ send that text.
   test truth.
 - Myroslav Holyak ([vbhjckfd](https://github.com/vbhjckfd)): the Apple Silicon (MPS) port, the Makefile, the start
   without a window for an agent.
+- [petro-kiuppier](https://github.com/petro-kiuppier): found and fixed the FamilySearch download failure (error 302).
 - Dariia Vozna ([dariia_vozna](https://www.threads.com/@dariia_vozna)): the patch that the surnames for a single
   book grew from.
 - Kostiantyn Shchypanov ([sh_kostya_v](https://www.threads.com/@sh_kostya_v)): the ideas of New search and of the

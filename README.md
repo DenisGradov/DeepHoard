@@ -267,6 +267,7 @@ docker run --rm -v deephoard:/deephoard -v /шлях/до/сканів:/scans -v
   тестової істини.
 - Myroslav Holyak ([vbhjckfd](https://github.com/vbhjckfd)): запуск на Apple Silicon (MPS), Makefile, запуск для
   агента без вікна.
+- [petro-kiuppier](https://github.com/petro-kiuppier): знайшов і виправив збій завантаження з FamilySearch (помилка 302).
 - Дарія Возна ([dariia_vozna](https://www.threads.com/@dariia_vozna)): патч, з якого виросли прізвища для окремої
   книги.
 - Константин Щипанов ([sh_kostya_v](https://www.threads.com/@sh_kostya_v)): ідеї «Нового пошуку» і кнопки

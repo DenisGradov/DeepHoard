@@ -12,6 +12,16 @@
    ]
   },
   {
+   "name": "petro-kiuppier",
+   "nick": "petro-kiuppier",
+   "url": "https://github.com/petro-kiuppier",
+   "what": [
+    "Знайшов і виправив збій завантаження з FamilySearch (помилка 302 на кожному кадрі).",
+    "Found and fixed the FamilySearch download failure (error 302 on every frame).",
+    "Vond en verhielp de storing bij het downloaden van FamilySearch (fout 302 bij elk beeld)."
+   ]
+  },
+  {
    "name": "Дарія Возна",
    "nick": "dariia_vozna",
    "url": "https://www.threads.com/@dariia_vozna",
