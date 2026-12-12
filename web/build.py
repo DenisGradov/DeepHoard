@@ -1,0 +1,519 @@
+#!/usr/bin/env python3
+"""Builds the static site https://deephoard.org into web/dist. Standard library only.
+
+    python web/build.py            # writes web/dist
+    SITE_URL=https://dev.example python web/build.py
+
+Texts: web/content/<lang>.json (trusted HTML fragments; {version}, {repo}, {win_zip} are filled in here).
+Files copied as they are: web/static/. Pictures are made once by web/tools/make_images.py and committed.
+llms-full.txt is put together from README.en.md and docs/developers.md, so it follows the program's own docs.
+"""
+from __future__ import annotations
+
+import datetime
+import hashlib
+import html
+import json
+import os
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+WEB = Path(__file__).resolve().parent
+REPO_DIR = WEB.parent
+DIST = WEB / "dist"
+BASE = os.environ.get("SITE_URL", "https://deephoard.org").rstrip("/")
+REPO = "https://github.com/DenisGradov/DeepHoard"
+WIN_ZIP = REPO + "/releases/latest/download/DeepHoard-windows.zip"
+INSTALL_LINE = "curl -fsSL https://raw.githubusercontent.com/DenisGradov/DeepHoard/main/install.sh | sh"
+DOCKER_BUILD = "docker build -t deephoard https://github.com/DenisGradov/DeepHoard.git"
+DOCKER_RUN = "docker run --rm -it -p 127.0.0.1:8770:8770 -v deephoard:/deephoard -v /path/to/your/scans:/scans deephoard"
+LANGS = ("uk", "en")
+PREFIX = {"uk": "", "en": "en/"}
+XDEFAULT = "en"
+PAGES = {"home": "", "download": "download/", "about": "about/"}
+VERSION = re.search(r'__version__\s*=\s*"([^"]+)"', (REPO_DIR / "deephoard" / "__init__.py").read_text(encoding="utf-8")).group(1)
+TODAY = datetime.date.today().isoformat()
+SHOT = (1770, 1140)
+
+
+def commit() -> str:
+    if os.environ.get("GITHUB_SHA"):
+        return os.environ["GITHUB_SHA"]
+    try:
+        return subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=REPO_DIR, text=True).strip()
+    except (OSError, subprocess.CalledProcessError):
+        return "dev"
+
+
+def fill(x):
+    if isinstance(x, str):
+        return x.replace("{version}", VERSION).replace("{repo}", REPO).replace("{win_zip}", WIN_ZIP)
+    if isinstance(x, list):
+        return [fill(v) for v in x]
+    if isinstance(x, dict):
+        return {k: fill(v) for k, v in x.items()}
+    return x
+
+
+def e(s: str) -> str:
+    return html.escape(s, quote=True)
+
+
+def plain(s: str) -> str:
+    return html.unescape(re.sub(r"<[^>]+>", "", s))
+
+
+def url(lang: str, page: str) -> str:
+    return f"{BASE}/{PREFIX[lang]}{PAGES[page]}"
+
+
+def path(lang: str, page: str) -> str:
+    return f"/{PREFIX[lang]}{PAGES[page]}"
+
+
+_hash: dict[str, str] = {}
+
+
+def asset(rel: str) -> str:
+    """/assets/... with a short content hash, so a changed file is fetched again."""
+    if rel not in _hash:
+        _hash[rel] = hashlib.sha256((WEB / "static" / "assets" / rel).read_bytes()).hexdigest()[:10]
+    return f"/assets/{rel}?v={_hash[rel]}"
+
+
+def ld(obj: dict) -> str:
+    return '<script type="application/ld+json">' + json.dumps(obj, ensure_ascii=False).replace("</", "<\\/") + "</script>"
+
+
+def shot(name: str, alt: str, lazy: bool = True, sizes: str = "(min-width: 1100px) 560px, 92vw") -> str:
+    w, h = SHOT
+    attrs = 'loading="lazy" decoding="async"' if lazy else 'fetchpriority="high" decoding="async"'
+    return (f'<img src="/assets/img/{name}.webp" srcset="/assets/img/{name}-900.webp 900w, /assets/img/{name}.webp {w}w" '
+            f'sizes="{sizes}" width="{w}" height="{h}" alt="{e(alt)}" {attrs}>')
+
+
+def head(t: dict, lang: str, page: str, title: str, desc: str, extra: str = "", index: bool = True) -> str:
+    alts = "".join(f'<link rel="alternate" hreflang="{l}" href="{url(l, page)}">\n' for l in LANGS) if page in PAGES else ""
+    if page in PAGES:
+        alts += f'<link rel="alternate" hreflang="x-default" href="{url(XDEFAULT, page)}">\n'
+        canon = f'<link rel="canonical" href="{url(lang, page)}">\n'
+        og_url = url(lang, page)
+    else:
+        canon, og_url = "", BASE + "/"
+    other = [l for l in LANGS if l != lang][0]
+    other_locale = json.loads((WEB / "content" / f"{other}.json").read_text(encoding="utf-8"))["locale"]
+    robots = "index, follow, max-image-preview:large, max-snippet:-1" if index else "noindex, follow"
+    return f"""<!doctype html>
+<html lang="{lang}">
+<head>
+<meta charset="utf-8">
+<script>try{{var t=localStorage.getItem("dh-theme");if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t)}}catch(e){{}}document.documentElement.className="js"</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{e(title)}</title>
+<meta name="description" content="{e(desc)}">
+<meta name="robots" content="{robots}">
+<meta name="author" content="Denys Gradov">
+{canon}{alts}<meta property="og:type" content="website">
+<meta property="og:site_name" content="DeepHoard">
+<meta property="og:title" content="{e(title)}">
+<meta property="og:description" content="{e(desc)}">
+<meta property="og:url" content="{og_url}">
+<meta property="og:locale" content="{t['locale']}">
+<meta property="og:locale:alternate" content="{other_locale}">
+<meta property="og:image" content="{BASE}/assets/img/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="DeepHoard">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="{e(title)}">
+<meta name="twitter:description" content="{e(desc)}">
+<meta name="twitter:image" content="{BASE}/assets/img/og.png">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f4efe5" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#15120e" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="192x192" href="/assets/img/icon-192.png">
+<link rel="apple-touch-icon" href="/assets/img/icon-180.png">
+<link rel="manifest" href="/site.webmanifest">
+<link rel="alternate" type="text/plain" href="/llms.txt" title="llms.txt">
+<link rel="stylesheet" href="{asset('site.css')}">
+{extra}</head>
+"""
+
+
+def header(t: dict, lang: str, page: str) -> str:
+    n, th = t["nav"], t["theme"]
+    other = [l for l in LANGS if l != lang][0]
+    other_name = json.loads((WEB / "content" / f"{other}.json").read_text(encoding="utf-8"))["lang_name"]
+    other_href = path(other, page if page in PAGES else "home")
+    links = "".join(
+        f'<li><a href="{path(lang, k)}"{" aria-current=\"page\"" if k == page else ""}>{e(n[label])}</a></li>'
+        for k, label in (("home", "app"), ("download", "download"), ("about", "about")))
+    return f"""<body>
+<a class="skip" href="#main">{e(n['skip'])}</a>
+<header class="top">
+<div class="wrap top-in">
+<a class="brand" href="{path(lang, 'home')}" aria-label="DeepHoard"><img src="/assets/img/logo.webp" width="238" height="56" alt="DeepHoard"></a>
+<nav aria-label="{e(n['label'])}"><ul class="nav">{links}</ul></nav>
+<div class="top-side">
+<a class="lang" href="{other_href}" hreflang="{other}" lang="{other}" title="{e(other_name)}" aria-label="{e(other_name)}">{e(t['lang_short'])}</a>
+<button type="button" class="theme" id="theme" aria-label="{e(th['label'])}" title="{e(th['auto'])}" data-auto="{e(th['auto'])}" data-light="{e(th['light'])}" data-dark="{e(th['dark'])}" hidden><span aria-hidden="true"></span></button>
+</div>
+</div>
+</header>
+"""
+
+
+def footer(t: dict, lang: str) -> str:
+    f, c = t["footer"], t["consent"]
+    return f"""<footer class="foot">
+<div class="wrap foot-in">
+<p>{f['author']} · <a href="{REPO}/issues">{e(f['issues'])}</a> · <a href="{REPO}/blob/main/CHANGELOG.md">{e(f['changelog'])}</a> · <a href="{REPO}#{'подяки' if lang == 'uk' else 'credits'}">{e(f['credits'])}</a></p>
+<p><a href="{REPO}/blob/main/LICENSE">{e(f['license'])}</a> · DeepHoard {VERSION} · <a href="{REPO}">GitHub</a></p>
+<p class="muted">{e(f['storage'])}</p>
+</div>
+</footer>
+<aside class="consent" id="consent" aria-label="{e(c['label'])}" hidden>
+<p>{e(c['text'])}</p>
+<button type="button" class="btn small" id="consent-ok">{e(c['ok'])}</button>
+</aside>
+<script src="{asset('site.js')}" defer></script>
+"""
+
+
+def code(line: str, t: dict) -> str:
+    i = t["install"]
+    return (f'<div class="code"><pre><code>{e(line)}</code></pre>'
+            f'<button type="button" class="copy" data-copy="{e(line)}" data-done="{e(i["copied"])}">{e(i["copy"])}</button></div>')
+
+
+def ol(items: list[str]) -> str:
+    return "<ol>" + "".join(f"<li>{x}</li>" for x in items) + "</ol>"
+
+
+def install_blocks(t: dict) -> str:
+    """The four ways to install, one card each. Used on the main page and on the download page."""
+    ins = t["install"]
+    return f"""<div class="os">
+<article id="install-windows" data-os="windows">
+<h3>{e(ins['windows']['h3'])}</h3>
+{ol(ins['windows']['steps'])}
+<p><a class="btn" href="{WIN_ZIP}">{e(ins['windows']['button'])}</a></p>
+</article>
+<article id="install-mac" data-os="mac">
+<h3>{e(ins['mac']['h3'])}</h3>
+{ol(ins['mac']['steps'])}
+{code(INSTALL_LINE, t)}
+</article>
+<article id="install-linux" data-os="linux">
+<h3>{e(ins['linux']['h3'])}</h3>
+{ol(ins['linux']['steps'])}
+{code(INSTALL_LINE, t)}
+</article>
+<article id="install-docker" data-os="docker">
+<h3>{e(ins['docker']['h3'])}</h3>
+<p>{ins['docker']['intro']}</p>
+{code(DOCKER_BUILD, t)}
+{code(DOCKER_RUN, t)}
+<p>{ins['docker']['after']}</p>
+</article>
+</div>"""
+
+
+def download_page(t: dict, lang: str) -> str:
+    d, ins = t["download"], t["install"]
+    crumbs = crumbs_ld(lang, "download", d["h1"])
+    howto = {"@context": "https://schema.org", "@type": "HowTo", "name": d["title"], "inLanguage": lang,
+             "description": d["description"], "tool": {"@type": "HowToTool", "name": "Windows 10 / 11"},
+             "step": [{"@type": "HowToStep", "position": i, "text": plain(x)} for i, x in enumerate(ins["windows"]["steps"], 1)]}
+    data = " ".join(f'data-{k}="{e(d[k])}"' for k in ("win", "win_next", "win_retry", "mac", "linux", "mobile", "unknown", "yours"))
+    links = "".join(f'<li><a href="{h}">{e(a)}</a><span>{e(b)}</span></li>' for h, a, b in d["links"])
+    out = [head(t, lang, "download", d["title"], d["description"], ld(crumbs) + "\n" + ld(howto) + "\n"), header(t, lang, "download")]
+    out.append(f"""<main id="main" class="app dl-page">
+<div class="wrap">
+<h1>{e(d['h1'])}</h1>
+<p class="lede">{e(d['lede'])}</p>
+<div class="dl-auto" id="dl-auto" role="status" data-zip="{WIN_ZIP}" {data}>
+<p id="dl-msg">{e(d['detecting'])}</p>
+<noscript><p>{e(d['nojs'])}</p></noscript>
+</div>
+<section id="all">
+<h2>{e(d['all_h2'])}</h2>
+{install_blocks(t)}
+<h3>{e(ins['req_h3'])}</h3>
+<ul class="plain">{''.join(f'<li>{e(x)}</li>' for x in ins['req'])}</ul>
+</section>
+<section id="links">
+<h2>{e(d['links_h2'])}</h2>
+<ul class="links">{links}</ul>
+<p>{d['web'].replace('{app}', path(lang, 'home'))}</p>
+</section>
+</div>
+</main>
+""")
+    out.append(footer(t, lang))
+    out.append("</body>\n</html>\n")
+    return "".join(out)
+
+
+def software_ld(t: dict, lang: str) -> dict:
+    return {
+        "@context": "https://schema.org", "@type": "SoftwareApplication", "@id": BASE + "/#software",
+        "name": "DeepHoard", "description": t["home"]["description"], "url": url(lang, "home"),
+        "applicationCategory": "UtilitiesApplication", "applicationSubCategory": "Genealogy, handwritten text recognition",
+        "operatingSystem": "Windows 10, Windows 11, macOS (Apple silicon), Linux",
+        "softwareVersion": VERSION, "downloadUrl": WIN_ZIP, "installUrl": url(lang, "download"),
+        "releaseNotes": REPO + "/blob/main/CHANGELOG.md", "license": "https://www.apache.org/licenses/LICENSE-2.0",
+        "isAccessibleForFree": True, "inLanguage": ["uk", "en", "nl"],
+        "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
+        "author": {"@type": "Person", "name": "Denys Gradov", "url": "https://t.me/Stenford"},
+        "sameAs": [REPO], "image": BASE + "/assets/img/og.png",
+        "screenshot": [f"{BASE}/assets/img/home.{lang}.webp", f"{BASE}/assets/img/finds.{lang}.webp"],
+        "featureList": [plain(a) for a, _ in t["features"]["items"]],
+        "memoryRequirements": "8 GB RAM", "storageRequirements": "12 GB",
+    }
+
+
+def crumbs_ld(lang: str, page: str, name: str) -> dict:
+    return {"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [
+        {"@type": "ListItem", "position": 1, "name": "DeepHoard", "item": url(lang, "home")},
+        {"@type": "ListItem", "position": 2, "name": name, "item": url(lang, page)}]}
+
+
+def home_page(t: dict, lang: str) -> str:
+    """The main page is the web version itself: its entry notice, its state, and the way to the program."""
+    h, g, c = t["home"], t["gate"], t["check"]
+    site = {"@context": "https://schema.org", "@type": "WebSite", "@id": BASE + "/#website", "url": BASE + "/",
+            "name": "DeepHoard", "description": h["description"], "inLanguage": list(LANGS)}
+    extra = (f'<link rel="preload" as="image" href="/assets/img/home.{lang}.webp" imagesrcset="/assets/img/home.{lang}-900.webp 900w, '
+             f'/assets/img/home.{lang}.webp {SHOT[0]}w" imagesizes="(min-width: 1000px) 540px, 92vw">\n'
+             + ld(site) + "\n" + ld(software_ld(t, lang)) + "\n")
+    gate_text = "".join(f"<p>{x}</p>" for x in g["p"])
+    out = [head(t, lang, "home", h["title"], h["description"], extra), header(t, lang, "home")]
+    out.append(f"""<main id="main">
+<dialog class="gate" id="gate" aria-labelledby="gate-h">
+<img src="/assets/img/logo.webp" width="238" height="56" alt="DeepHoard">
+<h2 id="gate-h">{e(g['h2'])}</h2>
+{gate_text}
+<p class="gate-actions">
+<button type="button" class="btn" id="gate-ok">{e(g['ok'])}</button>
+<a class="btn ghost" href="{path(lang, 'download')}">{e(g['install'])}</a>
+</p>
+<p class="gate-more"><a href="{REPO}" rel="noopener">{e(g['github'])}</a></p>
+</dialog>
+
+<section class="hero">
+<div class="wrap hero-in">
+<div class="hero-text">
+<h1>{e(h['h1'])}</h1>
+<p class="lede">{e(h['lede'])}</p>
+<div class="webapp" id="webapp">
+<h2>{e(h['card_h2'])} <span class="badge">{e(h['badge'])}</span></h2>
+<p>{e(h['card_p'])}</p>
+<p class="gpu" id="gpu-check" data-ok="{e(c['ok'])}" data-ok-nogpu="{e(c['ok_nogpu'])}" data-no="{e(c['no'])}"></p>
+<p class="cta">
+<a class="btn big" href="{path(lang, 'download')}">{e(h['cta_download'])}</a>
+<a class="btn ghost big" href="{path(lang, 'about')}">{e(h['cta_about'])}</a>
+</p>
+</div>
+</div>
+<figure class="hero-shot">{shot(f'home.{lang}', h['shot_alt'], lazy=False, sizes='(min-width: 1000px) 540px, 92vw')}</figure>
+</div>
+</section>
+
+<section class="facts-band">
+<div class="wrap">
+<ul class="facts">{''.join(f'<li><h2>{e(a)}</h2><p>{e(b)}</p></li>' for a, b in h['facts'])}</ul>
+</div>
+</section>
+</main>
+""")
+    out.append(footer(t, lang))
+    out.append(f'<script src="{asset("app-gate.js")}" defer></script>\n</body>\n</html>\n')
+    return "".join(out)
+
+
+def about_page(t: dict, lang: str) -> str:
+    """Everything the README says, laid out for reading on the site."""
+    ab, sec = t["about"], t["sections"]
+    fe, how, ins, web, tr, pr, dev, faq = (t[k] for k in ("features", "how", "install", "web", "trust", "privacy", "dev", "faq"))
+    faq_ld = {"@context": "https://schema.org", "@type": "FAQPage", "inLanguage": lang,
+              "mainEntity": [{"@type": "Question", "name": plain(q), "acceptedAnswer": {"@type": "Answer", "text": plain(a)}} for q, a in faq["items"]]}
+    toc = (("features", sec["features"]), ("how", sec["how"]), ("install", sec["install"]), ("web", sec["web"]),
+           ("trust", sec["trust"]), ("privacy", ab["privacy_nav"]), ("search", ab["search_nav"]), ("faq", sec["faq"]))
+    out = [head(t, lang, "about", ab["title"], ab["description"], ld(crumbs_ld(lang, "about", ab["h1"])) + "\n" + ld(faq_ld) + "\n"),
+           header(t, lang, "about")]
+    out.append(f"""<main id="main" class="doc">
+<div class="wrap doc-in">
+<nav class="toc" aria-label="{e(ab['toc'])}">
+<p>{e(ab['toc'])}</p>
+<ul>{''.join(f'<li><a href="#{k}">{e(v)}</a></li>' for k, v in toc)}</ul>
+</nav>
+<article class="doc-body">
+<h1>{e(ab['h1'])}</h1>
+<p class="lede">{e(ab['lede'])}</p>
+
+<section id="features">
+<h2>{e(fe['h2'])}</h2>
+<ul class="cards">{''.join(f'<li><h3>{e(a)}</h3><p>{e(b)}</p></li>' for a, b in fe['items'])}</ul>
+<p class="aside">{e(fe['intro'])}</p>
+</section>
+
+<section id="how">
+<h2>{e(how['h2'])}</h2>
+<ol class="steps">{''.join(f'<li><h3>{e(a)}</h3><p>{e(b)}</p></li>' for a, b in how['steps'])}</ol>
+<figure class="doc-shot">{shot(f'finds.{lang}', how['shot_alt'], sizes='(min-width: 1000px) 760px, 92vw')}</figure>
+<p class="aside">{e(how['fs_note'])}</p>
+<h3>{e(how['videos_h3'])}</h3>
+<ul class="videos">{''.join(f'<li><a href="{v["url"]}" rel="noopener"><img src="/assets/img/{v["img"]}.webp" width="360" height="450" alt="" loading="lazy" decoding="async"><span class="v-title">{e(v["title"])}</span><span class="v-meta">{e(v["meta"])}</span></a></li>' for v in how['videos'])}</ul>
+</section>
+
+<section id="install">
+<h2>{e(ins['h2'])}</h2>
+<p>{e(ab['install_p'])}</p>
+<p><a class="btn" href="{path(lang, 'download')}">{e(ab['install_cta'])}</a></p>
+<h3>{e(ins['req_h3'])}</h3>
+<ul class="plain">{''.join(f'<li>{e(x)}</li>' for x in ins['req'])}</ul>
+</section>
+
+<section id="web">
+<h2>{e(web['h2'])}</h2>
+{''.join(f'<p>{e(x)}</p>' for x in web['p'])}
+<div class="table-box">
+<table>
+<caption>{e(web['table_caption'])}</caption>
+<thead><tr>{''.join(f'<th scope="col">{e(x)}</th>' if x else '<td></td>' for x in web['th'])}</tr></thead>
+<tbody>{''.join(f'<tr><th scope="row">{e(r[0])}</th><td>{e(r[1])}</td><td>{e(r[2])}</td></tr>' for r in web['rows'])}</tbody>
+</table>
+</div>
+</section>
+
+<section id="trust">
+<h2>{e(tr['h2'])}</h2>
+{''.join(f'<p>{e(x)}</p>' for x in tr['p'])}
+<p>{tr['more']}</p>
+</section>
+
+<section id="privacy">
+<h2>{e(pr['h2'])}</h2>
+<ul class="plain">{''.join(f'<li>{e(x)}</li>' for x in pr['items'])}</ul>
+</section>
+
+<section id="search">
+<h2>{e(dev['h2'])}</h2>
+<p>{e(dev['intro'])}</p>
+<ol class="steps">{''.join(f'<li><h3>{e(a)}</h3><p>{e(b)}</p></li>' for a, b in dev['steps'])}</ol>
+<p>{e(dev['speed'])}</p>
+<p>{dev['links']}</p>
+</section>
+
+<section id="faq">
+<h2>{e(faq['h2'])}</h2>
+{''.join(f'<details><summary><h3>{e(q)}</h3></summary><p>{e(a)}</p></details>' for q, a in faq['items'])}
+</section>
+</article>
+</div>
+</main>
+""")
+    out.append(footer(t, lang))
+    out.append("</body>\n</html>\n")
+    return "".join(out)
+
+
+def notfound_page(t: dict, lang: str) -> str:
+    n = t["notfound"]
+    both = "".join(f'<p lang="{l}"><a class="btn ghost" href="{path(l, "home")}">{e(json.loads((WEB / "content" / f"{l}.json").read_text(encoding="utf-8"))["notfound"]["home"])}</a></p>' for l in LANGS)
+    return (head(t, lang, "404", n["title"], n["p"], index=False) + header(t, lang, "404")
+            + f'<main id="main" class="app"><div class="wrap narrow"><h1>{e(n["h1"])}</h1><p>{e(n["p"])}</p>{both}</div></main>\n'
+            + footer(t, lang) + "</body>\n</html>\n")
+
+
+def llms(en: dict) -> str:
+    raw = "https://raw.githubusercontent.com/DenisGradov/DeepHoard/main"
+    feats = "\n".join(f"- {plain(a)}: {plain(b)}" for a, b in en["features"]["items"])
+    faq = "\n\n".join(f"### {plain(q)}\n{plain(a)}" for q, a in en["faq"]["items"])
+    return f"""# DeepHoard
+
+> {en['home']['description']}
+
+DeepHoard is a desktop program (Windows 10/11, macOS on Apple silicon, Linux, Docker), version {VERSION}, Apache 2.0 licence, by Denys Gradov. It is a surname search, not a transcription: every find is a candidate that a person has to check on the image. A web version that runs in the browser on the visitor's own graphics card (WebGPU) is in development and does not search yet.
+
+## What it can do
+{feats}
+
+## Accuracy
+{' '.join(plain(x) for x in en['trust']['p'])}
+
+## Install
+- Windows: download {WIN_ZIP}, unpack it, double-click DeepHoard, press Install in the window.
+- macOS (Apple silicon) and Linux: `{INSTALL_LINE}`
+- Docker: `{DOCKER_BUILD}` then `{DOCKER_RUN}`
+- Needs 12 GB of disk space; best with an NVIDIA graphics card (6-8 GB of memory or more) or an Apple chip with 16 GB of memory; works on a CPU at 10-20 seconds per page.
+
+## Pages
+- [Main page]({url('en', 'home')}): the web version (in development) and the way to the program; [Ukrainian]({url('uk', 'home')})
+- [Download]({url('en', 'download')}): every way to install, by operating system
+- [About]({url('en', 'about')}): what the program does, how to use it, accuracy, privacy, FAQ; [Ukrainian]({url('uk', 'about')})
+- [Everything in one file]({BASE}/llms-full.txt): the README and the developer documentation as plain text
+
+## Documentation
+- [README (English)]({raw}/README.en.md): install, use, safety, credits
+- [README (Ukrainian)]({raw}/README.md)
+- [Developer documentation]({raw}/docs/developers.md): pipeline, test results, speed, command line, training, limitations
+- [DeepHoard on a rented server]({raw}/docs/server.md)
+- [Changelog]({raw}/CHANGELOG.md)
+- [Source code]({REPO})
+
+## FAQ
+
+{faq}
+"""
+
+
+def build() -> None:
+    if DIST.exists():
+        shutil.rmtree(DIST)
+    shutil.copytree(WEB / "static", DIST)
+    texts = {l: fill(json.loads((WEB / "content" / f"{l}.json").read_text(encoding="utf-8"))) for l in LANGS}
+    for lang, t in texts.items():
+        for page, fn in (("home", home_page), ("download", download_page), ("about", about_page)):
+            dst = DIST / PREFIX[lang] / PAGES[page] / "index.html"
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.write_text(fn(t, lang), encoding="utf-8", newline="\n")
+    (DIST / "404.html").write_text(notfound_page(texts[XDEFAULT], XDEFAULT), encoding="utf-8", newline="\n")
+
+    urls = []
+    for page in PAGES:
+        for lang in LANGS:
+            alt = "".join(f'<xhtml:link rel="alternate" hreflang="{l}" href="{url(l, page)}"/>' for l in LANGS)
+            alt += f'<xhtml:link rel="alternate" hreflang="x-default" href="{url(XDEFAULT, page)}"/>'
+            urls.append(f"<url><loc>{url(lang, page)}</loc><lastmod>{TODAY}</lastmod>{alt}</url>")
+    (DIST / "sitemap.xml").write_text(
+        '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" '
+        'xmlns:xhtml="http://www.w3.org/1999/xhtml">\n' + "\n".join(urls) + "\n</urlset>\n", encoding="utf-8", newline="\n")
+    bots = ("GPTBot", "OAI-SearchBot", "ChatGPT-User", "ClaudeBot", "Claude-User", "Claude-SearchBot", "PerplexityBot",
+            "Perplexity-User", "Google-Extended", "Applebot-Extended", "CCBot", "Bingbot", "Googlebot")
+    (DIST / "robots.txt").write_text(
+        "# DeepHoard is open source: search engines and AI assistants are welcome to read and quote this site.\n"
+        "User-agent: *\nAllow: /\n\n" + "".join(f"User-agent: {b}\nAllow: /\n\n" for b in bots)
+        + f"Sitemap: {BASE}/sitemap.xml\n", encoding="utf-8", newline="\n")
+    (DIST / "llms.txt").write_text(llms(texts["en"]), encoding="utf-8", newline="\n")
+    full = [f"# DeepHoard {VERSION}: the README and the developer documentation\n\nSource: {REPO}\n"]
+    for rel in ("README.en.md", "docs/developers.md", "docs/server.md"):
+        full.append(f"\n\n---\n\n<!-- {rel} -->\n\n" + (REPO_DIR / rel).read_text(encoding="utf-8").replace("\r\n", "\n"))
+    (DIST / "llms-full.txt").write_text("".join(full), encoding="utf-8", newline="\n")
+    (DIST / "site.webmanifest").write_text(json.dumps({
+        "name": "DeepHoard", "short_name": "DeepHoard", "start_url": "/", "display": "browser",
+        "background_color": "#f4efe5", "theme_color": "#8b2e1e", "description": texts["en"]["home"]["description"],
+        "icons": [{"src": "/assets/img/icon-192.png", "sizes": "192x192", "type": "image/png"},
+                  {"src": "/assets/img/icon-512.png", "sizes": "512x512", "type": "image/png"}]}, ensure_ascii=False, indent=1),
+        encoding="utf-8", newline="\n")
+    (DIST / "version.txt").write_text(commit() + "\n", encoding="utf-8", newline="\n")
+    n = sum(1 for p in DIST.rglob("*") if p.is_file())
+    print(f"built {DIST} for {BASE}: {n} files, DeepHoard {VERSION}")
+
+
+if __name__ == "__main__":
+    build()

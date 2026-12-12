@@ -51,7 +51,7 @@ def main() -> None:
         z = zipfile.ZipFile(io.BytesIO(data))
         uv_bytes = z.read(next(n for n in z.namelist() if n.endswith("uv.exe")))
     out = subprocess.check_output(["git", "ls-files", "-co", "--exclude-standard", "-z"], cwd=REPO)
-    files = [f for f in out.decode("utf-8").split("\0") if f and not f.startswith(("tools/", ".git"))]
+    files = [f for f in out.decode("utf-8").split("\0") if f and not f.startswith(("tools/", "web/", ".git"))]
     a.out.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(a.out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         z.writestr("DeepHoard/DeepHoard.bat", LAUNCHER)

@@ -1,0 +1,392 @@
+{
+  "lang": "en",
+  "locale": "en_US",
+  "lang_name": "English",
+  "site_name": "DeepHoard",
+  "home": {
+    "title": "DeepHoard: surname search in handwritten parish registers",
+    "description": "A free, open-source program that finds your ancestors' surnames in scans of handwritten parish registers of the 1780s-1920s. It runs on your own computer, with no cloud and no sign-up.",
+    "h1": "Find your ancestors' surnames in handwritten parish registers",
+    "lede": "Type the surnames and add scans of the books. DeepHoard reads thousands of pages by itself and shows the lines where a surname is probably written.",
+    "card_h2": "Web version",
+    "badge": "in development",
+    "card_p": "The search right in a browser tab, with nothing to install: the graphics card of your own computer will do the work. It does not work yet: we are moving the program's models to WebGPU. The program for Windows, Mac and Linux already does everything.",
+    "cta_download": "Download the program",
+    "cta_about": "About the program",
+    "shot_alt": "The main screen of DeepHoard: the list of surnames, the queue of books and the number of finds",
+    "facts": [
+      [
+        "Parish registers of the 1780s-1920s",
+        "Pre-reform cursive, the records of Orthodox parishes."
+      ],
+      [
+        "Everything on your computer",
+        "No sign-in and no cloud: the scans and the finds are sent nowhere."
+      ],
+      [
+        "Free and open source",
+        "Apache 2.0 licence. Program version {version}."
+      ]
+    ]
+  },
+  "nav": {
+    "label": "Main menu",
+    "app": "Web version",
+    "download": "Download",
+    "about": "About",
+    "skip": "Skip to content",
+    "github": "GitHub"
+  },
+  "features": {
+    "h2": "What DeepHoard can do",
+    "intro": "It is a search, not a transcription: a find is a candidate that has to be checked by eye on the image.",
+    "items": [
+      [
+        "Reads pre-reform cursive",
+        "Parish registers of the 1780s-1920s: Russian-language records of Orthodox parishes."
+      ],
+      [
+        "Looks for many surnames at once",
+        "In every grammatical case and in the feminine form; the letters е/ѣ, и/і/ї, ф/ѳ are treated as one."
+      ],
+      [
+        "Takes books from three sources",
+        "A folder on the computer (images or PDF), a Wikimedia Commons link or a FamilySearch film."
+      ],
+      [
+        "Shows the place on the page",
+        "The crop of the line with the word marked, the whole page and the original on the archive's site."
+      ],
+      [
+        "Remembers where it stopped",
+        "You can switch the computer off and go on later; the finds are kept in a table that opens in Excel."
+      ],
+      [
+        "Works with an AI agent",
+        "Claude Code, Codex and other agents can add books, change the surnames and go through the finds."
+      ]
+    ]
+  },
+  "how": {
+    "h2": "How to use it",
+    "steps": [
+      [
+        "Type the surnames",
+        "Into \"Who are we looking for?\", in Cyrillic, in the masculine form."
+      ],
+      [
+        "Add the books",
+        "A folder of scans, a Wikimedia Commons link or a FamilySearch film."
+      ],
+      [
+        "Wait",
+        "The program shows the stage and the time left. You can pause it or lower the load."
+      ],
+      [
+        "Check the finds",
+        "Open \"Finds\" and look at every one of them on the image."
+      ]
+    ],
+    "shot_alt": "The finds screen of DeepHoard: line crops with the surname marked",
+    "fs_note": "About FamilySearch: its terms forbid automated downloading. The program warns about the risk for the account and does not start without your consent; it never sees your password.",
+    "videos_h3": "Videos",
+    "videos": [
+      {
+        "url": "https://youtu.be/8ldnQvNm3Kw",
+        "img": "video1",
+        "title": "Why: how I search for my family",
+        "meta": "3 min 44 s, in Ukrainian"
+      },
+      {
+        "url": "https://youtu.be/xLGW7Pam_GU",
+        "img": "video2",
+        "title": "How to install and use it",
+        "meta": "6 min 37 s, in Ukrainian, Windows and Mac"
+      }
+    ]
+  },
+  "install": {
+    "h2": "Install",
+    "intro": "Nothing has to be installed beforehand: no Python, no git. On the first start the program downloads everything it needs by itself, about 8 GB: this usually takes 15-50 minutes.",
+    "copy": "Copy",
+    "copied": "Copied",
+    "windows": {
+      "h3": "Windows 10 and 11",
+      "steps": [
+        "Download the archive <a href=\"{win_zip}\">DeepHoard-windows.zip</a>.",
+        "Unpack it: right-click the file, \"Extract All\". Put the folder where there are 12 GB of free space.",
+        "In the unpacked folder double-click <strong>DeepHoard</strong>.",
+        "If Windows shows a blue \"Windows protected your PC\" window, press \"More info\", then \"Run anyway\".",
+        "In the program's window press \"Install\" and wait until it ends."
+      ],
+      "button": "Download DeepHoard-windows.zip"
+    },
+    "mac": {
+      "h3": "Mac with an Apple chip (M1 or newer)",
+      "steps": [
+        "Open the Terminal app: Cmd+Space, type \"Terminal\", Enter.",
+        "Copy the line below, paste it into Terminal and press Enter.",
+        "The program is downloaded into the DeepHoard folder in your home folder and opens by itself.",
+        "In the program's window press \"Install\" and wait until it ends."
+      ]
+    },
+    "linux": {
+      "h3": "Linux",
+      "steps": [
+        "Open a terminal (Ctrl+Alt+T). curl is needed: on Ubuntu <code>sudo apt install curl</code>.",
+        "Copy the line below, paste it and press Enter.",
+        "The program is downloaded into <code>~/DeepHoard</code> and opens by itself. Press \"Install\" in its window."
+      ]
+    },
+    "docker": {
+      "h3": "Docker",
+      "intro": "For a Mac with an Intel chip, for servers, and for those who prefer it. In the second command replace <code>/path/to/your/scans</code> with the folder of your scans.",
+      "after": "The program prints an address that begins with <code>http://localhost:8770/</code>. Open it in your browser and press \"Install\"."
+    },
+    "req_h3": "What the computer needs",
+    "req": [
+      "12 GB of free disk space and an internet connection for the first start.",
+      "Best: an NVIDIA graphics card (8 GB of memory or more; 6 GB is enough too) or a Mac with an Apple chip and 16 GB of memory. A page is read in about a second.",
+      "Without them the program works too, on the processor, but slowly: 10-20 seconds per page. It needs 8 GB of RAM or more."
+    ],
+    "more": "The full instructions, updating and working on a rented server: <a href=\"{repo}/blob/main/README.en.md#install\">the README on GitHub</a>."
+  },
+  "web": {
+    "h2": "Web version",
+    "p": [
+      "The web version is the same DeepHoard in a browser tab: nothing to install. It is being built and does not search yet.",
+      "The graphics card of your own computer will do the work through WebGPU. There is no sign-in and there are no accounts: the surnames, the settings and the finds are kept only in your browser, on your computer.",
+      "In a browser the search is slower than in the program. For many books and for FamilySearch films it is better to install the program."
+    ],
+    "table_caption": "The program and the web version",
+    "th": [
+      "",
+      "Program",
+      "Web version"
+    ],
+    "rows": [
+      [
+        "Installation",
+        "An archive or one line, about 8 GB",
+        "None"
+      ],
+      [
+        "Speed",
+        "Full",
+        "Lower"
+      ],
+      [
+        "Where the data is kept",
+        "On your computer",
+        "In your browser"
+      ],
+      [
+        "State",
+        "Works, version {version}",
+        "In development"
+      ]
+    ],
+    "cta": "Web version"
+  },
+  "trust": {
+    "h2": "How far to trust it",
+    "p": [
+      "On the test books the program finds about three quarters of the surnames that are really there, while being wrong on every twentieth page where the surname is absent.",
+      "The most frequent mistake is a word spelled the same but used as a given name or a patronymic. So the result is a list of places worth looking at, not a finished family tree."
+    ],
+    "more": "Exact numbers, the method and the limitations: <a href=\"{repo}/blob/main/docs/developers.md\">the page for developers</a>."
+  },
+  "privacy": {
+    "h2": "Safety and privacy",
+    "items": [
+      "The scans, the surnames and the finds never leave your computer. The internet is needed only to download the models and the books.",
+      "Once a day the program asks GitHub whether a new version is out: one request, none of your data. It installs nothing by itself.",
+      "The page of the program answers only to the window the program itself opened.",
+      "The code is open; the models are checked against their checksums.",
+      "This site has no advertising, no analytics and no sign-in."
+    ]
+  },
+  "dev": {
+    "h2": "How the search works",
+    "intro": "The program does not transcribe the whole page: it scores how likely it is that a given surname is written at a particular place of a particular line.",
+    "steps": [
+      [
+        "Lines",
+        "A spread is cut into two pages; the lines are found by the RF-DETR model of the National Archives of Finland."
+      ],
+      [
+        "The fast reader",
+        "Every line is read once by a small model (a CRNN with CTC, 11M parameters). A Viterbi pass scores every case form of every surname and points at the best place."
+      ],
+      [
+        "Verification by the large model",
+        "Only the best place is scored by \"e10\", a fine-tuned version of Kansallisarkisto/cyrillic-large-handwritten (DINOv2-large and ruRoberta-large)."
+      ],
+      [
+        "Hyphenation",
+        "A surname broken between two lines (\"Симен-|ко\") is looked for on neighbouring lines joined together."
+      ],
+      [
+        "The page score",
+        "A logistic regression over five features gives one number; the \"sure\" and \"maybe\" thresholds are the scores at which 2 % and 5 % of false pairs fire on the tests."
+      ]
+    ],
+    "speed": "Speed on one RTX 5080: about 0.7 s per frame for 18 surnames at once plus 0.24 s for finding the lines, that is about 15 minutes for a film of 1000 frames.",
+    "links": "The command line, how the model was trained and everything that did not work: <a href=\"{repo}/blob/main/docs/developers.md\">the documentation for developers</a>. The code: <a href=\"{repo}\">github.com/DenisGradov/DeepHoard</a>."
+  },
+  "faq": {
+    "h2": "Frequently asked questions",
+    "items": [
+      [
+        "What is DeepHoard?",
+        "DeepHoard is a free, open-source program that looks for given surnames in scans of handwritten parish registers and shows the lines where a surname is probably written."
+      ],
+      [
+        "How much does it cost?",
+        "Nothing. The program is free, the code is open under the Apache 2.0 licence, and there is no sign-up."
+      ],
+      [
+        "Which books does it read?",
+        "Parish registers of the 1780s-1920s written in pre-reform Russian cursive: the records of Orthodox parishes about births, marriages and deaths."
+      ],
+      [
+        "Does it transcribe the text?",
+        "No. It is a surname search, not a transcription of the page. Every find has to be checked by eye on the image."
+      ],
+      [
+        "Do my scans go to the internet?",
+        "No. The scans, the surnames and the finds stay on your computer. The internet is needed only to download the models and the books."
+      ],
+      [
+        "What computer does it need?",
+        "Best an NVIDIA graphics card with 6-8 GB of memory or more, or a Mac with an Apple chip and 16 GB of memory. Without them the program runs on the processor, 10-20 seconds per page. It needs 12 GB of disk space."
+      ],
+      [
+        "Where do the scans come from?",
+        "From a folder on your computer, from Wikimedia Commons by a link, or from a FamilySearch film. FamilySearch's terms forbid automated downloading, so the program warns about the risk and asks for consent."
+      ],
+      [
+        "Is there a version that needs no installation?",
+        "A web version that runs in the browser on your own graphics card is in development. It will be slower than the program."
+      ],
+      [
+        "Can an AI agent do the work?",
+        "Yes. The Agent tab switches on access over the MCP protocol, and an agent (Claude Code, Codex and others) can add books, change the surnames and go through the finds."
+      ],
+      [
+        "Who is the author?",
+        "Denys Gradov. Questions, bugs and wishes: in Telegram or in Issues on GitHub."
+      ]
+    ]
+  },
+  "footer": {
+    "author": "Author: <a href=\"https://t.me/Stenford\" rel=\"author\">Denys Gradov</a>",
+    "issues": "Questions and bugs",
+    "credits": "Credits",
+    "license": "Code: Apache 2.0 licence",
+    "changelog": "What is new",
+    "storage": "The site keeps only your settings, in your browser. No advertising, no analytics."
+  },
+  "consent": {
+    "label": "About stored data",
+    "text": "The site does not track you: there is no advertising and no analytics. It keeps only your settings in your browser, and the web version keeps the surnames and the finds there. Cloudflare, which protects the site, may set technical cookies.",
+    "ok": "Got it"
+  },
+  "notfound": {
+    "title": "Page not found · DeepHoard",
+    "h1": "Page not found",
+    "p": "There is no such address on this site.",
+    "home": "To the main page"
+  },
+  "theme": {
+    "label": "Colour theme",
+    "auto": "Theme: as in the system",
+    "light": "Theme: light",
+    "dark": "Theme: dark"
+  },
+  "download": {
+    "title": "Download DeepHoard for Windows, Mac and Linux",
+    "description": "Download DeepHoard free of charge: an archive for Windows 10 and 11, one line for a Mac with an Apple chip and for Linux, a Docker image. Open source, no sign-up.",
+    "h1": "Download DeepHoard",
+    "lede": "Free, no sign-up. On the first start the program downloads the models by itself, about 8 GB.",
+    "detecting": "Detecting your system…",
+    "win": "You have Windows. The download of DeepHoard-windows.zip has started.",
+    "win_retry": "Has not started? Download again",
+    "win_next": "When the archive is downloaded, unpack it and double-click DeepHoard. The steps are below.",
+    "mac": "You have a Mac. There is no file to download: the program installs with one line in Terminal. The steps are below.",
+    "linux": "You have Linux. There is no file to download: the program installs with one line in a terminal. The steps are below.",
+    "mobile": "DeepHoard works on a computer: Windows, Mac or Linux. Open this page on a computer.",
+    "unknown": "The system could not be detected. Choose your option below.",
+    "nojs": "Choose your system below.",
+    "yours": "Your system",
+    "all_h2": "All options",
+    "links_h2": "Other links",
+    "links": [
+      [
+        "{win_zip}",
+        "DeepHoard-windows.zip",
+        "the archive for Windows 10 and 11"
+      ],
+      [
+        "{repo}/releases",
+        "All releases",
+        "earlier versions and the model files"
+      ],
+      [
+        "{repo}/archive/refs/heads/main.zip",
+        "Source code (zip)",
+        "for those who run it themselves"
+      ],
+      [
+        "{repo}",
+        "GitHub",
+        "the code, the instructions, questions"
+      ],
+      [
+        "{repo}/blob/main/CHANGELOG.md",
+        "What is new",
+        "changes by version"
+      ]
+    ],
+    "web": "Do not want to install anything? <a href=\"{app}\">The web version</a> is being built."
+  },
+  "sections": {
+    "features": "Features",
+    "how": "How to use",
+    "install": "Install",
+    "web": "Web version",
+    "trust": "Accuracy",
+    "faq": "FAQ"
+  },
+  "lang_short": "UK",
+  "about": {
+    "title": "About DeepHoard: what it does, how to use it, how accurate it is",
+    "description": "Everything about DeepHoard: what the program can do, how to use it, how the web version differs from the program, how accurate the search is, privacy and frequent questions.",
+    "h1": "About DeepHoard",
+    "lede": "DeepHoard finds your ancestors' surnames in scans of handwritten parish registers. Everything runs on your own computer, free of charge, with no cloud and no sign-up.",
+    "toc": "On this page",
+    "install_p": "Nothing has to be installed beforehand. Windows: one archive. Mac and Linux: one line in a terminal. On the first start the program downloads everything it needs by itself, about 8 GB.",
+    "install_cta": "Download and install",
+    "search_nav": "How the search works",
+    "privacy_nav": "Privacy"
+  },
+  "gate": {
+    "h2": "This is the web version of DeepHoard",
+    "p": [
+      "DeepHoard finds your ancestors' surnames in scans of handwritten parish registers. The web version works in a browser tab and computes on the graphics card of your own computer.",
+      "<strong>In a browser the search is slower than in the program.</strong> If you have many books, install the program: it is free and open source.",
+      "There is no sign-in and there are no accounts. The surnames, the settings and the finds are kept only in your browser, on your computer."
+    ],
+    "install": "Install the program",
+    "github": "The code on GitHub",
+    "ok": "Continue in the browser"
+  },
+  "check": {
+    "h2": "Will your browser do",
+    "wait": "Checking…",
+    "ok": "This browser has WebGPU. Graphics card: {gpu}.",
+    "ok_nogpu": "This browser has WebGPU.",
+    "no": "This browser has no WebGPU. A recent Chrome, Edge, Firefox or Safari on a computer with a graphics card will do.",
+    "nojs": "The check and the web version itself need JavaScript."
+  }
+}

@@ -53,3 +53,10 @@ Thumbs.db
 
 # pictures of the README
 !/docs/*.png
+
+# the site deephoard.org: the build is made by CI; its pictures are part of the repository
+/web/dist/
+!/web/static/**/*.png
+
+# local settings of AI assistants
+.claude/

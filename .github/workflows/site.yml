@@ -1,0 +1,88 @@
+# Builds the site https://deephoard.org from web/ and puts it on the server.
+# A pull request only builds. A push to main that touches the site, the docs it quotes or the version also deploys.
+# Secrets (Settings -> Secrets and variables -> Actions): SITE_SSH_HOST, SITE_SSH_USER, SITE_SSH_PRIVATE_KEY,
+# SITE_SSH_KNOWN_HOSTS (the output of ssh-keyscan -H <host>), SITE_DEPLOY_PATH. Optional: SITE_SSH_PORT.
+# Variable: SITE_URL (https://deephoard.org), used to check the deployed version.
+name: site
+on:
+  push:
+    branches: [main]
+    paths: ["web/**", "README.en.md", "docs/developers.md", "docs/server.md", "deephoard/__init__.py", ".github/workflows/site.yml"]
+  pull_request:
+    paths: ["web/**", ".github/workflows/site.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: site
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build
+        run: python web/build.py
+      - name: Check the pages
+        run: |
+          cd web/dist
+          for f in index.html en/index.html download/index.html en/download/index.html about/index.html en/about/index.html 404.html robots.txt sitemap.xml llms.txt llms-full.txt version.txt; do test -s "$f"; done
+          python - <<'EOF'
+          import json, re, pathlib, xml.dom.minidom
+          for p in pathlib.Path(".").rglob("*.html"):
+              s = p.read_text(encoding="utf-8")
+              for block in re.findall(r'<script type="application/ld\+json">(.*?)</script>', s, re.S):
+                  json.loads(block)
+              assert s.count("<h1") == 1, f"{p}: expected one h1"
+          xml.dom.minidom.parse("sitemap.xml")
+          print("pages ok")
+          EOF
+      - uses: actions/upload-artifact@v4
+        with:
+          name: site
+          path: web/dist
+          retention-days: 7
+
+  deploy:
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: site
+          path: dist
+      - name: Deploy over SSH
+        env:
+          SSH_HOST: ${{ secrets.SITE_SSH_HOST }}
+          SSH_USER: ${{ secrets.SITE_SSH_USER }}
+          SSH_PORT: ${{ secrets.SITE_SSH_PORT }}
+          SSH_KEY: ${{ secrets.SITE_SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SITE_SSH_KNOWN_HOSTS }}
+          DEPLOY_PATH: ${{ secrets.SITE_DEPLOY_PATH }}
+        run: |
+          test -n "$SSH_HOST" && test -n "$SSH_USER" && test -n "$SSH_KEY" && test -n "$SSH_KNOWN_HOSTS" && test -n "$DEPLOY_PATH"
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          rsync -rlz --delete --chmod=D755,F644 \
+            -e "ssh -i ~/.ssh/deploy -p ${SSH_PORT:-22} -o StrictHostKeyChecking=yes -o BatchMode=yes" \
+            dist/ "$SSH_USER@$SSH_HOST:$DEPLOY_PATH/"
+          rm -f ~/.ssh/deploy
+      - name: Check the deployed version
+        env:
+          SITE_URL: ${{ vars.SITE_URL }}
+        run: |
+          test -n "$SITE_URL" || { echo "SITE_URL is not set: the check is skipped"; exit 0; }
+          for i in 1 2 3 4 5 6; do
+            got=$(curl -fsS "$SITE_URL/version.txt?$(date +%s)" || true)
+            test "$got" = "$GITHUB_SHA" && { echo "deployed $got"; exit 0; }
+            sleep 5
+          done
+          echo "the site answers '$got', expected $GITHUB_SHA"; exit 1
