@@ -3047,7 +3047,7 @@ class Handler(BaseHTTPRequestHandler):
                                 "home_name": (home_queries() or [""])[0], "home_full": bool(home_queries() or home_books()),
                                 "power": POWER.mode, "power_now": SP.level(),
                                 "contact": config.CONTACT, "author": "Денис Градов", "fs": BOOKS.fs_state(),
-                                "fs_risk": SETTINGS.get("fs_risk") is True, "lang": SETTINGS.get("lang", "uk"), "found": found(), "intro": SETTINGS.get("intro") is True, "lean": SETTINGS.get("lean") is True,
+                                "fs_risk": SETTINGS.get("fs_risk") is True, "lang": SETTINGS.get("lang", "uk"), "theme": SETTINGS.get("theme", "auto"), "found": found(), "intro": SETTINGS.get("intro") is True, "lean": SETTINGS.get("lean") is True,
                                 "mcp": mcp_state(), "books_dir": str(BOOKS_DIR), "finds_file": str(FINDS),
                                 "hold": held(), "folders": len(folders()), "update": UPDATE.state()})
             if u.path == "/api/book":
@@ -3152,6 +3152,11 @@ class Handler(BaseHTTPRequestHandler):
                 if d.get("lang") not in ("uk", "en", "nl"):
                     raise ValueError("unknown language")
                 SETTINGS.set("lang", d["lang"])
+                return self.js({"ok": True})
+            if self.path == "/api/theme":
+                if d.get("theme") not in ("auto", "light", "dark"):
+                    raise ValueError("unknown theme")
+                SETTINGS.set("theme", d["theme"])
                 return self.js({"ok": True})
             if self.path == "/api/intro":
                 SETTINGS.set("intro", True)

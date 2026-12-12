@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>DeepHoard</title>
 <link rel="icon" href="/icon.png">
+<script>try{var th=localStorage.getItem('dhTheme');if(th==='light'||th==='dark')document.documentElement.setAttribute('data-theme',th)}catch(e){}</script>
 <style>
 :root{
   --serif:"Iowan Old Style","Palatino Linotype","Book Antiqua",Palatino,Georgia,"Times New Roman",serif;
@@ -15,17 +16,28 @@
   --sure:#2c6436; --sure-soft:#e0ecdc; --cand:#80540a; --cand-soft:#f5e8cc; --low:#5f574e; --low-soft:#e9e3d8;
   --bad:#a3271b; --bad-soft:#f7dfd9; --mark:#f3d68a; --mark-ink:#201b15;
   --focus:#1d5fb8; --shadow:0 1px 2px rgba(60,40,20,.06),0 8px 24px -12px rgba(60,40,20,.2);
-  --radius:14px;
+  --radius:14px; color-scheme:light;
 }
+/* dark: the system is dark and the person did not choose light, or the person chose dark (Settings, Theme) */
 @media (prefers-color-scheme:dark){
-  :root{
+  :root:not([data-theme="light"]){
     --bg:#15120e; --surface:#1d1914; --surface-2:#27211a; --sunk:#110e0b;
     --ink:#efe6d6; --ink-2:#c9bca8; --ink-3:#ad9f8b; --line:#332b22; --line-2:#4a4034;
     --accent:#e48a70; --accent-2:#f09d84; --accent-ink:#1a0e09; --accent-soft:#3a2018;
     --sure:#93d39d; --sure-soft:#1c3020; --cand:#e9c272; --cand-soft:#372b12; --low:#b3a796; --low-soft:#2a251f;
     --bad:#ff9d8c; --bad-soft:#3d1a14; --mark:#7a5d17; --mark-ink:#fff3d6;
     --focus:#8ab8ff; --shadow:0 1px 2px rgba(0,0,0,.4),0 10px 30px -14px rgba(0,0,0,.7);
+    color-scheme:dark;
   }
+}
+:root[data-theme="dark"]{
+    --bg:#15120e; --surface:#1d1914; --surface-2:#27211a; --sunk:#110e0b;
+    --ink:#efe6d6; --ink-2:#c9bca8; --ink-3:#ad9f8b; --line:#332b22; --line-2:#4a4034;
+    --accent:#e48a70; --accent-2:#f09d84; --accent-ink:#1a0e09; --accent-soft:#3a2018;
+    --sure:#93d39d; --sure-soft:#1c3020; --cand:#e9c272; --cand-soft:#372b12; --low:#b3a796; --low-soft:#2a251f;
+    --bad:#ff9d8c; --bad-soft:#3d1a14; --mark:#7a5d17; --mark-ink:#fff3d6;
+    --focus:#8ab8ff; --shadow:0 1px 2px rgba(0,0,0,.4),0 10px 30px -14px rgba(0,0,0,.7);
+    color-scheme:dark;
 }
 *{box-sizing:border-box}
 html,body{margin:0;height:100%}
@@ -416,6 +428,7 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
   <section id="vSet" hidden>
     <h1 data-t="nav_set"></h1>
     <div class="sect"><p class="label" data-t="se_lang"></p><div class="seg" id="seLang"><button data-lang="uk">Українська</button><button data-lang="en">English</button><button data-lang="nl">Nederlands</button></div></div>
+    <div class="sect"><p class="label" data-t="se_theme"></p><div class="seg" id="seTheme"><button data-theme-v="auto" data-t="th_auto"></button><button data-theme-v="light" data-t="th_light"></button><button data-theme-v="dark" data-t="th_dark"></button></div></div>
     <div class="sect"><p class="label" data-t="dev_label"></p><div id="seDev"></div></div>
     <div class="sect"><p class="label" data-t="se_pow"></p><div class="seg" id="sePow"></div><p class="small muted" id="sePowT" style="margin-top:8px"></p></div>
     <div class="sect"><p class="label" data-t="se_lean_l"></p><div class="head"><label class="switch"><input type="checkbox" id="seLean"><i></i></label><span data-t="se_lean"></span><span class="hint" tabindex="0">?<span class="tip" data-t="se_lean_t"></span></span></div></div>
@@ -856,6 +869,10 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     ag_t6: ['Усе дерево від початку до кінця', 'The whole tree end to end', 'De hele stamboom van begin tot eind'],
     ag_b4: ['(на 8 завданнях із 31)', '(on 8 of 31 tasks)', '(op 8 van de 31 taken)'],
     se_lang: ['Мова', 'Language', 'Taal'],
+    se_theme: ['Тема', 'Theme', 'Thema'],
+    th_auto: ['Як у системі', 'As in the system', 'Zoals het systeem'],
+    th_light: ['Світла', 'Light', 'Licht'],
+    th_dark: ['Темна', 'Dark', 'Donker'],
     se_pow: ['Потужність під час пошуку', 'Power during the search', 'Vermogen tijdens het zoeken'],
     se_about_l: ['Про програму', 'About', 'Over'],
     se_about: ['DeepHoard шукає прізвища в сканах метричних книг. Усе працює на вашому комп\'ютері, скани нікуди не надсилаються. Знахідки зберігаються самі.', 'DeepHoard finds surnames in scans of parish registers. Everything runs on your computer; the scans are not sent anywhere. The finds are saved automatically.', 'DeepHoard zoekt achternamen in scans van kerkboeken. Alles draait op uw computer; de scans worden nergens naartoe gestuurd. De vondsten worden vanzelf opgeslagen.'],
@@ -1018,8 +1035,17 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     updateNav();
     $('scroll').scrollTo(0, 0);
   }
+  // the theme: 'auto' follows the system; kept by the program and, for the first paint, in the window's own storage
+  function setTheme(t) {
+    t = t === 'light' || t === 'dark' ? t : 'auto';
+    var r = document.documentElement;
+    if (t === 'auto') r.removeAttribute('data-theme'); else r.setAttribute('data-theme', t);
+    try { if (t === 'auto') localStorage.removeItem('dhTheme'); else localStorage.setItem('dhTheme', t); } catch (e) {}
+    [].forEach.call($('seTheme').children, function (b) { b.className = b.dataset.themeV === t ? 'on' : ''; });
+  }
   function render() {
     setLang(S.lang);
+    setTheme(S.theme);
     var f = forced();
     document.body.className = f ? 'wiz' : '';
     if (f) { if (VIEW !== f) show(f); put('wizDots', dots(f)); }
@@ -1729,6 +1755,7 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
   function renderSet() { $('seLean').checked = S.lean; $('seLean').setAttribute('aria-label', T('se_lean')); put('seDev', devHtml()); put('sePow', powHtml()); $('sePowT').textContent = powText(); put('seFs', S.fs === 'out' ? '<button class="btn sm" data-fs="paste">' + T('fs_in') + '</button>' : fsHtml()); put('seUp', upHtml()); }
   $('sePow').onclick = powClick;
   $('seLang').onclick = function (e) { var b = e.target.closest('[data-lang]'); if (b) api('/api/lang', { lang: b.dataset.lang }).then(pull); };
+  $('seTheme').onclick = function (e) { var b = e.target.closest('[data-theme-v]'); if (b) { setTheme(b.dataset.themeV); api('/api/theme', { theme: b.dataset.themeV }).then(pull, oops); } };
   $('seQuit').onclick = function () {
     ask(T('quit_h'), T(busy() ? 'quit_busy' : 'quit_t'), T('quit_y')).then(function (y) {
       if (!y) return;
