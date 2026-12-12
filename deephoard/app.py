@@ -924,9 +924,176 @@ def bad_query(q: str) -> str:
     return ""
 
 
+def saved_searches() -> list[dict]:
+    """Saved searches shown in the left menu: [{"id", "queries", "books", "created"}, ...]."""
+    out = []
+    for s in (SETTINGS.get("searches") or []):
+        if isinstance(s, dict) and s.get("id"):
+            out.append({"id": str(s["id"]),
+                        "queries": [str(q) for q in (s.get("queries") or [])],
+                        "books": [str(b) for b in (s.get("books") or [])] if "books" in s else None,
+                        "created": float(s.get("created") or 0)})
+    return out
+
+
+def active_search_id() -> str:
+    """Id of the active saved search, or '' when on the main Home search."""
+    sid = str(SETTINGS.get("active_search") or "")
+    if sid and any(s["id"] == sid for s in saved_searches()):
+        return sid
+    return ""
+
+
+def home_queries() -> list[str]:
+    if "home_queries" not in SETTINGS.data:
+        return [str(q) for q in (SETTINGS.get("queries") or [])]
+    return [str(q) for q in (SETTINGS.get("home_queries") or [])]
+
+
+def home_books() -> list[str]:
+    if "home_books" not in SETTINGS.data:
+        return list(JOBS.jobs.keys()) + list(BOOKS.items.keys())
+    return [str(b) for b in (SETTINGS.get("home_books") or [])]
+
+
+def books_of(sid: str) -> list[str]:
+    if not sid:
+        return home_books()
+    for s in saved_searches():
+        if s["id"] == sid:
+            return list(s["books"] or [])
+    return home_books()
+
+
+def active_book_ids() -> set[str]:
+    return set(books_of(active_search_id()))
+
+
+def attach_book(iid: str, sid: str | None = None) -> None:
+    """Attach a job/book id to the given search (or the active search if sid is None)."""
+    with LOCK:
+        target = active_search_id() if sid is None else str(sid or "")
+        if target:
+            ss = saved_searches()
+            changed = False
+            for s in ss:
+                if s["id"] == target:
+                    bl = list(s["books"] or [])
+                    if iid not in bl:
+                        bl.append(iid)
+                        s["books"] = bl
+                        changed = True
+                    break
+            if changed:
+                SETTINGS.set("searches", ss)
+        else:
+            hb = home_books()
+            if iid not in hb:
+                hb.append(iid)
+                SETTINGS.set("home_books", hb)
+
+
+def detach_book(iid: str, sid: str | None = None) -> None:
+    """Remove a job/book id from the given search (or active search)."""
+    with LOCK:
+        target = active_search_id() if sid is None else str(sid or "")
+        if target:
+            ss = saved_searches()
+            changed = False
+            for s in ss:
+                if s["id"] == target:
+                    bl = [b for b in (s["books"] or []) if b != iid]
+                    if bl != (s["books"] or []):
+                        s["books"] = bl
+                        changed = True
+                    break
+            if changed:
+                SETTINGS.set("searches", ss)
+        else:
+            hb = [b for b in home_books() if b != iid]
+            SETTINGS.set("home_books", hb)
+
+
+def book_owners(iid: str, bref: str = "") -> list[str]:
+    """Search ids ('' for Home, or saved search id) that contain this job/book."""
+    owners = []
+    hb = set(home_books())
+    if iid in hb or (bref and bref in hb):
+        owners.append("")
+    for s in saved_searches():
+        sb = set(s["books"] or [])
+        if iid in sb or (bref and bref in sb):
+            owners.append(s["id"])
+    return owners
+
+
+def queries_of(sid: str) -> list[str]:
+    if not sid:
+        return home_queries()
+    for s in saved_searches():
+        if s["id"] == sid:
+            return list(s["queries"])
+    return home_queries()
+
+
 def surnames() -> list[str]:
-    """The surnames looked for in every book of the list (one list for the whole program)."""
-    return [str(q) for q in (SETTINGS.get("queries") or [])]
+    """The surnames of the currently active search (Home or a selected saved search)."""
+    return queries_of(active_search_id())
+
+
+def all_surnames() -> list[str]:
+    """All surnames across the Home search and all saved searches (deduplicated)."""
+    out: list[str] = []
+    seen: set[str] = set()
+    for qs in [home_queries()] + [s["queries"] for s in saved_searches()]:
+        for q in qs:
+            ql = q.lower()
+            if ql not in seen:
+                seen.add(ql)
+                out.append(q)
+    return out
+
+
+def migrate_search_books() -> None:
+    """Ensure every saved search and Home has its own explicit 'books' list (migrates older settings)."""
+    with LOCK:
+        ss = saved_searches()
+        all_ids = list(JOBS.jobs.keys()) + list(BOOKS.items.keys())
+        assigned: set[str] = set()
+        ss_changed = False
+        for s in ss:
+            if s["books"] is None:
+                q_low = {q.lower() for q in s["queries"]}
+                matched = []
+                for jid, j in JOBS.jobs.items():
+                    j_qs = {q.lower() for q in (j.get("searched") or []) + (j.get("tried") or []) + (j.get("queries") or [])}
+                    if j.get("search_id") == s["id"] or (q_low and (j_qs & q_low)):
+                        matched.append(jid)
+                        assigned.add(jid)
+                        if j.get("book"):
+                            matched.append(j["book"])
+                            assigned.add(j["book"])
+                for bid, b in BOOKS.items.items():
+                    if b.get("search_id") == s["id"] and bid not in matched:
+                        matched.append(bid)
+                        assigned.add(bid)
+                s["books"] = list(dict.fromkeys(matched))
+                ss_changed = True
+            else:
+                assigned.update(s["books"])
+        if ss_changed:
+            SETTINGS.set("searches", ss)
+        if "home_books" not in SETTINGS.data:
+            hb = [i for i in all_ids if i not in assigned]
+            SETTINGS.set("home_books", hb)
+        else:                                             # a book that is in no search would never be seen again
+            hb = home_books()
+            seen = assigned | set(hb)
+            has_job = {j.get("book") for j in JOBS.jobs.values()}
+            lost = [jid for jid, j in JOBS.jobs.items() if jid not in seen and not (j.get("book") and j["book"] in seen)]
+            lost += [bid for bid in BOOKS.items if bid not in seen and bid not in has_job]
+            if lost:
+                SETTINGS.set("home_books", hb + lost)
 
 
 def book_key(x: dict) -> str:
@@ -949,12 +1116,24 @@ def held() -> list[str]:
 
 
 def wanted(x: dict) -> list[str]:
-    """The surnames this book is searched for: the list, less the ones taken off for this book and the ones on hold
-    that it was never read for."""
+    """The surnames this book is searched for: surnames of the searches that contain this book (unless skipped or
+    held), plus any surnames already searched/tried for this book so their finds stay."""
     off = {s.lower() for s in skipped(x)}
     hold = {s.lower() for s in held()}
     had = {s.lower() for s in (x.get("searched") or []) + (x.get("tried") or [])}
-    return [q for q in surnames() if q.lower() not in off and (q.lower() not in hold or q.lower() in had)]
+    bid = x["id"]
+    bref = x.get("book") or ""
+    owner_low: set[str] = set()
+    for oid in book_owners(bid, bref):
+        owner_low.update(q.lower() for q in queries_of(oid))
+    out = []
+    for q in all_surnames():
+        ql = q.lower()
+        if ql in off or (ql in hold and ql not in had):
+            continue
+        if ql in had or ql in owner_low:
+            out.append(q)
+    return out
 
 
 def folders() -> list[str]:
@@ -1010,7 +1189,9 @@ def set_skip(iid: str, names: list[str]) -> list[str]:
     with LOCK:
         x = any_item(iid)
         low = {str(n).lower() for n in names}
-        keep = [q for q in surnames() if q.lower() in low]
+        act_low = {q.lower() for q in surnames()}
+        old_sk = [q for q in skipped(x) if q.lower() not in act_low]
+        keep = [q for q in all_surnames() if q.lower() in low or q.lower() in {o.lower() for o in old_sk}]
         sk = dict(SETTINGS.get("skip") or {})
         if keep:
             sk[book_key(x)] = keep
@@ -1018,22 +1199,22 @@ def set_skip(iid: str, names: list[str]) -> list[str]:
             sk.pop(book_key(x), None)
         SETTINGS.set("skip", sk)
     JOBS.requery()
-    return keep
+    return [q for q in keep if q.lower() in act_low]
 
 
 def set_hold(names: list[str]) -> list[str]:
     """Put these surnames on hold (and no others): their finds stay, books read from now on are not searched for them."""
     low = {str(n).lower() for n in names}
-    keep = [q for q in surnames() if q.lower() in low]
+    keep = [q for q in all_surnames() if q.lower() in low]
     SETTINGS.set("hold", keep)
     JOBS.requery()
     return keep
 
 
 def tidy_choices() -> None:
-    """Drop the choices that no longer mean anything: of surnames taken off the list, of books that are gone."""
+    """Drop the choices that no longer mean anything: of surnames taken off all lists, of books that are gone."""
     with LOCK:
-        low = {q.lower() for q in surnames()}
+        low = {q.lower() for q in all_surnames()}
         keys = {book_key(x) for x in list(JOBS.jobs.values()) + list(BOOKS.items.values())}
         old = SETTINGS.get("skip") or {}
         sk = {k: [q for q in v if q.lower() in low] for k, v in old.items() if k in keys}
@@ -1046,8 +1227,7 @@ def tidy_choices() -> None:
 
 
 def set_surnames(queries: list[str], old: bool = True) -> list[str]:
-    """old=False: the surnames that are new in the list are not looked for in the books already read (each of those
-    books gets them taken off; the person can put them back book by book)."""
+    """old=False: the surnames that are new in the list are not looked for in the books already read in this search."""
     out: list[str] = []
     for q in queries:
         q = str(q).strip()
@@ -1059,20 +1239,162 @@ def set_surnames(queries: list[str], old: bool = True) -> list[str]:
     if len(out) > 300:
         raise ValueError("Забагато прізвищ: не більше 300.")
     with LOCK:
+        sid = active_search_id()
         prev = {q.lower() for q in surnames()}
         new = [q for q in out if q.lower() not in prev]
-        SETTINGS.set("queries", out)
-        if new and not old:
-            sk = dict(SETTINGS.get("skip") or {})
-            read: dict = {}
-            for j in JOBS.jobs.values():
-                read[book_key(j)] = read.get(book_key(j), True) and bool(j.get("searched"))
-            for k in [k for k, v in read.items() if v]:
-                sk[k] = list(sk.get(k) or []) + [q for q in new if q.lower() not in {s.lower() for s in sk.get(k) or []}]
-            SETTINGS.set("skip", sk)
+        if sid:
+            ss = saved_searches()
+            for s in ss:
+                if s["id"] == sid:
+                    s["queries"] = out
+                    break
+            SETTINGS.set("searches", ss)
+        else:
+            SETTINGS.set("home_queries", out)
+        SETTINGS.set("queries", all_surnames())
+        if new:
+            new_low = {q.lower() for q in new}
+            h_keep = [q for q in held() if q.lower() not in new_low]
+            if h_keep != held():
+                SETTINGS.set("hold", h_keep)
+            if not old:
+                sk = dict(SETTINGS.get("skip") or {})
+                act_b = active_book_ids()
+                read: dict = {}
+                for j in JOBS.jobs.values():
+                    if j["id"] in act_b or (j.get("book") and j["book"] in act_b):
+                        read[book_key(j)] = read.get(book_key(j), True) and bool(j.get("searched"))
+                for k in [k for k, v in read.items() if v]:
+                    sk[k] = list(sk.get(k) or []) + [q for q in new if q.lower() not in {s.lower() for s in sk.get(k) or []}]
+                SETTINGS.set("skip", sk)
         tidy_choices()
     JOBS.requery()
     return out
+
+
+def has_paused_in_active() -> int:
+    """How many books in the currently active search were paused when switching away."""
+    act_b = active_book_ids()
+    with LOCK:
+        has_job = {j.get("book") for j in JOBS.jobs.values()}
+        n = sum(1 for j in JOBS.jobs.values()
+                if (j["id"] in act_b or (j.get("book") and j["book"] in act_b))
+                and j.get("paused_by_switch") and j["status"] in ("stopped", "stopping"))
+        n += sum(1 for b in BOOKS.items.values()
+                 if b["id"] not in has_job and b["id"] in act_b
+                 and b.get("paused_by_switch") and b["status"] in ("stopped", "stopping"))
+        return n
+
+
+def resume_active_search() -> dict:
+    """Resume all books in the currently active search that were paused when switching searches."""
+    act_b = active_book_ids()
+    j_changed = b_changed = False
+    with LOCK:
+        for j in JOBS.jobs.values():
+            if (j["id"] in act_b or (j.get("book") and j["book"] in act_b)) and j.get("paused_by_switch"):
+                j.pop("paused_by_switch", None)
+                if j["status"] in ("stopped", "stopping"):
+                    j.update(status="queued", error="", queued=time.time())
+                j_changed = True
+        for b in BOOKS.items.values():
+            if b["id"] in act_b and b.get("paused_by_switch"):
+                b.pop("paused_by_switch", None)
+                if b["status"] in ("stopped", "stopping"):
+                    b.update(status="queued", error="", queued=time.time())
+                b_changed = True
+        if j_changed:
+            JOBS.save()
+        if b_changed:
+            BOOKS.save()
+    JOBS.wake.set()
+    BOOKS.wake.set()
+    return {"ok": True}
+
+
+def save_home_if_nonempty() -> None:
+    """If Home has surnames or books, save it at the top of saved searches and clear Home."""
+    hq = home_queries()
+    hb = home_books()
+    if hq or hb:
+        ss = saved_searches()
+        ss.insert(0, {"id": "s" + secrets.token_hex(4), "queries": list(hq), "books": list(hb), "created": time.time()})
+        SETTINGS.set("searches", ss)
+        SETTINGS.set("home_queries", [])
+        SETTINGS.set("home_books", [])
+
+
+def start_new_search() -> dict:
+    """Save Home into the left menu (if it has surnames or books) and open a clean Home. Nothing is stopped: the
+    books of every search stay in the one queue."""
+    with LOCK:
+        save_home_if_nonempty()
+        SETTINGS.set("active_search", "")
+        SETTINGS.set("queries", all_surnames())
+        tidy_choices()
+    JOBS.requery()
+    return {"ok": True}
+
+
+def select_search(sid: str) -> dict:
+    """Switch the search shown: '' for Home, or a saved search id. Only the view changes: nothing is stopped and
+    Home stays as it is."""
+    sid = str(sid or "").strip()
+    with LOCK:
+        cur = active_search_id()
+        if sid == cur:
+            return {"ok": True}
+        if sid and not any(s["id"] == sid for s in saved_searches()):
+            raise ValueError("Такого пошуку немає.")
+        SETTINGS.set("active_search", sid)
+        SETTINGS.set("queries", all_surnames())
+        tidy_choices()
+    JOBS.requery()
+    JOBS.wake.set()
+    BOOKS.wake.set()
+    return {"ok": True}
+
+
+def search_own(sid: str) -> tuple[list[dict], list[dict]]:
+    """The books that are in this saved search and in no other one (nor on Home): (searches, downloads without one)."""
+    ss = saved_searches()
+    mine = set(next((s["books"] or [] for s in ss if s["id"] == sid), []))
+    other = set(home_books())
+    for s in ss:
+        if s["id"] != sid:
+            other.update(s["books"] or [])
+    has_job = {j.get("book") for j in JOBS.jobs.values()}
+    jobs = [j for j in JOBS.jobs.values()
+            if (j["id"] in mine or (j.get("book") and j["book"] in mine))
+            and not (j["id"] in other or (j.get("book") and j["book"] in other))]
+    books = [b for b in BOOKS.items.values() if b["id"] in mine and b["id"] not in other and b["id"] not in has_job]
+    return jobs, books
+
+
+def delete_search(sid: str) -> dict:
+    """Delete a saved search from the left menu, with the books that are in no other search (as deleting them one by
+    one would: the finds go, scans downloaded by the program go, the person's own folders stay)."""
+    sid = str(sid or "").strip()
+    with LOCK:
+        ss = saved_searches()
+        new_ss = [s for s in ss if s["id"] != sid]
+        if len(new_ss) == len(ss):
+            raise ValueError("Такого пошуку немає.")
+        jobs, books = search_own(sid)
+        if any(x["status"] in ("running", "stopping") for x in jobs + books):
+            raise ValueError("Спершу зупиніть пошук.")
+        if active_search_id() == sid:
+            SETTINGS.set("active_search", "")
+        SETTINGS.set("searches", new_ss)
+        for x in jobs:
+            JOBS.act(x["id"], "delete")
+        for x in books:
+            if x["id"] in BOOKS.items:
+                BOOKS.act(x["id"], "delete")
+        SETTINGS.set("queries", all_surnames())
+        tidy_choices()
+    JOBS.requery()
+    return {"ok": True}
 
 
 def next_order() -> float:
@@ -1150,7 +1472,7 @@ class Jobs:
     def dir(job: dict) -> Path:
         return JOBS_DIR / job["id"]
 
-    def add(self, path: str, name: str = "", order: float | None = None, book: str = "", quiet: bool = False) -> list[dict]:
+    def add(self, path: str, name: str = "", order: float | None = None, book: str = "", quiet: bool = False, search_id: str | None = None) -> list[dict]:
         """Put a folder of scans (or a folder of such folders, or PDF files) into the list. quiet: a look for new
         books in a folder added before; a book the person stopped stays stopped."""
         root = Path(path).expanduser()
@@ -1175,6 +1497,7 @@ class Jobs:
                 title = name.strip() if name.strip() and len(films) == 1 else own
                 total = len({Path(i).stem[:-2] for i in ims}) if cut else len(ims)
                 j = self.jobs.get(jid)
+                is_new = j is None
                 if j:
                     grew = False
                     if ims or Path(j["pages"]) == d:      # else: space saving keeps only the search's own copies
@@ -1190,7 +1513,11 @@ class Jobs:
                     j["queries"] = wanted(j)                # a book of a film whose surnames were chosen already
                     self.jobs[jid] = j
                     again = True
-                if again:
+                if not quiet or is_new:
+                    attach_book(j["id"], search_id)
+                j["queries"] = wanted(j)
+                if again or (j["status"] == "done" and self.pending(j)):
+                    j.pop("paused_by_switch", None)
                     j.update(status="queued", error="")
                 out.append(j)
             self.save()
@@ -1203,6 +1530,7 @@ class Jobs:
             if not j:
                 raise ValueError("Такого пошуку немає.")
             if action == "stop":
+                j.pop("paused_by_switch", None)
                 if self.running == jid:              # also between its stages: run_one starts nothing after this
                     j["status"] = "stopping"
                     if self.proc:
@@ -1210,6 +1538,7 @@ class Jobs:
                 elif j["status"] == "queued":
                     j["status"] = "stopped"
             elif action == "run":
+                j.pop("paused_by_switch", None)
                 if j["status"] not in ("running", "stopping"):
                     j.update(status="queued", error="", queued=time.time())
             elif action == "delete":
@@ -1432,7 +1761,7 @@ class Jobs:
         return p
 
     def finds(self, j: dict) -> dict:
-        """How many lines passed the thresholds: {"sure", "all"} over the surnames of the list."""
+        """How many lines passed the thresholds: {"sure", "all", "by"} over all surnames searched in this job."""
         f = self.dir(j) / "summary.json"
         try:
             mt = f.stat().st_mtime
@@ -1443,7 +1772,7 @@ class Jobs:
         if hit and hit[0] == key:
             return hit[1]
         try:
-            qs = self.summary(j["id"])["queries"]
+            qs = self.summary(j["id"], active_only=False)["queries"]
             out = {"sure": sum(q["n2"] for q in qs), "all": sum(q["n5"] for q in qs),
                    "by": {q["q"].lower(): [q["n2"], q["n5"]] for q in qs}}
         except (OSError, ValueError, KeyError, TypeError):
@@ -1456,22 +1785,29 @@ class Jobs:
         x = {k: j.get(k) for k in ("id", "name", "status", "error", "order", "started", "finished")}
         x["hint"] = j.get("hint") or "" if j["status"] == "error" else ""
         b = BOOKS.items.get(j.get("book") or "")
+        act_low = {q.lower() for q in surnames()}
+        by = self.finds(j)["by"]
+        f_act = {"sure": sum(v[0] for k, v in by.items() if k in act_low),
+                 "all": sum(v[1] for k, v in by.items() if k in act_low)}
         x.update(kind=b["kind"] if b else "pdf" if j.get("pdf") else "folder", phase="search", path=j.get("pdf") or j["pages"],
                  progress=self.progress(j), has_results=(self.dir(j) / "summary.json").exists(),
-                 finds={k: v for k, v in self.finds(j).items() if k != "by"}, skip=skipped(j), queries=list(j["queries"]),
-                 can_clean=can_clean(j), read=bool(j.get("searched")))
+                 finds=f_act, skip=[q for q in skipped(j) if q.lower() in act_low],
+                 queries=[q for q in j["queries"] if q.lower() in act_low],
+                 can_clean=can_clean(j), read=bool(j.get("searched")), paused=bool(j.get("paused_by_switch")))
         if j["status"] in ("running", "stopping"):
             x["tail"] = self.tail(j, 1)
         return x
 
     # results
-    def summary(self, jid: str) -> dict:
+    def summary(self, jid: str, active_only: bool = True) -> dict:
         j = self.jobs[jid]
         d = self.dir(j)
         s = json.loads((d / "summary.json").read_text(encoding="utf-8"))
         w = json.loads(config.WEIGHTS.read_text(encoding="utf-8"))
         qs = []
         cur = {q.lower() for q in j["queries"]}
+        if active_only:
+            cur &= {q.lower() for q in surnames()}
         for r in s.get("queries", []):
             if r["query"].lower() not in cur:        # a surname taken off the list since
                 continue
@@ -1640,8 +1976,11 @@ class Books:
                 b["files"] = list(old.get("files") or []) + new      # more files of the same series
                 b["total"] = len(b["files"])
         b.update(status="queued", error="", done=0, queued=time.time(), created=(old or b).get("created", time.time()),
-                 order=old["order"] if old else next_order())
+                 order=old["order"] if old else next_order(),
+                 search_id=old.get("search_id", "") if old else active_search_id())
+        b.pop("paused_by_switch", None)
         self.items[b["id"]] = b
+        attach_book(b["id"], b["search_id"])
         return b
 
     def add_wiki(self, urls: list) -> list[str]:
@@ -1687,6 +2026,7 @@ class Books:
             if not b:
                 raise ValueError("Такого завантаження немає.")
             if action == "stop":
+                b.pop("paused_by_switch", None)
                 if b["status"] == "running":
                     b["status"] = "stopping"
                     if self.proc:
@@ -1694,6 +2034,7 @@ class Books:
                 elif b["status"] == "queued":
                     b["status"] = "stopped"
             elif action == "run":
+                b.pop("paused_by_switch", None)
                 if b["status"] not in ("running", "stopping"):
                     b.update(status="queued", error="", queued=time.time())
             elif action == "delete":
@@ -1769,7 +2110,7 @@ class Books:
                 status, err = "stopped", ""
             if status == "done":                          # the scans are here: the search of this book takes its place
                 try:
-                    JOBS.add(b["dir"], order=b.get("order"), book=b["id"])
+                    JOBS.add(b["dir"], order=b.get("order"), book=b["id"], search_id=b.get("search_id", ""))
                 except Exception as e:  # noqa: BLE001
                     status, err = "error", str(e) or type(e).__name__
             b.update(status=status, error=err)
@@ -1894,18 +2235,47 @@ def lean_set(on: bool) -> None:
             JOBS.save()
 
 
-def queue_state() -> list[dict]:
-    """Everything the person put in: books being downloaded and books being searched, in the order they will run.
-    A downloaded book is shown once, as its search."""
+def queue_state(active_only: bool = False) -> list[dict]:
+    """Books being downloaded and books being searched, in the order they will run.
+    active_only=True: only the books belonging to the currently selected search."""
     with LOCK:
         has_job = {j.get("book") for j in JOBS.jobs.values()}
-        out = [JOBS.entry(j) for j in JOBS.jobs.values()]
-        out += [BOOKS.entry(b) for b in BOOKS.items.values() if b["id"] not in has_job]
+        act_b = active_book_ids() if active_only else None
+        out = [JOBS.entry(j) for j in JOBS.jobs.values()
+               if not active_only or j["id"] in act_b or (j.get("book") and j["book"] in act_b)]
+        out += [BOOKS.entry(b) for b in BOOKS.items.values()
+                if b["id"] not in has_job and (not active_only or b["id"] in act_b)]
     out.sort(key=lambda x: x.get("order") or 0)
     return out
 
 
+def home_busy_count() -> int:
+    """Running or queued items belonging to the Home search (for the badge on Home in the sidebar)."""
+    with LOCK:
+        hb = set(home_books())
+        has_job = {j.get("book") for j in JOBS.jobs.values()}
+        n = sum(1 for j in JOBS.jobs.values()
+                if (j["id"] in hb or (j.get("book") and j["book"] in hb))
+                and j["status"] in ("running", "stopping", "queued"))
+        n += sum(1 for b in BOOKS.items.values()
+                 if b["id"] not in has_job and b["id"] in hb
+                 and b["status"] in ("running", "stopping", "queued"))
+        return n
+
+
 def item_act(iid: str, action: str) -> None:
+    if action == "delete":
+        with LOCK:
+            j = JOBS.jobs.get(iid)
+            bref = j.get("book") if j else ""
+            owners = book_owners(iid, bref)
+            cur = active_search_id()
+            detach_book(iid, cur)
+            if bref:
+                detach_book(bref, cur)
+            if any(o != cur for o in owners):
+                JOBS.requery()
+                return                               # still belongs to another saved search: keep its files
     (BOOKS if iid in BOOKS.items else JOBS).act(iid, action)
     if action == "delete":
         tidy_choices()
@@ -1925,12 +2295,15 @@ def reorder(ids: list[str]) -> None:
     BOOKS.wake.set()
 
 
-def found() -> dict:
-    """Finds of every surname over all books: {surname: [sure, sure or maybe]}."""
-    out = {q: [0, 0] for q in surnames()}
+def found(qs: list[str] | None = None, book_ids: set[str] | None = None) -> dict:
+    """Finds of every surname over the given books (defaults to active search's surnames and books)."""
+    out = {q: [0, 0] for q in (surnames() if qs is None else qs)}
     low = {q.lower(): q for q in out}
+    bset = active_book_ids() if book_ids is None else book_ids
     with LOCK:
         for j in JOBS.jobs.values():
+            if j["id"] not in bset and not (j.get("book") and j["book"] in bset):
+                continue
             for k, (a, b) in JOBS.finds(j)["by"].items():
                 if k in low:
                     out[low[k]][0] += a
@@ -1938,15 +2311,43 @@ def found() -> dict:
     return out
 
 
+def searches_state() -> list[dict]:
+    """Saved searches for the left sidebar, with total sure finds and paused indicator for each."""
+    ss = saved_searches()
+    if not ss:
+        return []
+    res = []
+    with LOCK:
+        has_job = {j.get("book") for j in JOBS.jobs.values()}
+        for s in ss:
+            sb = set(s["books"] or [])
+            sf = found(s["queries"], sb)
+            paused = any((j["id"] in sb or (j.get("book") and j["book"] in sb)) and j.get("paused_by_switch") and j["status"] in ("stopped", "stopping")
+                         for j in JOBS.jobs.values()) or any(b["id"] not in has_job and b["id"] in sb and b.get("paused_by_switch") and b["status"] in ("stopped", "stopping")
+                                                              for b in BOOKS.items.values())
+            busy = sum(1 for j in JOBS.jobs.values() if (j["id"] in sb or (j.get("book") and j["book"] in sb))
+                       and j["status"] in ("running", "stopping", "queued"))
+            busy += sum(1 for b in BOOKS.items.values() if b["id"] not in has_job and b["id"] in sb
+                        and b["status"] in ("running", "stopping", "queued"))
+            own = search_own(s["id"])
+            res.append({"id": s["id"], "name": s["queries"][0] if s["queries"] else "", "queries": s["queries"],
+                        "sure": sum(v[0] for v in sf.values()), "paused": paused, "busy": busy,
+                        "own": len(own[0]) + len(own[1])})
+    return res
+
+
 def finds_all(q: str | None = None, limit: int = 1000):
-    """The finds over all books: the counts per surname, or with q the lines of that surname, best first."""
+    """The finds over the active search's books: the counts per surname, or with q the lines of that surname, best first."""
     w = json.loads(config.WEIGHTS.read_text(encoding="utf-8"))
     if q is None:
         return {"id": "", "name": "", "queries": [{"q": k, "n2": v[0], "n5": v[1]} for k, v in found().items()],
                 "thr5": float(w["threshold_5pct"]), "thr2": float(w["threshold_2pct"])}
     q = next((x for x in surnames() if x.lower() == q.lower()), q)
+    act_b = active_book_ids()
     with LOCK:                                        # not the books this surname was taken off for
-        jobs = [j for j in JOBS.jobs.values() if q.lower() in {x.lower() for x in j["queries"]}]
+        jobs = [j for j in JOBS.jobs.values()
+                if (j["id"] in act_b or (j.get("book") and j["book"] in act_b))
+                and q.lower() in {x.lower() for x in j["queries"]}]
     rows = []
     for j in jobs:
         for r in JOBS.rows(j["id"], q, 400):
@@ -1972,7 +2373,7 @@ def export_all() -> Path:
         jobs = sorted(JOBS.jobs.values(), key=lambda j: j.get("order", 0))
     for j in jobs:
         try:
-            sm = JOBS.summary(j["id"])
+            sm = JOBS.summary(j["id"], active_only=False)
         except (OSError, ValueError, KeyError, TypeError):
             continue
         for q in sm["queries"]:
@@ -2639,8 +3040,12 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == "/api/ping":
                 return self.js({"app": "deephoard"})
             if u.path == "/api/state":
-                return self.js({"install": INSTALL.state(), "device": DEVICE.state(), "queue": queue_state(),
-                                "queries": surnames(), "power": POWER.mode, "power_now": SP.level(),
+                return self.js({"install": INSTALL.state(), "device": DEVICE.state(), "queue": queue_state(active_only=True),
+                                "queries": surnames(), "searches": searches_state(), "active_search": active_search_id(),
+                                "home_busy": home_busy_count(), "has_paused": has_paused_in_active(),
+                                "busy_all": any(x["status"] in ("running", "stopping") for x in list(JOBS.jobs.values()) + list(BOOKS.items.values())),
+                                "home_name": (home_queries() or [""])[0], "home_full": bool(home_queries() or home_books()),
+                                "power": POWER.mode, "power_now": SP.level(),
                                 "contact": config.CONTACT, "author": "Денис Градов", "fs": BOOKS.fs_state(),
                                 "fs_risk": SETTINGS.get("fs_risk") is True, "lang": SETTINGS.get("lang", "uk"), "found": found(), "intro": SETTINGS.get("intro") is True, "lean": SETTINGS.get("lean") is True,
                                 "mcp": mcp_state(), "books_dir": str(BOOKS_DIR), "finds_file": str(FINDS),
@@ -2717,6 +3122,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self.js({"skip": set_skip(str(d.get("id")), [str(x) for x in (d.get("skip") or [])])})
             if self.path == "/api/hold":
                 return self.js({"hold": set_hold([str(x) for x in (d.get("hold") or [])])})
+            if self.path == "/api/search/new":
+                return self.js(start_new_search())
+            if self.path == "/api/search/select":
+                return self.js(select_search(str(d.get("id") or "")))
+            if self.path == "/api/search/resume":
+                return self.js(resume_active_search())
+            if self.path == "/api/search/delete":
+                return self.js(delete_search(str(d.get("id") or "")))
             if self.path == "/api/clean":
                 return self.js({"ok": clean_book(str(d.get("id")))})
             if self.path == "/api/update/check":
@@ -3023,6 +3436,9 @@ def main() -> None:
         for j in JOBS.jobs.values():
             old += [q for q in j["queries"] if q.lower() not in {o.lower() for o in old} and not bad_query(q)]
         SETTINGS.set("queries", old)
+    if "home_queries" not in SETTINGS.data:
+        SETTINGS.set("home_queries", list(SETTINGS.get("queries") or []))
+    migrate_search_books()
     for b in BOOKS.items.values():                   # a book downloaded before the two lists became one
         for j in JOBS.jobs.values():
             if not j.get("book") and Path(j["pages"]) == Path(b["dir"]):

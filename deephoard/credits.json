@@ -12,6 +12,16 @@
    ]
   },
   {
+   "name": "Константин Щипанов",
+   "nick": "sh_kostya_v",
+   "url": "https://www.threads.com/@sh_kostya_v",
+   "what": [
+    "Збережені пошуки в лівому меню (ідея і код); ідеї «Нового пошуку» і кнопки «Перевірити папки».",
+    "The saved searches in the left menu (idea and code); the ideas of New search and of the Check folders button.",
+    "De bewaarde zoekacties in het linkermenu (idee en code); de ideeën van Nieuwe zoekactie en van de knop Mappen nakijken."
+   ]
+  },
+  {
    "name": "petro-kiuppier",
    "nick": "petro-kiuppier",
    "url": "https://github.com/petro-kiuppier",
@@ -29,16 +39,6 @@
     "Патч, з якого виросли прізвища для окремої книги.",
     "The patch that the surnames for a single book grew from.",
     "De patch waaruit de achternamen per boek zijn ontstaan."
-   ]
-  },
-  {
-   "name": "Константин Щипанов",
-   "nick": "sh_kostya_v",
-   "url": "https://www.threads.com/@sh_kostya_v",
-   "what": [
-    "Ідеї «Нового пошуку» (інші прізвища в інших книгах, не перечитуючи старі) і кнопки «Перевірити папки».",
-    "The ideas of New search (other surnames in other books without reading the old ones again) and of the Check folders button.",
-    "De ideeën van Nieuwe zoekactie (andere achternamen in andere boeken, zonder de oude opnieuw te lezen) en van de knop Mappen nakijken."
    ]
   }
  ],

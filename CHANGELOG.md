@@ -6,6 +6,20 @@ The program shows when a new version is out and installs it only when you press 
 <!-- The program reads this file: the points under "## <version>" are shown in the update offer (the first four),
      Ukrainian first, the ones after "### English" in English. Keep each point one short line. -->
 
+## 2.2
+
+- «Новий пошук» зберігає попередній пошук разом із книгами в лівому меню: до нього можна повернутися одним натиском.
+- У кожного пошуку свої прізвища, свої книги і свої знахідки; одна книга може бути в кількох пошуках.
+- Перехід між пошуками нічого не зупиняє: черга спільна, книги дочитуються самі.
+- Збережений пошук можна видалити разом із книгами, яких немає в інших пошуках.
+
+### English
+
+- New search saves the previous search with its books in the left menu: one press brings it back.
+- Every search has its own surnames, books and finds; one book can be in several searches.
+- Switching between searches stops nothing: the queue is shared, the books are read to the end.
+- A saved search can be deleted with the books that are in no other search.
+
 ## 2.1.1
 
 - Виправлено: плівки FamilySearch знову завантажуються (була «помилка 302» на кожному кадрі).

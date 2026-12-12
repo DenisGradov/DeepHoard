@@ -17,12 +17,19 @@ non-programmers. Full developer docs: [docs/developers.md](docs/developers.md).
 
 ## Surnames: how the pieces fit
 
-- `SETTINGS["queries"]`: one list of surnames for the whole program.
+- Searches: Home (`SETTINGS["home_queries"]`, `["home_books"]`) and the saved ones (`SETTINGS["searches"]`:
+  `[{id, queries, books, created}]`, shown in the left menu). `books` holds job ids and download ids; a book may be in
+  several searches. `SETTINGS["active_search"]` is only the search SHOWN ('' = Home): `surnames()`, `found()`,
+  `/api/state` `queue` are of that search. The queue itself is one for all searches: switching the view or pressing
+  "New search" must never stop or pause a book. Home turns into a saved search only by "New search".
+- `SETTINGS["queries"]`: all surnames of all searches (`all_surnames()`), kept for older code and agents.
+- Deleting a saved search deletes the books that are in no other search (`search_own`); a book in no search at all
+  is put back on Home at start (`migrate_search_books`).
 - `SETTINGS["skip"]`: `{book_key: [surnames]}`, surnames taken off for one book. `book_key` is the FamilySearch film
   (shared by all its parts), else the downloaded book, else the job id.
-- `SETTINGS["hold"]`: surnames of an earlier search ("New search" puts the whole list here): their finds stay, books
-  never read for them are not searched for them.
-- `wanted(j)` = list − skip − (hold not in `searched`/`tried`). `j["queries"]` is always `wanted(j)`; `j["searched"]`
+- `SETTINGS["hold"]`: only in copies that used "New search" of 2.1 (it put the whole list here): their finds stay,
+  books never read for them are not searched for them. Still honoured; nothing writes it any more except the ▶ button.
+- `wanted(j)` = (surnames of the searches the book is in + `searched`/`tried`) − skip − (hold not in `searched`/`tried`). `j["queries"]` is always `wanted(j)`; `j["searched"]`
   is what a finished run covered; `j["tried"]` what any run was started for. A book is "read" when `searched` is not
   empty, not when its status is `done`.
 - Any change goes through `set_surnames` / `set_skip` / `set_hold`, which call `JOBS.requery()`. Do not write

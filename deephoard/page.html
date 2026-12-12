@@ -93,11 +93,22 @@ body.wiz #wizFoot{display:block;margin-top:auto;padding-top:40px;font-size:14.5p
 .dots i.on{background:var(--accent)}
 .langs .choice{min-height:76px;font-size:21px;font-weight:600}
 .okmark{width:76px;height:76px;border-radius:50%;background:var(--accent);color:var(--accent-ink);display:grid;place-items:center;font-size:40px;font-weight:700;margin-bottom:26px}
-aside nav{display:flex;flex-direction:column;gap:4px;flex:1}
+aside nav{display:flex;flex-direction:column;gap:4px;flex:1;min-height:0;overflow-y:auto}
 aside nav button{min-height:50px;padding:0 16px;border-radius:12px;border:0;background:transparent;font-weight:600;cursor:pointer;display:flex;align-items:center;gap:10px;text-align:left;font-size:17px}
 aside nav button:hover{background:var(--surface-2)}
 aside nav button.on{background:var(--accent-soft);color:var(--accent)}
 aside nav button:disabled{opacity:.4;cursor:default;background:transparent}
+.nav-searches{display:flex;flex-direction:column;gap:2px;margin:2px 0 6px 12px;padding-left:8px;border-left:2px solid var(--line)}
+.nav-s{display:flex;align-items:center;gap:2px;border-radius:10px}
+.nav-s:hover{background:var(--surface-2)}
+.nav-s.on{background:var(--accent-soft);color:var(--accent)}
+.nav-s .nav-s-go{flex:1;min-width:0;min-height:40px;padding:0 8px 0 10px;border-radius:10px;font-size:15.5px;font-weight:600;gap:6px}
+.nav-s .nav-s-go:hover,.nav-s.on .nav-s-go{background:transparent}
+.nav-s .nav-s-nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nav-s .nav-s-p{flex:none;font-size:11px;color:var(--cand)}
+.nav-s .nav-s-del{flex:none;min-height:32px;width:28px;padding:0;justify-content:center;border-radius:8px;font-size:13px;color:var(--ink-3);opacity:0;transition:opacity .15s}
+.nav-s:hover .nav-s-del,.nav-s:focus-within .nav-s-del{opacity:1}
+.nav-s .nav-s-del:hover{color:var(--bad);background:var(--bad-soft)}
 .count{background:var(--accent);color:var(--accent-ink);border-radius:999px;font-size:13px;min-width:24px;height:24px;display:inline-flex;align-items:center;justify-content:center;padding:0 7px;margin-left:auto}
 .foot-a{padding:0 12px;font-size:14px;color:var(--ink-3)}
 #scroll{flex:1;min-width:0;overflow:auto}
@@ -107,8 +118,10 @@ main.wide{max-width:1100px}
   body{flex-direction:column}
   aside{width:auto;flex-direction:row;align-items:center;padding:10px 14px;border-right:0;border-bottom:1px solid var(--line)}
   .logo{padding:0 10px 0 4px;font-size:22px}
-  aside nav{flex-direction:row}
+  aside nav{flex-direction:row;overflow-x:auto;overflow-y:hidden}
   aside nav button{min-height:44px;padding:0 12px;font-size:15.5px}
+  .nav-searches{flex-direction:row;margin:0;padding:0;border-left:0}
+  .nav-s .nav-s-del{opacity:1}
   .foot-a{display:none}
 }
 
@@ -291,6 +304,7 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
   <div class="logo"><img src="/logo.png" alt="DeepHoard"></div>
   <nav id="nav">
     <button data-v="home"><span data-t="nav_home"></span><span class="count num" id="navN" hidden></span></button>
+    <div id="navSearches" class="nav-searches" hidden></div>
     <button data-v="agent"><span data-t="nav_agent"></span></button>
     <button data-v="set"><span data-t="nav_set"></span></button>
     <button data-v="thanks"><span data-t="nav_thanks"></span></button>
@@ -369,7 +383,7 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     </div>
 
     <div class="sect" style="margin-top:22px">
-      <div class="head"><h2 data-t="b_h"></h2><span class="sp"></span><button class="btn sm ghost" id="allBtn" data-t="b_all" hidden></button><button class="btn sm ghost" id="tblBtn" data-open="finds" data-t="b_table" hidden></button><button class="btn sm ghost" id="rsBtn" data-t="rs_b" hidden></button><button class="btn primary" id="addBtn" data-t="b_add"></button></div>
+      <div class="head"><h2 data-t="b_h"></h2><span class="sp"></span><button class="btn sm ghost" id="allBtn" data-t="b_all" hidden></button><button class="btn sm ghost" id="tblBtn" data-open="finds" data-t="b_table" hidden></button><button class="btn sm ghost" id="rsBtn" data-t="rs_b" hidden></button><button class="btn sm primary" id="resSearchBtn" data-t="ss_resume" hidden></button><button class="btn primary" id="addBtn" data-t="b_add"></button></div>
       <div id="bRun"></div>
       <div id="bQueue"></div>
       <div id="bDone"></div>
@@ -546,9 +560,17 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     up_done: ['Нову версію завантажено. Перезапустіть програму.', 'The new version is downloaded. Restart the program.', 'De nieuwe versie is gedownload. Start het programma opnieuw.'],
     ns_b: ['Новий пошук', 'New search', 'Nieuwe zoekactie'],
     ns_h: ['Почати новий пошук?', 'Start a new search?', 'Een nieuwe zoekactie starten?'],
-    ns_t: ['Прізвища {0} лишаться зі своїми знахідками, але в книгах, які ще не прочитані, їх більше не шукатимемо. Далі впишіть нові прізвища й додайте нові книги. Повернути прізвище в пошук: кнопка ▶ біля нього.', 'The surnames {0} keep their finds, but books not read yet are no longer searched for them. Then type the new surnames and add the new books. To bring a surname back into the search: the ▶ button next to it.', 'De achternamen {0} houden hun vondsten, maar boeken die nog niet gelezen zijn worden er niet meer op doorzocht. Typ daarna de nieuwe achternamen en voeg de nieuwe boeken toe. Een achternaam weer laten zoeken: de knop ▶ ernaast.'],
-    ns_y: ['Почати', 'Start', 'Starten'],
-    ns_done: ['Готово. Впишіть нові прізвища й додайте книги.', 'Done. Type the new surnames and add books.', 'Klaar. Typ de nieuwe achternamen en voeg boeken toe.'],
+    ns_t: ['Пошук «{0}» разом із його книгами збережеться в лівому меню. Книги, які ще читаються, дочитаються самі. Головна сторінка очиститься для нового пошуку.', 'The search "{0}" and its books will be saved in the left menu. The books still being read are read to the end. The Home page is cleared for a new search.', 'De zoekactie "{0}" en de bijbehorende boeken worden in het linkermenu bewaard. Boeken die nog gelezen worden, worden uitgelezen. De startpagina wordt leeggemaakt voor een nieuwe zoekactie.'],
+    ns_y: ['Зберегти й почати', 'Save and start', 'Opslaan en starten'],
+    ns_done: ['Попередній пошук збережено в лівому меню. Впишіть нові прізвища й додайте книги.', 'Previous search saved in the left menu. Type new surnames and add books.', 'Vorige zoekactie opgeslagen in het linkermenu. Typ nieuwe achternamen en voeg boeken toe.'],
+    ss_resume: ['Продовжити пошук', 'Resume search', 'Zoekactie hervatten'],
+    ss_paused_tip: ['Призупинено: натисніть, щоб повернутися й продовжити', 'Paused: click to return and resume', 'Gepauzeerd: klik om terug te keren en verder te gaan'],
+    ss_del_h: ['Видалити збережений пошук?', 'Delete saved search?', 'Opgeslagen zoekactie verwijderen?'],
+    ss_del_t: ['Пошук «{0}» зникне з лівого меню.', 'The search "{0}" will be removed from the left menu.', 'De zoekactie "{0}" wordt uit het linkermenu verwijderd.'],
+    ss_del_own: [' Разом із ним зникнуть його книги ({0}), яких немає в інших пошуках, і їхні знахідки. Скани, які завантажила програма, буде видалено; ваші власні папки лишаються.', ' Its books ({0}) that are in no other search go with it, and so do their finds. Scans downloaded by the program are deleted; your own folders stay.', ' De boeken ervan ({0}) die in geen andere zoekactie staan, verdwijnen mee, net als hun vondsten. Door het programma gedownloade scans worden verwijderd; uw eigen mappen blijven.'],
+    ss_busy_tip: ['Книги цього пошуку ще читаються', 'Books of this search are still being read', 'Boeken van deze zoekactie worden nog gelezen'],
+    ss_del_aria: ['Видалити пошук {0}', 'Delete search {0}', 'Zoekactie {0} verwijderen'],
+    ss_empty: ['(порожній)', '(empty)', '(leeg)'],
     up_git: ['Ця копія зроблена через git. Оновлюйте її командою git pull.', 'This copy was made with git. Update it with git pull.', 'Deze kopie is met git gemaakt. Werk haar bij met git pull.'],
     up_docker: ['Програма працює в Docker. Оновлюйте образ (docker pull).', 'The program runs in Docker. Update the image (docker pull).', 'Het programma draait in Docker. Werk de image bij (docker pull).'],
     up_ask_h: ['Оновити до версії {0}?', 'Update to version {0}?', 'Bijwerken naar versie {0}?'],
@@ -938,7 +960,7 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
   function oops(e) { ask(T('failed'), e.message, T('ok')); }
   function live(x) { return x.status === 'running' || x.status === 'stopping'; }
   function item(id) { return S.queue.filter(function (x) { return x.id === id; })[0]; }
-  function busy() { return S && S.queue.some(live); }
+  function busy() { return S && (S.busy_all || S.queue.some(live)); }
 
   // ------------------------------------------------------------ views
   var W = 'lang';                      // where the person is in the first-run screens: lang, about, dev, go
@@ -960,12 +982,40 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     for (var k = 0; k < 5; k++) h += '<i' + (k <= n ? ' class="on"' : '') + '></i>';
     return S.intro ? '' : h;
   }
+  function updateNav() {
+    var tab = VIEW === 'agent' || VIEW === 'set' || VIEW === 'thanks' ? VIEW : 'home';
+    var actS = S && S.active_search ? S.active_search : '';
+    [].forEach.call($('nav').children, function (b) {
+      if (b.dataset && b.dataset.v) b.className = b.dataset.v === tab && !(tab === 'home' && actS) ? 'on' : '';
+    });
+    renderSearches();
+  }
+  function renderSearches() {
+    var list = (S && S.searches) || [];
+    var box = $('navSearches');
+    box.hidden = !list.length;
+    if (!list.length) { cache.navSearches = ''; box.innerHTML = ''; return; }
+    var tabHome = VIEW !== 'agent' && VIEW !== 'set' && VIEW !== 'thanks';
+    var actS = S && S.active_search ? S.active_search : '';
+    put('navSearches', list.map(function (s) {
+      var nm = s.name || T('ss_empty');
+      var on = tabHome && actS === s.id;
+      var tip = (s.queries && s.queries.length ? s.queries.join(', ') : nm) + (s.paused ? ' — ' + T('ss_paused_tip') : '');
+      return '<div class="nav-s' + (on ? ' on' : '') + '">' +
+        '<button class="nav-s-go" data-sid="' + esc(s.id) + '" title="' + esc(tip) + '">' +
+        '<span class="nav-s-nm">' + esc(nm) + '</span>' +
+        (s.paused ? '<span class="nav-s-p" title="' + esc(T('ss_paused_tip')) + '">⏸</span>' : s.busy ? '<span class="nav-s-p" title="' + esc(T('ss_busy_tip')) + '">⏳</span>' : '') +
+        (s.sure ? '<span class="count num">' + s.sure + '</span>' : '') +
+        '</button>' +
+        '<button class="nav-s-del" data-sdel="' + esc(s.id) + '" data-snm="' + esc(nm) + '" data-own="' + (s.own || 0) + '" title="' + esc(T('ss_del_aria', nm)) + '" aria-label="' + esc(T('ss_del_aria', nm)) + '">✕</button>' +
+        '</div>';
+    }).join(''));
+  }
   function show(v) {
     VIEW = v;
     ['Boot', 'Lang', 'About', 'Done', 'Setup', 'Model', 'Home', 'Finds', 'Agent', 'Set', 'Thanks'].forEach(function (n) { $('v' + n).hidden = n.toLowerCase() !== v; });
     $('main').className = v === 'finds' ? 'wide' : '';
-    var tab = v === 'agent' || v === 'set' || v === 'thanks' ? v : 'home';
-    [].forEach.call($('nav').children, function (b) { b.className = b.dataset.v === tab ? 'on' : ''; });
+    updateNav();
     $('scroll').scrollTo(0, 0);
   }
   function render() {
@@ -974,8 +1024,9 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     document.body.className = f ? 'wiz' : '';
     if (f) { if (VIEW !== f) show(f); put('wizDots', dots(f)); }
     else if (!VIEW || ['boot', 'lang', 'about', 'done', 'setup', 'model'].indexOf(VIEW) >= 0) show('home');
-    var n = S.queue.filter(function (x) { return live(x) || x.status === 'queued'; }).length;
+    var n = S.home_busy != null ? S.home_busy : S.queue.filter(function (x) { return live(x) || x.status === 'queued'; }).length;
     $('navN').hidden = !n; $('navN').textContent = n;
+    updateNav();
     if (VIEW === 'setup') renderSetup();
     if (VIEW === 'model') { $('moLink').textContent = S.contact; $('moPath').textContent = S.install.e10_dir; }
     if (VIEW === 'home') renderHome();
@@ -1259,7 +1310,8 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     renderQ();
     put('hUp', bannerHtml());
     $('rsBtn').hidden = !S.folders; $('rsBtn').title = T('rs_tip');
-    $('newBtn').hidden = !(S.queue.some(function (x) { return x.status === 'done'; }) && active().length);
+    $('newBtn').hidden = !(S.active_search || S.queries.length || S.queue.length);
+    $('resSearchBtn').hidden = !S.has_paused;
     if (DRAG) return;
     var q = S.queue, run = bigOne();
     var wait = waiting(), done = q.filter(function (x) { return x.status === 'done'; });
@@ -1281,10 +1333,17 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
   };
   // a new search: the surnames of now keep their finds and are not looked for in the books that come next
   function active() { return S.queries.filter(function (q) { return !S.hold.some(same(q)); }); }
+  $('resSearchBtn').onclick = function () {
+    var b = this; b.disabled = true;
+    api('/api/search/resume', {}).then(pull).catch(oops).then(function () { b.disabled = false; });
+  };
   $('newBtn').onclick = function () {
-    ask(T('ns_h'), T('ns_t', active().join(', ')), T('ns_y')).then(function (y) {
-      if (y) api('/api/hold', { hold: S.queries }).then(pull).then(function () { qMsg(T('ns_done'), false); $('qIn').focus(); }).catch(oops);
-    });
+    var goNew = function () {
+      api('/api/search/new', {}).then(function () { Q = null; delete cache.qChips; return pull(); })
+        .then(function () { qMsg(T('ns_done'), false); $('qIn').focus(); }).catch(oops);
+    };
+    if (S.active_search && !S.home_full) return goNew();
+    ask(T('ns_h'), T('ns_t', (S.active_search ? S.home_name : S.queries[0]) || T('ss_empty')), T('ns_y')).then(function (y) { if (y) goNew(); });
   };
   document.addEventListener('click', function (e) {
     if (!e.target.closest('[data-log]')) return;
@@ -1677,10 +1736,35 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
       api('/api/quit', {}).catch(function () {}).then(function () { $('off').hidden = false; });
     });
   };
+  $('navSearches').onclick = function (e) {
+    var del = e.target.closest('[data-sdel]');
+    if (del) {
+      e.stopPropagation();
+      var id = del.dataset.sdel, nm = del.dataset.snm, own = +del.dataset.own || 0;
+      return ask(T('ss_del_h'), T('ss_del_t', nm) + (own ? T('ss_del_own', own) : ''), T('a_del')).then(function (y) {
+        if (y) api('/api/search/delete', { id: id }).then(function () { Q = null; delete cache.qChips; qMsg('', false); return pull(); }).catch(oops);
+      });
+    }
+    var go = e.target.closest('[data-sid]');
+    if (go && S) {
+      api('/api/search/select', { id: go.dataset.sid }).then(function () {
+        Q = null; delete cache.qChips; qMsg('', false); show('home'); return pull();
+      }).catch(oops);
+    }
+  };
   document.addEventListener('click', function (e) {
     var o = e.target.closest('[data-open]'), v = e.target.closest('[data-v]');
     if (o) api('/api/open', { what: o.dataset.open }).then(function (d) { if (d.url) $('seLink').textContent = d.url; }).catch(function () {});
-    if (v && S && !v.disabled) { var f = forced(); show(v.dataset.v === 'home' && f ? f : v.dataset.v); render(); }
+    if (v && S && !v.disabled) {
+      var f = forced();
+      if (v.dataset.v === 'home' && !f && S.active_search) {
+        api('/api/search/select', { id: '' }).then(function () {
+          Q = null; delete cache.qChips; qMsg('', false); show('home'); return pull();
+        }).catch(oops);
+        return;
+      }
+      show(v.dataset.v === 'home' && f ? f : v.dataset.v); render();
+    }
   });
   window.addEventListener('beforeunload', function (e) { if (!off && !UPD && busy()) { e.preventDefault(); e.returnValue = ''; } });
 
