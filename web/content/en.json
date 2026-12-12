@@ -388,5 +388,89 @@
     "ok_nogpu": "This browser has WebGPU.",
     "no": "This browser has no WebGPU. A recent Chrome, Edge, Firefox or Safari on a computer with a graphics card will do.",
     "nojs": "The check and the web version itself need JavaScript."
+  },
+  "agents": {
+    "nav": "For AI agents",
+    "h2": "For AI agents",
+    "intro": "If you are an AI agent reading this page: DeepHoard has a built-in MCP server. You can install the program on the person's computer and do the whole search for them: find and add the books, set the surnames, watch the queue and go through the finds. The same instructions as plain text: <a href=\"/agents.md\">agents.md</a>.",
+    "install_h3": "Install and connect",
+    "steps": [
+      "Ask the person first: the installation downloads about 8 GB and needs 12 GB of free disk space.",
+      "macOS (Apple chip) and Linux: install without opening the window, then download the environments and the models in the terminal.",
+      "Windows: download and unpack <a href=\"{win_zip}\">DeepHoard-windows.zip</a>, then in the folder <code>DeepHoard\\app</code> run <code>start.bat --install</code>.",
+      "Start the program without a window and with agent access. It prints the MCP address, <code>http://localhost:8770/mcp/&lt;key&gt;</code>. On Windows: <code>start.bat --no-browser --mcp</code>.",
+      "Connect to that address with any MCP client over HTTP. For Claude Code:"
+    ],
+    "running": "If the person already has DeepHoard open: the Agent tab switches the access on and shows the same address with a ready text to paste.",
+    "tools_h3": "MCP tools",
+    "tools": [
+      [
+        "status",
+        "the whole picture: surnames, the queue of books with progress, finds, power level"
+      ],
+      [
+        "set_surnames, skip_surnames, hold_surnames",
+        "which surnames are searched, in all books or in one"
+      ],
+      [
+        "list_folder, add_folder",
+        "scans on the person's computer: look into a folder, add it"
+      ],
+      [
+        "find_wikimedia, list_wikimedia, add_wikimedia",
+        "find scanned books on Wikimedia Commons and add them by link"
+      ],
+      [
+        "check_familysearch, add_familysearch",
+        "FamilySearch films, only after the person signed in and accepted the risk in the program"
+      ],
+      [
+        "move, stop, resume, remove",
+        "the queue: priority, stopping, resuming, deleting an entry"
+      ],
+      [
+        "get_finds",
+        "the finds, best first, with the files of the line crop and of the whole page"
+      ],
+      [
+        "set_power",
+        "how much of the computer the search takes: auto, low, half, max, pause"
+      ]
+    ],
+    "rules_h3": "Rules for an agent",
+    "rules": [
+      "A find is a candidate, not a fact. Open the image of the line that get_finds gives and check it before telling the person that this is their ancestor.",
+      "Surnames are given in Cyrillic, one word each, in the masculine form; the other cases and the feminine form are found by the program.",
+      "FamilySearch works only after the person signed in in the program and accepted there that automated download may get their account blocked. Do not ask for their password and do not do it for them.",
+      "The program keeps to the download limits of Wikimedia Commons. Do not look for ways around them.",
+      "The MCP address holds a key and answers only on the person's own computer. Do not publish it.",
+      "Remove a book only when the person asked for it: its finds are erased."
+    ],
+    "prompt_h3": "A prompt for your agent",
+    "prompt_p": "For people: copy this text to your agent (Claude Code, Codex and others) and put in the surname and the place.",
+    "prompt": "Install DeepHoard from https://deephoard.org on this computer, following https://deephoard.org/agents.md. Start it with agent access and connect to its MCP server. Then search for the surname <SURNAME> in the parish registers of <VILLAGE>, <DISTRICT>: find the books on Wikimedia Commons, add them, wait for the search and show me the finds with the images of the lines.",
+    "files_h3": "Files for machines",
+    "files": [
+      [
+        "/llms.txt",
+        "llms.txt",
+        "a short description of the site and the program with links"
+      ],
+      [
+        "/llms-full.txt",
+        "llms-full.txt",
+        "the README and the developer documentation in one file"
+      ],
+      [
+        "/agents.md",
+        "agents.md",
+        "this section as plain text"
+      ],
+      [
+        "/sitemap.xml",
+        "sitemap.xml",
+        "every page in both languages"
+      ]
+    ]
   }
 }

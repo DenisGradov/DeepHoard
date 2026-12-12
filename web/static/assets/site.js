@@ -78,6 +78,26 @@
     }
   }
 
+  // the About page: mark in the contents the section that is being read now
+  var toc = [].slice.call(document.querySelectorAll(".toc a"));
+  if (toc.length) {
+    var secs = toc.map(function (a) { return document.getElementById(a.getAttribute("href").slice(1)); });
+    var busy = false;
+    var mark = function () {
+      busy = false;
+      var cur = 0;
+      secs.forEach(function (s, i) { if (s && s.getBoundingClientRect().top <= 140) cur = i; });
+      if (innerHeight + scrollY >= document.documentElement.scrollHeight - 4) cur = secs.length - 1;   // the end of the page
+      toc.forEach(function (a, i) {
+        a.classList.toggle("on", i === cur);
+        if (i === cur) a.setAttribute("aria-current", "true"); else a.removeAttribute("aria-current");
+      });
+    };
+    addEventListener("scroll", function () { if (!busy) { busy = true; requestAnimationFrame(mark); } }, { passive: true });
+    addEventListener("resize", mark);
+    mark();
+  }
+
   var bar = document.getElementById("consent");
   // on the main page the entry notice of the web version says the same and comes first
   if (bar && store("dh-consent") !== "1" && !(document.getElementById("gate") && store("dh-web-gate") !== "1")) {

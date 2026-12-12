@@ -14,7 +14,7 @@ python web/tools/make_images.py                      # only when a screenshot or
 | Path | What |
 |---|---|
 | `content/uk.json`, `content/en.json` | Every text of the site. The two files say the same thing: change both. Ukrainian is at `/`, English at `/en/` |
-| `build.py` | The pages: `/` is the web version (its entry notice, its state), `/download/` the program by operating system, `/about/` everything the README says, and 404. Also `sitemap.xml`, `robots.txt`, `llms.txt`, `llms-full.txt`, the manifest, `version.txt` |
+| `build.py` | The pages: `/` is the web version (its entry notice, its state), `/download/` the program by operating system, `/about/` everything the README says, and 404. Also `sitemap.xml`, `robots.txt`, `llms.txt`, `llms-full.txt`, `agents.md` (the section for AI agents of the About page as plain text), the manifest, `version.txt` |
 | `static/assets/site.css`, `site.js` | The look (the colours of the program, light and dark) and the script of every page: copy buttons, the theme switch, the notice about stored data, and on `/download/` the detection of the system (on Windows the archive starts downloading by itself, once per visit) |
 | `static/assets/app-gate.js` | The entry notice of the web version (closes only by its buttons) and the WebGPU check |
 | `static/assets/img/` | Pictures made by `tools/make_images.py` from `docs/*.png` and the logo; committed |
@@ -23,7 +23,9 @@ The version shown on the site is `__version__` of the program. `llms-full.txt` i
 `docs/developers.md` and `docs/server.md`, so the site follows the program's docs by itself.
 
 ## Rules
-
+- No long dash in the texts, only the short one.
+- The commands in the section for AI agents (`agents` in the content files, `INSTALL_QUIET`, `START_MCP`, `MCP_ADD` in
+  `build.py`) and the list of MCP tools repeat `deephoard/app.py` (`MCP_TOOLS`): change them together.
 - The site has no analytics, no advertising, no cookies of its own and no sign-in. It keeps three values in the
   browser's `localStorage`: `dh-consent` (the notice was read), `dh-web-gate` (the entry notice of the web version
   was read) and `dh-theme` (light or dark, when the visitor chose one). Reading the entry notice also sets `dh-consent`, so a

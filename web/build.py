@@ -28,6 +28,10 @@ REPO = "https://github.com/DenisGradov/DeepHoard"
 WIN_ZIP = REPO + "/releases/latest/download/DeepHoard-windows.zip"
 INSTALL_LINE = "curl -fsSL https://raw.githubusercontent.com/DenisGradov/DeepHoard/main/install.sh | sh"
 DOCKER_BUILD = "docker build -t deephoard https://github.com/DenisGradov/DeepHoard.git"
+INSTALL_QUIET = "curl -fsSL https://raw.githubusercontent.com/DenisGradov/DeepHoard/main/install.sh | DEEPHOARD_NO_START=1 sh"
+INSTALL_MODELS = "~/DeepHoard/start.sh --install"
+START_MCP = "~/DeepHoard/start.sh --no-browser --mcp"
+MCP_ADD = "claude mcp add --scope user --transport http deephoard http://localhost:8770/mcp/<key>"
 DOCKER_RUN = "docker run --rm -it -p 127.0.0.1:8770:8770 -v deephoard:/deephoard -v /path/to/your/scans:/scans deephoard"
 LANGS = ("uk", "en")
 PREFIX = {"uk": "", "en": "en/"}
@@ -137,7 +141,8 @@ def head(t: dict, lang: str, page: str, title: str, desc: str, extra: str = "", 
 <link rel="icon" type="image/png" sizes="192x192" href="/assets/img/icon-192.png">
 <link rel="apple-touch-icon" href="/assets/img/icon-180.png">
 <link rel="manifest" href="/site.webmanifest">
-<link rel="alternate" type="text/plain" href="/llms.txt" title="llms.txt">
+<link rel="alternate" type="text/plain" href="/llms.txt" title="llms.txt: the site and the program for language models">
+<link rel="alternate" type="text/markdown" href="/agents.md" title="agents.md: how an AI agent installs and uses DeepHoard">
 <link rel="stylesheet" href="{asset('site.css')}">
 {extra}</head>
 """
@@ -152,6 +157,7 @@ def header(t: dict, lang: str, page: str) -> str:
         f'<li><a href="{path(lang, k)}"{" aria-current=\"page\"" if k == page else ""}>{e(n[label])}</a></li>'
         for k, label in (("home", "app"), ("download", "download"), ("about", "about")))
     return f"""<body>
+<!-- AI agents and language models: the plain-text guide to this site is {BASE}/llms.txt (everything in one file: {BASE}/llms-full.txt). How to install DeepHoard and drive it over MCP: {BASE}/agents.md -->
 <a class="skip" href="#main">{e(n['skip'])}</a>
 <header class="top">
 <div class="wrap top-in">
@@ -271,7 +277,7 @@ def software_ld(t: dict, lang: str) -> dict:
         "author": {"@type": "Person", "name": "Denys Gradov", "url": "https://t.me/Stenford"},
         "sameAs": [REPO], "image": BASE + "/assets/img/og.png",
         "screenshot": [f"{BASE}/assets/img/home.{lang}.webp", f"{BASE}/assets/img/finds.{lang}.webp"],
-        "featureList": [plain(a) for a, _ in t["features"]["items"]],
+        "featureList": [plain(a) for a, _ in t["features"]["items"]] + ["Built-in MCP server for AI agents"],
         "memoryRequirements": "8 GB RAM", "storageRequirements": "12 GB",
     }
 
@@ -335,6 +341,94 @@ def home_page(t: dict, lang: str) -> str:
     return "".join(out)
 
 
+def agents_section(t: dict) -> str:
+    """The part of the About page written for AI agents; web/static has nothing of it, agents.md is made from the same texts."""
+    a = t["agents"]
+    st = a["steps"]
+    return f"""<section id="agents" class="agents" data-for="ai-agents">
+<h2>{e(a['h2'])}</h2>
+<p>{a['intro']}</p>
+<h3>{e(a['install_h3'])}</h3>
+<ol class="numbered">
+<li>{st[0]}</li>
+<li>{st[1]}{code(INSTALL_QUIET, t)}{code(INSTALL_MODELS, t)}</li>
+<li>{st[2]}</li>
+<li>{st[3]}{code(START_MCP, t)}</li>
+<li>{st[4]}{code(MCP_ADD, t)}</li>
+</ol>
+<p>{e(a['running'])}</p>
+<h3>{e(a['tools_h3'])}</h3>
+<dl class="tools">{''.join(f'<dt><code>{e(n)}</code></dt><dd>{e(d)}</dd>' for n, d in a['tools'])}</dl>
+<h3>{e(a['rules_h3'])}</h3>
+<ul class="plain">{''.join(f'<li>{e(x)}</li>' for x in a['rules'])}</ul>
+<h3>{e(a['prompt_h3'])}</h3>
+<p>{e(a['prompt_p'])}</p>
+<div class="code prompt"><pre><code>{e(a['prompt'])}</code></pre><button type="button" class="copy" data-copy="{e(a['prompt'])}" data-done="{e(t['install']['copied'])}">{e(t['install']['copy'])}</button></div>
+<h3>{e(a['files_h3'])}</h3>
+<ul class="plain">{''.join(f'<li><a href="{h}">{e(n)}</a>: {e(d)}</li>' for h, n, d in a['files'])}</ul>
+</section>"""
+
+
+def agents_md(en: dict) -> str:
+    a = en["agents"]
+    st = [plain(x) for x in a["steps"]]
+    tools = "\n".join(f"- `{n}`: {d}" for n, d in a["tools"])
+    rules = "\n".join(f"- {x}" for x in a["rules"])
+    return f"""# DeepHoard for AI agents
+
+> DeepHoard finds given surnames in scans of handwritten parish registers (pre-reform Russian cursive, 1780s-1920s). It is a free, open-source desktop program with a built-in MCP server, so an agent can install it on the person's computer and run the whole search. Version {VERSION}. Site: {BASE}/ Code: {REPO}
+
+## Install and connect
+
+1. {st[0]}
+2. {st[1]}
+
+   ```
+   {INSTALL_QUIET}
+   {INSTALL_MODELS}
+   ```
+
+3. {st[2]} Archive: {WIN_ZIP}
+4. {st[3]}
+
+   ```
+   {START_MCP}
+   ```
+
+5. {st[4]}
+
+   ```
+   {MCP_ADD}
+   ```
+
+{a['running']}
+
+While it runs, every tool call is printed in the terminal as one line. Ctrl+C stops the program. Docker and the command line without MCP: {REPO}/blob/main/docs/developers.md
+
+## MCP tools
+
+{tools}
+
+Usual order of work: `set_surnames`; choose books (`list_folder`, `find_wikimedia`, `list_wikimedia`, `check_familysearch`) and add them (`add_folder`, `add_wikimedia`, `add_familysearch`); order them with `move`; watch `status`; read `get_finds` and open the images it names.
+
+## Rules for an agent
+
+{rules}
+
+## What the computer needs
+
+- 12 GB of free disk space; an internet connection for the first start.
+- Best: an NVIDIA graphics card with 6-8 GB of memory or more, or a Mac with an Apple chip and 16 GB of memory: about a second per page.
+- On a CPU it works at 10-20 seconds per page.
+
+## More
+
+- Short description of the site: {BASE}/llms.txt
+- The README and the developer documentation in one file: {BASE}/llms-full.txt
+- About the program, for people: {url('en', 'about')}
+"""
+
+
 def about_page(t: dict, lang: str) -> str:
     """Everything the README says, laid out for reading on the site."""
     ab, sec = t["about"], t["sections"]
@@ -342,7 +436,7 @@ def about_page(t: dict, lang: str) -> str:
     faq_ld = {"@context": "https://schema.org", "@type": "FAQPage", "inLanguage": lang,
               "mainEntity": [{"@type": "Question", "name": plain(q), "acceptedAnswer": {"@type": "Answer", "text": plain(a)}} for q, a in faq["items"]]}
     toc = (("features", sec["features"]), ("how", sec["how"]), ("install", sec["install"]), ("web", sec["web"]),
-           ("trust", sec["trust"]), ("privacy", ab["privacy_nav"]), ("search", ab["search_nav"]), ("faq", sec["faq"]))
+           ("trust", sec["trust"]), ("privacy", ab["privacy_nav"]), ("search", ab["search_nav"]), ("agents", t["agents"]["nav"]), ("faq", sec["faq"]))
     out = [head(t, lang, "about", ab["title"], ab["description"], ld(crumbs_ld(lang, "about", ab["h1"])) + "\n" + ld(faq_ld) + "\n"),
            header(t, lang, "about")]
     out.append(f"""<main id="main" class="doc">
@@ -409,6 +503,8 @@ def about_page(t: dict, lang: str) -> str:
 <p>{dev['links']}</p>
 </section>
 
+{agents_section(t)}
+
 <section id="faq">
 <h2>{e(faq['h2'])}</h2>
 {''.join(f'<details><summary><h3>{e(q)}</h3></summary><p>{e(a)}</p></details>' for q, a in faq['items'])}
@@ -452,10 +548,14 @@ DeepHoard is a desktop program (Windows 10/11, macOS on Apple silicon, Linux, Do
 - Docker: `{DOCKER_BUILD}` then `{DOCKER_RUN}`
 - Needs 12 GB of disk space; best with an NVIDIA graphics card (6-8 GB of memory or more) or an Apple chip with 16 GB of memory; works on a CPU at 10-20 seconds per page.
 
+## For AI agents
+DeepHoard has a built-in MCP server (HTTP, on the person's own computer, the address holds a key). An agent can install the program, start it with `~/DeepHoard/start.sh --no-browser --mcp` and do the whole search: find books on Wikimedia Commons, add them, set the surnames, read the finds. Step by step, with the list of tools and the rules: {BASE}/agents.md
+
 ## Pages
 - [Main page]({url('en', 'home')}): the web version (in development) and the way to the program; [Ukrainian]({url('uk', 'home')})
 - [Download]({url('en', 'download')}): every way to install, by operating system
 - [About]({url('en', 'about')}): what the program does, how to use it, accuracy, privacy, FAQ; [Ukrainian]({url('uk', 'about')})
+- [For AI agents]({BASE}/agents.md): install, start with MCP, tools, rules
 - [Everything in one file]({BASE}/llms-full.txt): the README and the developer documentation as plain text
 
 ## Documentation
@@ -500,6 +600,7 @@ def build() -> None:
         "User-agent: *\nAllow: /\n\n" + "".join(f"User-agent: {b}\nAllow: /\n\n" for b in bots)
         + f"Sitemap: {BASE}/sitemap.xml\n", encoding="utf-8", newline="\n")
     (DIST / "llms.txt").write_text(llms(texts["en"]), encoding="utf-8", newline="\n")
+    (DIST / "agents.md").write_text(agents_md(texts["en"]), encoding="utf-8", newline="\n")
     full = [f"# DeepHoard {VERSION}: the README and the developer documentation\n\nSource: {REPO}\n"]
     for rel in ("README.en.md", "docs/developers.md", "docs/server.md"):
         full.append(f"\n\n---\n\n<!-- {rel} -->\n\n" + (REPO_DIR / rel).read_text(encoding="utf-8").replace("\r\n", "\n"))

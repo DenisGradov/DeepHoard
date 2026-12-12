@@ -206,3 +206,15 @@ details p{color:var(--ink-2);max-width:68ch}
 .doc-shot{margin:1.8em 0}
 .doc-body .table-box{margin-top:1.4em}
 html{scroll-padding-top:104px}
+
+/* the About page: the section for AI agents, the current section in the contents */
+.toc a.on{color:var(--accent);border-left-color:var(--accent);font-weight:600}
+.agents{border-top:1px solid var(--line);margin-top:clamp(36px,5vw,56px)}
+.numbered{padding-left:1.3em;margin:0 0 1em}
+.numbered li{margin-bottom:.8em}
+.numbered .code{margin:.6em 0 0}
+.tools{margin:0 0 1em;display:grid;grid-template-columns:minmax(0,auto) minmax(0,1fr);gap:8px 18px}
+.tools dt{margin:0}
+.tools dd{margin:0;color:var(--ink-2)}
+@media (max-width:640px){.tools{grid-template-columns:1fr;gap:2px}.tools dd{margin-bottom:10px}}
+.prompt code{white-space:pre-wrap}
