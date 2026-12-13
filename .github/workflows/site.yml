@@ -27,12 +27,25 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Libraries of the web version (onnxruntime-web)
+        working-directory: web
+        run: npm ci --omit=dev --no-audit --no-fund
       - name: Build
         run: python web/build.py
       - name: Check the pages
         run: |
           cd web/dist
           for f in index.html en/index.html download/index.html en/download/index.html about/index.html en/about/index.html 404.html robots.txt sitemap.xml llms.txt llms-full.txt version.txt; do test -s "$f"; done
+          # the web version: its modules and the onnxruntime-web files the page names
+          for u in $(grep -o '/assets/app/[^"]*' index.html en/index.html | cut -d: -f2- | sort -u); do test -s ".$u" || { echo "missing $u"; exit 1; }; done
+          for f in assets/app/*/worker.js assets/app/*/engine.js assets/app/*/seg/index.js assets/app/*/read/index.js assets/app/ort-*/ort-wasm-simd-threaded.asyncify.wasm; do test -s "$f"; done
+          ! find assets/app -name 'README*' -o -name 'package.json' | grep .
+          for f in $(find assets/app -name '*.js' -o -name '*.mjs'); do node --check "$f" >/dev/null || exit 1; done
           python - <<'EOF'
           import json, re, pathlib, xml.dom.minidom
           for p in pathlib.Path(".").rglob("*.html"):

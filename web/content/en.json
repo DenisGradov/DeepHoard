@@ -7,10 +7,7 @@
     "title": "DeepHoard: surname search in handwritten parish registers",
     "description": "A free, open-source program that finds your ancestors' surnames in scans of handwritten parish registers of the 1780s-1920s. It runs on your own computer, with no cloud and no sign-up.",
     "h1": "Find your ancestors' surnames in handwritten parish registers",
-    "lede": "Type the surnames and add scans of the books. DeepHoard reads thousands of pages by itself and shows the lines where a surname is probably written.",
-    "card_h2": "Web version",
-    "badge": "in development",
-    "card_p": "The search right in a browser tab, with nothing to install: the graphics card of your own computer will do the work. It does not work yet: we are moving the program's models to WebGPU. The program for Windows, Mac and Linux already does everything.",
+    "lede": "Type the surnames and choose a folder of scans. DeepHoard reads the pages right in this tab, on the graphics card of your own computer, and shows the lines where a surname is probably written.",
     "cta_download": "Download the program",
     "cta_about": "About the program",
     "shot_alt": "The main screen of DeepHoard: the list of surnames, the queue of books and the number of finds",
@@ -27,7 +24,8 @@
         "Free and open source",
         "Apache 2.0 licence. Program version {version}."
       ]
-    ]
+    ],
+    "more": "Many books or FamilySearch films? The program for Windows, Mac and Linux is faster and does more."
   },
   "nav": {
     "label": "Main menu",
@@ -154,9 +152,9 @@
   "web": {
     "h2": "Web version",
     "p": [
-      "The web version is the same DeepHoard in a browser tab: nothing to install. It is being built and does not search yet.",
-      "The graphics card of your own computer will do the work through WebGPU. There is no sign-in and there are no accounts: the surnames, the settings and the finds are kept only in your browser, on your computer.",
-      "In a browser the search is slower than in the program. For many books and for FamilySearch films it is better to install the program."
+      "The web version is the same DeepHoard search in a browser tab: nothing to install. It is on the main page of this site.",
+      "The graphics card of your own computer does the work through WebGPU; it needs a recent Chrome or Edge on a computer with a graphics card. The models (about 2 GB, or 0.8 GB in the compact set) are downloaded once and stay in the browser. The scans never leave your computer; the surnames and the finds are kept only in your browser.",
+      "The web version reads a folder of images (JPEG, PNG, WebP). PDF, Wikimedia Commons and FamilySearch films are in the program only. In a browser the search is slower than in the program: for large amounts it is better to install the program."
     ],
     "table_caption": "The program and the web version",
     "th": [
@@ -168,7 +166,7 @@
       [
         "Installation",
         "An archive or one line, about 8 GB",
-        "None"
+        "None; models of 0.8-2 GB"
       ],
       [
         "Speed",
@@ -183,7 +181,7 @@
       [
         "State",
         "Works, version {version}",
-        "In development"
+        "Works in Chrome and Edge with WebGPU"
       ]
     ],
     "cta": "Web version"
@@ -267,7 +265,7 @@
       ],
       [
         "Is there a version that needs no installation?",
-        "A web version that runs in the browser on your own graphics card is in development. It will be slower than the program."
+        "Yes, the web version on the main page of this site. It runs in the browser (a recent Chrome or Edge) on your own graphics card, downloads 0.8-2 GB of models once and reads a folder of images. It is slower than the program and does not read PDF."
       ],
       [
         "Can an AI agent do the work?",
@@ -285,7 +283,7 @@
     "credits": "Credits",
     "license": "Code: Apache 2.0 licence",
     "changelog": "What is new",
-    "storage": "The site keeps only your settings, in your browser. No advertising, no analytics."
+    "storage": "The site keeps only your settings in your browser, and the web version its models, surnames and finds. No advertising, no analytics."
   },
   "consent": {
     "label": "About stored data",
@@ -348,7 +346,7 @@
         "changes by version"
       ]
     ],
-    "web": "Do not want to install anything? <a href=\"{app}\">The web version</a> is being built."
+    "web": "Do not want to install anything? <a href=\"{app}\">The web version</a> searches right in the browser."
   },
   "sections": {
     "features": "Features",
@@ -384,10 +382,11 @@
   "check": {
     "h2": "Will your browser do",
     "wait": "Checking…",
-    "ok": "This browser has WebGPU. Graphics card: {gpu}.",
+    "ok": "This browser has WebGPU. The graphics card it picked: {gpu}.",
     "ok_nogpu": "This browser has WebGPU.",
-    "no": "This browser has no WebGPU. A recent Chrome, Edge, Firefox or Safari on a computer with a graphics card will do.",
-    "nojs": "The check and the web version itself need JavaScript."
+    "no": "This browser has no WebGPU. A recent Chrome or Edge on a computer with a graphics card will do.",
+    "nojs": "The check and the web version itself need JavaScript.",
+    "note": "If an integrated graphics card is named here while you have a separate one, set the browser to “High performance” in Windows: Settings – Display – Graphics."
   },
   "agents": {
     "nav": "For AI agents",
@@ -472,5 +471,113 @@
         "every page in both languages"
       ]
     ]
+  },
+  "app": {
+    "h2_models": "1. Models",
+    "models_p": "To search, the browser downloads the models once. They stay in the browser: the next time nothing is downloaded.",
+    "set_legend": "Model set",
+    "set_exact": "Exact",
+    "set_exact_p": "The default. For a graphics card with 6 GB of memory or more.",
+    "set_compact": "Compact",
+    "set_compact_p": "For a weaker graphics card or a slow connection. Finds the lines on a page a little more roughly.",
+    "sets_same": "Both sets find the same pages in almost all cases; pages near the threshold can differ.",
+    "dl_btn": "Download the models: {size}",
+    "dl_resume": "Continue the download: {size} left",
+    "dl_cancel": "Stop the download",
+    "dl_progress": "{done} of {total} · {speed}/s · {left} left",
+    "dl_wait": "waiting",
+    "dl_ok": "done",
+    "dl_note": "The browser did not promise to keep the models for good: if the disk runs out of space it may delete them, and they will have to be downloaded again.",
+    "dl_done": "The models are downloaded and checked.",
+    "dl_stopped": "The download is stopped. What is already downloaded is kept: the button goes on from the same place.",
+    "dl_quota": "The browser ran out of disk space. Free some space or choose the compact set.",
+    "dl_checksum": "A file arrived damaged (its checksum did not match). Press the button again: that file will be downloaded anew.",
+    "dl_http": "The server did not give the file ({msg}). Try again later.",
+    "dl_net": "The download broke off: {msg}. Press the button again to go on.",
+    "quota_low": "The browser has too little space for the models: {need} needed, {free} free. Free some disk space or choose the compact set.",
+    "models_ready": "The models are ready: the {set} set, {size}.",
+    "h2_search": "2. Search",
+    "sn_label": "Who are we looking for",
+    "sn_hint": "One or more surnames, separated by commas or new lines. In Cyrillic, in the masculine form: the feminine form and the cases are found by themselves.",
+    "sn_ph": "Іваненко, Шевченко, Петренко",
+    "scans_label": "Scans",
+    "pick": "Choose a folder",
+    "drop": "or drop a folder here",
+    "scans_hint": "JPEG, PNG, WebP; TIFF if your browser opens it. This version does not read PDF: the program does.",
+    "private": "The files never leave your computer: only this tab reads them.",
+    "picked": "{book}: {n} images.",
+    "picked_done": " Already read before: {n}.",
+    "picked_none": "This folder has no images the browser can read.",
+    "picked_pdf": "PDF files skipped: {n}.",
+    "book_unnamed": "Scans",
+    "start": "Start the search",
+    "pause": "Pause",
+    "resume": "Continue",
+    "stop": "Stop",
+    "loading_json": "Getting the models ready…",
+    "loading_seg": "Getting the line finder ready…",
+    "loading_reader": "Getting the readers ready… The first time this may take a minute.",
+    "load_err": "The models could not be started on the graphics card: {msg}. If the card has little memory, choose the compact set in the settings.",
+    "run_err": "The search stopped because of an error: {msg}",
+    "gpu_lost": "The graphics card stopped answering (perhaps its memory ran out). Reload the page; if it happens again, choose the compact set.",
+    "keep_open": "Keep this tab open: closing it stops the search. Every page read is saved at once.",
+    "need_sn": "Type at least one surname.",
+    "need_scans": "Choose a folder of scans.",
+    "st_frame": "Page {n} of {total}",
+    "st_rate": "{r} pages/min",
+    "st_left": "about {t} left",
+    "st_paused": "paused",
+    "st_pausing": "Pausing after this page…",
+    "st_stopping": "Stopping after this page…",
+    "st_stopped": "Stopped. What was read is saved: the next run with the same folder goes on from the same place.",
+    "st_done": "Done: {n} pages.",
+    "st_bad": "{n} did not open",
+    "st_bad_list": "{n} files could not be opened (for example {first}).",
+    "h2_finds": "Finds",
+    "finds_note": "A find is a candidate, not a fact: check every one by eye on the image.",
+    "f_sn_label": "Surname",
+    "f_all": "All surnames",
+    "f_mark_label": "Mark",
+    "m_both": "sure and maybe",
+    "m_sure": "sure only",
+    "m_all": "all, weak too",
+    "lv_sure": "sure",
+    "lv_cand": "maybe",
+    "lv_low": "weak",
+    "form": "form: {form}",
+    "split": "the word is carried over to the next line",
+    "open": "Open the page",
+    "crop_alt": "A line where {sn} may be written",
+    "none": "No finds yet.",
+    "more": "Show more",
+    "export": "Save the finds:",
+    "page_need": "To show the whole page, choose the folder “{book}” again.",
+    "page_cannot": "The browser cannot show this file.",
+    "close": "Close",
+    "zoom": "Zoom in",
+    "unzoom": "Zoom out",
+    "h2_settings": "Settings",
+    "s_stored": "Kept in the browser: {size} ({where}).",
+    "where_opfs": "the site's private file system",
+    "where_cache": "the site's cache",
+    "s_delete": "Delete the models",
+    "s_clear": "Clear everything",
+    "s_clear_p": "“Clear everything” removes the models, the surnames and the finds from this browser.",
+    "confirm_delete": "Delete the downloaded models? They will have to be downloaded again next time.",
+    "confirm_clear": "Clear everything: the models, the surnames and the finds? This cannot be undone.",
+    "fail_webgpu": "This browser has no WebGPU, so the web version cannot start here. A recent Chrome or Edge on a computer with a graphics card will do. Or install the program: it works without WebGPU too.",
+    "fail_isolated": "The browser did not give the page the protection it needs (cross-origin isolation), and the search cannot start without it. Reload the page; if that does not help, install the program.",
+    "fail_mobile": "The web version works on a computer with a graphics card. It will not start on a phone or a tablet: open the site on a computer.",
+    "fail_store": "This browser does not let the site keep the model files (perhaps this is a private window). Open the site in a normal window or install the program.",
+    "fail_manifest": "The list of models could not be loaded: {msg}. Try again later.",
+    "fail_worker": "The search could not be started in this browser: {msg}",
+    "fail_link": "Download the program",
+    "nojs": "The web version needs JavaScript.",
+    "u_kb": "{n} KB",
+    "u_mb": "{n} MB",
+    "u_gb": "{n} GB",
+    "u_s": "{n} s",
+    "u_min": "{n} min",
+    "u_h": "{h} h {m} min"
   }
 }

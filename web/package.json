@@ -1,0 +1,11 @@
+{
+  "name": "deephoard-web",
+  "private": true,
+  "description": "Libraries the web version of DeepHoard loads in the browser. web/build.py copies their files into the site.",
+  "dependencies": {
+    "onnxruntime-web": "1.31.1"
+  },
+  "devDependencies": {
+    "playwright-core": "1.66.0"
+  }
+}

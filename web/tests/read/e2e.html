@@ -1,0 +1,17 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>read e2e</title></head>
+<body><pre id="log"></pre>
+<script type="module">
+// ?set=exact|compact&threads=8&limit=N: runs e2e_worker.js, POSTs its result to /result/e2e_<set>, title DONE.
+const q = new URLSearchParams(location.search);
+const set = q.get('set') || 'exact';
+const el = document.getElementById('log');
+const w = new Worker('/tests/e2e_worker.js', { type: 'module' });
+w.onmessage = async ev => {
+  if (ev.data.log) { el.textContent += ev.data.log + '\n'; console.log('[e2e] ' + ev.data.log); return; }
+  await fetch(`/result/e2e_${set}`, { method: 'POST', body: JSON.stringify(ev.data.done) });
+  document.title = 'DONE';
+};
+w.onerror = e => { console.log('[e2e] worker error ' + e.message); document.title = 'DONE'; };
+w.postMessage({ set, threads: +(q.get('threads') || 8), limit: +(q.get('limit') || 0) });
+</script></body></html>

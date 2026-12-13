@@ -60,3 +60,4 @@ Thumbs.db
 
 # local settings of AI assistants
 .claude/
+/web/node_modules/

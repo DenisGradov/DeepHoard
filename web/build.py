@@ -40,6 +40,11 @@ PAGES = {"home": "", "download": "download/", "about": "about/"}
 VERSION = re.search(r'__version__\s*=\s*"([^"]+)"', (REPO_DIR / "deephoard" / "__init__.py").read_text(encoding="utf-8")).group(1)
 TODAY = datetime.date.today().isoformat()
 SHOT = (1770, 1140)
+# the models of the web version: same origin, one folder per version (see web/app/README.md)
+MODELS_MANIFEST = os.environ.get("SITE_MODELS", "/models/v1/manifest.json")
+# what web/app/worker.js loads of onnxruntime-web: the WebGPU build and its WASM part (threads, asyncify)
+ORT_FILES = ("ort.webgpu.min.mjs", "ort-wasm-simd-threaded.asyncify.mjs", "ort-wasm-simd-threaded.asyncify.wasm")
+APP_URLS: dict[str, str] = {}
 
 
 def commit() -> str:
@@ -288,14 +293,139 @@ def crumbs_ld(lang: str, page: str, name: str) -> dict:
         {"@type": "ListItem", "position": 2, "name": name, "item": url(lang, page)}]}
 
 
+def app_assets() -> tuple[str, str]:
+    """Copies the web version into dist: web/app (no READMEs, no tests, no package.json) under a folder named after
+    the hash of its files, so a new release never mixes with old modules in a browser's cache; and the files of
+    onnxruntime-web it loads, under a folder named after its version. Returns the URLs of app.js and of ort."""
+    if APP_URLS:
+        return APP_URLS["app"], APP_URLS["ort"]
+    src = sorted(p for p in (WEB / "app").rglob("*")
+                 if p.is_file() and p.suffix == ".js" and "tests" not in p.relative_to(WEB / "app").parts)
+    h = hashlib.sha256()
+    for p in src:
+        h.update(p.relative_to(WEB / "app").as_posix().encode() + b"\0" + p.read_bytes())
+    tag = h.hexdigest()[:10]
+    for p in src:
+        dst = DIST / "assets" / "app" / tag / p.relative_to(WEB / "app")
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(p, dst)
+    ort_dir = WEB / "node_modules" / "onnxruntime-web"
+    if not (ort_dir / "dist" / ORT_FILES[0]).exists():
+        raise SystemExit("web/node_modules/onnxruntime-web is missing: run `npm ci` in web/ first")
+    ort_ver = json.loads((ort_dir / "package.json").read_text(encoding="utf-8"))["version"]
+    for name in ORT_FILES:
+        dst = DIST / "assets" / "app" / f"ort-{ort_ver}" / name
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ort_dir / "dist" / name, dst)
+    APP_URLS["app"] = f"/assets/app/{tag}/app.js"
+    APP_URLS["ort"] = f"/assets/app/ort-{ort_ver}/{ORT_FILES[0]}"
+    return APP_URLS["app"], APP_URLS["ort"]
+
+
+def app_section(t: dict, lang: str) -> str:
+    """The web version itself: models, surnames and scans, the run, the finds, the settings. app.js fills it in."""
+    a = t["app"]
+    app_js, ort_js = app_assets()
+    texts = json.dumps(a, ensure_ascii=False).replace("</", "<\\/")
+
+    def radio(name: str, set_: str) -> str:
+        return (f'<label class="set-opt"><input type="radio" name="{name}" id="{"set" if name == "set" else "sset"}-{set_}" value="{set_}">'
+                f'<span><b>{e(a["set_" + set_])}</b> <span class="muted" id="{"size" if name == "set" else "ssize"}-{set_}"></span>'
+                f'<br><span class="muted">{e(a["set_" + set_ + "_p"])}</span></span></label>')
+    return f"""<section class="appsec" aria-labelledby="app-h">
+<div class="wrap">
+<div class="app-root" id="app" data-manifest="{e(MODELS_MANIFEST)}" data-ort="{e(ort_js)}" data-download="{path(lang, 'download')}">
+<h2 class="sr" id="app-h">{e(t['nav']['app'])}</h2>
+<noscript><p class="app-msg bad">{e(a['nojs'])}</p></noscript>
+<div class="app-fail app-card" id="app-fail" role="alert" hidden></div>
+
+<div class="app-card" id="app-models" hidden>
+<h3>{e(a['h2_models'])}</h3>
+<p class="app-ready" id="models-ready" hidden></p>
+<div id="models-choose" hidden>
+<p>{e(a['models_p'])}</p>
+<fieldset class="sets"><legend class="sr">{e(a['set_legend'])}</legend>{radio('set', 'exact')}{radio('set', 'compact')}</fieldset>
+<p class="muted small">{e(a['sets_same'])}</p>
+<p><button type="button" class="btn" id="dl-go"></button></p>
+<div class="dl" id="dl-box" hidden>
+<progress id="dl-bar" value="0" max="1" aria-labelledby="dl-text"></progress>
+<p class="small" id="dl-text" aria-live="polite"></p>
+<ul class="dl-files" id="dl-files"></ul>
+<p><button type="button" class="btn small ghost" id="dl-cancel" hidden>{e(a['dl_cancel'])}</button></p>
+</div>
+<p class="app-msg muted small" id="dl-note" hidden>{e(a['dl_note'])}</p>
+</div>
+<p class="app-msg" id="dl-msg" role="status" hidden></p>
+</div>
+
+<div class="app-card" id="app-run" hidden>
+<h3>{e(a['h2_search'])}</h3>
+<div class="app-grid">
+<div>
+<label class="lbl" for="sn">{e(a['sn_label'])}</label>
+<textarea id="sn" rows="3" spellcheck="false" autocomplete="off" placeholder="{e(a['sn_ph'])}"></textarea>
+<p class="muted small">{e(a['sn_hint'])}</p>
+</div>
+<div>
+<span class="lbl">{e(a['scans_label'])}</span>
+<div class="drop" id="scans-drop">
+<button type="button" class="btn ghost" id="scans-pick">{e(a['pick'])}</button>
+<span class="muted">{e(a['drop'])}</span>
+<input type="file" id="scans-input" webkitdirectory multiple hidden>
+</div>
+<p class="app-msg" id="scans-msg" hidden></p>
+<p class="muted small">{e(a['scans_hint'])} {e(a['private'])}</p>
+</div>
+</div>
+<div class="runbar">
+<button type="button" class="btn" id="run-start">{e(a['start'])}</button>
+<button type="button" class="btn ghost" id="run-pause" hidden>{e(a['pause'])}</button>
+<button type="button" class="btn" id="run-resume" hidden>{e(a['resume'])}</button>
+<button type="button" class="btn ghost" id="run-stop" hidden>{e(a['stop'])}</button>
+</div>
+<progress id="run-bar" value="0" max="1" hidden aria-labelledby="run-status"></progress>
+<p class="small" id="run-status" aria-live="polite"></p>
+<p class="app-msg" id="run-msg" role="status" hidden></p>
+</div>
+
+<div class="app-card" id="app-finds" hidden>
+<h3>{e(a['h2_finds'])} <span class="count" id="finds-count"></span></h3>
+<p class="note">{e(a['finds_note'])}</p>
+<div class="filters">
+<label>{e(a['f_sn_label'])} <select id="f-sn"></select></label>
+<label>{e(a['f_mark_label'])} <select id="f-mark"><option value="both">{e(a['m_both'])}</option><option value="sure">{e(a['m_sure'])}</option><option value="all">{e(a['m_all'])}</option></select></label>
+<span class="exp">{e(a['export'])} <button type="button" class="btn small ghost" id="exp-csv">CSV</button> <button type="button" class="btn small ghost" id="exp-json">JSON</button></span>
+</div>
+<div id="finds-list"></div>
+<p><button type="button" class="btn ghost" id="finds-more" hidden>{e(a['more'])}</button></p>
+</div>
+
+<details class="app-card settings" id="app-settings">
+<summary>{e(a['h2_settings'])}</summary>
+<fieldset class="sets"><legend>{e(a['set_legend'])}</legend>{radio('sset', 'exact')}{radio('sset', 'compact')}</fieldset>
+<p class="small" id="s-stored"></p>
+<p class="s-actions"><button type="button" class="btn small ghost" id="s-delete">{e(a['s_delete'])}</button> <button type="button" class="btn small ghost" id="s-clear">{e(a['s_clear'])}</button></p>
+<p class="muted small">{e(a['s_clear_p'])}</p>
+</details>
+</div>
+</div>
+</section>
+<dialog class="viewer" id="viewer" aria-labelledby="vw-title">
+<div class="vw-head"><p id="vw-title"></p><button type="button" class="btn small ghost" id="vw-zoom">{e(a['zoom'])}</button><button type="button" class="btn small" id="vw-close">{e(a['close'])}</button></div>
+<p class="app-msg" id="vw-note" hidden></p>
+<div class="vw-body"><div class="vw-page"><img id="vw-img" alt=""><span class="vw-box" id="vw-box" hidden></span></div></div>
+</dialog>
+<script type="application/json" id="app-text">{texts}</script>
+<script type="module" src="{app_js}"></script>
+"""
+
+
 def home_page(t: dict, lang: str) -> str:
-    """The main page is the web version itself: its entry notice, its state, and the way to the program."""
+    """The main page is the web version itself: its entry notice, the requirements check and the app."""
     h, g, c = t["home"], t["gate"], t["check"]
     site = {"@context": "https://schema.org", "@type": "WebSite", "@id": BASE + "/#website", "url": BASE + "/",
             "name": "DeepHoard", "description": h["description"], "inLanguage": list(LANGS)}
-    extra = (f'<link rel="preload" as="image" href="/assets/img/home.{lang}.webp" imagesrcset="/assets/img/home.{lang}-900.webp 900w, '
-             f'/assets/img/home.{lang}.webp {SHOT[0]}w" imagesizes="(min-width: 1000px) 540px, 92vw">\n'
-             + ld(site) + "\n" + ld(software_ld(t, lang)) + "\n")
+    extra = ld(site) + "\n" + ld(software_ld(t, lang)) + "\n"
     gate_text = "".join(f"<p>{x}</p>" for x in g["p"])
     out = [head(t, lang, "home", h["title"], h["description"], extra), header(t, lang, "home")]
     out.append(f"""<main id="main">
@@ -310,28 +440,21 @@ def home_page(t: dict, lang: str) -> str:
 <p class="gate-more"><a href="{REPO}" rel="noopener">{e(g['github'])}</a></p>
 </dialog>
 
-<section class="hero">
-<div class="wrap hero-in">
-<div class="hero-text">
+<section class="hero app-hero">
+<div class="wrap">
 <h1>{e(h['h1'])}</h1>
 <p class="lede">{e(h['lede'])}</p>
-<div class="webapp" id="webapp">
-<h2>{e(h['card_h2'])} <span class="badge">{e(h['badge'])}</span></h2>
-<p>{e(h['card_p'])}</p>
-<p class="gpu" id="gpu-check" data-ok="{e(c['ok'])}" data-ok-nogpu="{e(c['ok_nogpu'])}" data-no="{e(c['no'])}"></p>
-<p class="cta">
-<a class="btn big" href="{path(lang, 'download')}">{e(h['cta_download'])}</a>
-<a class="btn ghost big" href="{path(lang, 'about')}">{e(h['cta_about'])}</a>
-</p>
-</div>
-</div>
-<figure class="hero-shot">{shot(f'home.{lang}', h['shot_alt'], lazy=False, sizes='(min-width: 1000px) 540px, 92vw')}</figure>
+<p class="gpu" id="gpu-check" data-ok="{e(c['ok'])}" data-ok-nogpu="{e(c['ok_nogpu'])}" data-no="{e(c['no'])}" data-note="{e(c['note'])}"></p>
 </div>
 </section>
-
+{app_section(t, lang)}
 <section class="facts-band">
 <div class="wrap">
 <ul class="facts">{''.join(f'<li><h2>{e(a)}</h2><p>{e(b)}</p></li>' for a, b in h['facts'])}</ul>
+<p class="cta"><span>{e(h['more'])}</span>
+<a class="btn" href="{path(lang, 'download')}">{e(h['cta_download'])}</a>
+<a class="btn ghost" href="{path(lang, 'about')}">{e(h['cta_about'])}</a>
+</p>
 </div>
 </section>
 </main>
@@ -534,7 +657,7 @@ def llms(en: dict) -> str:
 
 > {en['home']['description']}
 
-DeepHoard is a desktop program (Windows 10/11, macOS on Apple silicon, Linux, Docker), version {VERSION}, Apache 2.0 licence, by Denys Gradov. It is a surname search, not a transcription: every find is a candidate that a person has to check on the image. A web version that runs in the browser on the visitor's own graphics card (WebGPU) is in development and does not search yet.
+DeepHoard is a desktop program (Windows 10/11, macOS on Apple silicon, Linux, Docker), version {VERSION}, Apache 2.0 licence, by Denys Gradov. It is a surname search, not a transcription: every find is a candidate that a person has to check on the image. A web version runs the same search in the browser on the visitor's own graphics card (WebGPU, a recent Chrome or Edge): it is on the main page, downloads its models once (about 2 GB, or 0.8 GB for the compact set) and keeps them in the browser, reads a folder of images (JPEG, PNG, WebP; no PDF) that never leaves the computer, and is slower than the program.
 
 ## What it can do
 {feats}
@@ -552,7 +675,7 @@ DeepHoard is a desktop program (Windows 10/11, macOS on Apple silicon, Linux, Do
 DeepHoard has a built-in MCP server (HTTP, on the person's own computer, the address holds a key). An agent can install the program, start it with `~/DeepHoard/start.sh --no-browser --mcp` and do the whole search: find books on Wikimedia Commons, add them, set the surnames, read the finds. Step by step, with the list of tools and the rules: {BASE}/agents.md
 
 ## Pages
-- [Main page]({url('en', 'home')}): the web version (in development) and the way to the program; [Ukrainian]({url('uk', 'home')})
+- [Main page]({url('en', 'home')}): the web version (the search in the browser) and the way to the program; [Ukrainian]({url('uk', 'home')})
 - [Download]({url('en', 'download')}): every way to install, by operating system
 - [About]({url('en', 'about')}): what the program does, how to use it, accuracy, privacy, FAQ; [Ukrainian]({url('uk', 'about')})
 - [For AI agents]({BASE}/agents.md): install, start with MCP, tools, rules

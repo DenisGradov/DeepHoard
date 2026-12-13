@@ -32,5 +32,12 @@
     var i = a.info || {};
     var name = i.description || [i.vendor, i.architecture].filter(Boolean).join(" ");
     if (name) say("data-ok", name); else say("data-ok-nogpu");
+    // Chrome on a Windows laptop may pick the integrated card: say how to change that
+    if (/Windows/i.test(navigator.userAgent) && out.getAttribute("data-note")) {
+      var n = document.createElement("span");
+      n.className = "gpu-note";
+      n.textContent = " " + out.getAttribute("data-note");
+      out.appendChild(n);
+    }
   }, function () { say("data-no"); });
 })();

@@ -1,0 +1,15 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>seg parity</title></head>
+<body><pre id="log"></pre>
+<script type="module">
+// Starts the parity worker with ?model=<onnx file>[&only=a.jpg,b.jpg] and keeps its answer in window.result.
+const q = new URLSearchParams(location.search);
+const log = s => { document.getElementById('log').textContent += s + '\n'; console.log('[seg] ' + s); };
+const w = new Worker('/tests/seg/worker.js', { type: 'module' });
+w.onmessage = e => {
+  if (e.data.progress) log(e.data.progress);
+  else { window.result = e.data; log(e.data.error ? 'ERROR ' + e.data.error : 'DONE'); document.title = 'DONE'; }
+};
+w.onerror = e => { window.result = { error: e.message || 'worker error' }; document.title = 'DONE'; };
+w.postMessage({ model: q.get('model') || 'rfdetr_fp16.onnx', only: q.get('only') ? q.get('only').split(',') : null });
+</script></body></html>
