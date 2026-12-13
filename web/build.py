@@ -447,6 +447,16 @@ def home_page(t: dict, lang: str) -> str:
 <p class="gpu" id="gpu-check" data-ok="{e(c['ok'])}" data-ok-nogpu="{e(c['ok_nogpu'])}" data-no="{e(c['no'])}" data-note="{e(c['note'])}"></p>
 </div>
 </section>
+<aside class="lite" aria-labelledby="lite-h">
+<div class="wrap"><div class="lite-box">
+<h2 id="lite-h">{e(t['lite']['h'])}</h2>
+<div class="lite-cols">
+<div><h3 class="lite-yes">{e(t['lite']['here_h'])}</h3><ul>{''.join(f'<li>{e(x)}</li>' for x in t['lite']['here'])}</ul></div>
+<div><h3 class="lite-no">{e(t['lite']['prog_h'])}</h3><ul>{''.join(f'<li>{e(x)}</li>' for x in t['lite']['prog'])}</ul></div>
+</div>
+<a class="btn" href="{path(lang, 'download')}">{e(t['lite']['btn'])}</a>
+</div></div>
+</aside>
 {app_section(t, lang)}
 <section class="facts-band">
 <div class="wrap">

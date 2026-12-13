@@ -3,6 +3,20 @@
   "locale": "en_US",
   "lang_name": "English",
   "site_name": "DeepHoard",
+  "lite": {
+    "h": "This is a simplified web version",
+    "here_h": "Works here",
+    "here": [
+      "A folder of scans on your computer: JPEG, PNG, WebP"
+    ],
+    "prog_h": "Only in the desktop program",
+    "prog": [
+      "PDF files",
+      "Books by link: Wikimedia Commons and FamilySearch films",
+      "Faster search and a queue of many books"
+    ],
+    "btn": "Download the program"
+  },
   "home": {
     "title": "DeepHoard: surname search in handwritten parish registers",
     "description": "A free, open-source program that finds your ancestors' surnames in scans of handwritten parish registers of the 1780s-1920s. It runs on your own computer, with no cloud and no sign-up.",

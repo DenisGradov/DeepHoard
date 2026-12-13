@@ -310,3 +310,15 @@ mark{background:var(--mark);color:var(--mark-ink);border-radius:4px;padding:0 3p
 .facts-band .cta{align-items:center;margin-top:1.8em}
 .facts-band .cta span{flex-basis:100%;color:var(--ink-2)}
 .vw-page:has(img.zoom){max-width:none}
+
+/* main page: what the web version cannot do, said up front */
+.lite{margin:0 0 22px}
+.lite-box{border:2px solid var(--accent);background:var(--accent-soft);border-radius:var(--radius);padding:20px 24px}
+.lite-box h2{font-size:1.25rem;margin:0 0 12px}
+.lite-cols{display:grid;grid-template-columns:1fr 1.3fr;gap:10px 32px;margin-bottom:16px}
+.lite-cols h3{font:600 .95rem/1.3 var(--sans);margin:0 0 6px}
+.lite-cols ul{margin:0;padding-left:1.15em;color:var(--ink)}
+.lite-cols li{margin:.2em 0}
+.lite-yes::before{content:"✓ ";color:#2f7d4f}
+.lite-no::before{content:"✕ ";color:var(--accent)}
+@media (max-width:700px){.lite-cols{grid-template-columns:1fr}}
