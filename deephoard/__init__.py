@@ -1,3 +1,3 @@
 """DeepHoard: surname search in scanned handwritten parish registers (pre-reform Russian cursive)."""
 
-__version__ = "2.2"
+__version__ = "2.3"

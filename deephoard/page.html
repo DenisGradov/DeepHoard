@@ -118,8 +118,9 @@ aside nav button:disabled{opacity:.4;cursor:default;background:transparent}
 .nav-s .nav-s-go:hover,.nav-s.on .nav-s-go{background:transparent}
 .nav-s .nav-s-nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .nav-s .nav-s-p{flex:none;font-size:11px;color:var(--cand)}
-.nav-s .nav-s-del{flex:none;min-height:32px;width:28px;padding:0;justify-content:center;border-radius:8px;font-size:13px;color:var(--ink-3);opacity:0;transition:opacity .15s}
-.nav-s:hover .nav-s-del,.nav-s:focus-within .nav-s-del{opacity:1}
+.nav-s .nav-s-act{flex:none;min-height:32px;width:26px;padding:0;justify-content:center;border-radius:8px;font-size:13px;color:var(--ink-3);opacity:0;transition:opacity .15s}
+.nav-s:hover .nav-s-act,.nav-s:focus-within .nav-s-act{opacity:1}
+.nav-s .nav-s-ren:hover{color:var(--accent);background:var(--accent-soft)}
 .nav-s .nav-s-del:hover{color:var(--bad);background:var(--bad-soft)}
 .count{background:var(--accent);color:var(--accent-ink);border-radius:999px;font-size:13px;min-width:24px;height:24px;display:inline-flex;align-items:center;justify-content:center;padding:0 7px;margin-left:auto}
 .foot-a{padding:0 12px;font-size:14px;color:var(--ink-3)}
@@ -133,7 +134,7 @@ main.wide{max-width:1100px}
   aside nav{flex-direction:row;overflow-x:auto;overflow-y:hidden}
   aside nav button{min-height:44px;padding:0 12px;font-size:15.5px}
   .nav-searches{flex-direction:row;margin:0;padding:0;border-left:0}
-  .nav-s .nav-s-del{opacity:1}
+  .nav-s .nav-s-act{opacity:1}
   .foot-a{display:none}
 }
 
@@ -243,8 +244,20 @@ ol.todo p{color:var(--ink-2);font-size:15.5px;margin-top:4px}
 .tabs button{min-height:48px;padding:0 20px;border-radius:999px;border:1.5px solid var(--line-2);background:var(--surface);cursor:pointer;font-family:var(--serif);font-size:19px}
 .tabs button.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
 .tabs button small{font-family:var(--sans);font-size:13.5px;opacity:.8;margin-left:6px}
-.find{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:18px 20px;margin-top:12px}
+.find{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:18px 20px;margin-top:12px;transition:opacity .15s,border-color .15s}
 .find.low{opacity:.75}
+.find.mk-yes{border-left:5px solid var(--sure)}
+.find.mk-no{opacity:.48;border-left:5px solid var(--line-2)}
+.find.mk-no .tx{text-decoration:line-through;color:var(--ink-3)}
+.mk-btn{min-height:36px;padding:0 12px;font-size:14px;border-radius:999px;border:1.5px solid var(--line-2);background:var(--surface);cursor:pointer;font-weight:600;display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.mk-btn:hover{border-color:var(--ink-3)}
+.mk-btn.yes.on{background:var(--sure-soft);border-color:var(--sure);color:var(--sure)}
+.mk-btn.no.on{background:var(--bad-soft);border-color:var(--bad);color:var(--bad)}
+.note-row{display:flex;align-items:center;gap:8px;margin-top:10px}
+.note-in{flex:1;min-width:0;min-height:36px;padding:4px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);font-size:14.5px;outline:0}
+.note-in:focus{border-color:var(--accent);background:var(--surface)}
+.fi-bar{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-top:12px}
+.fi-bar .seg button{min-height:36px;padding:0 13px;font-size:14.5px}
 .find .h{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px}
 .find img{display:block;max-width:100%;border-radius:8px;border:1px solid var(--line);background:#fff}
 .find .tx{font-family:var(--serif);font-size:20px;margin-top:10px;word-break:break-word}
@@ -407,7 +420,7 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     <button class="btn sm ghost" id="fiBack" style="margin-left:-16px" data-t="fi_back"></button>
     <div class="head" style="margin-top:8px"><h1 id="fiTitle"></h1><span class="hint" tabindex="0">?<span class="tip" data-t="fi_note"></span></span></div>
     <div class="tabs" id="fiTabs"></div>
-    <label class="small muted" style="display:inline-flex;gap:8px;align-items:center;margin-top:8px;cursor:pointer"><input type="checkbox" id="fiAll" style="width:18px;height:18px"> <span data-t="fi_all"></span></label>
+    <div class="fi-bar"><div class="seg" id="fiFilt"></div><label class="small muted" style="display:inline-flex;gap:8px;align-items:center;cursor:pointer"><input type="checkbox" id="fiAll" style="width:18px;height:18px"> <span data-t="fi_all"></span></label></div>
     <div id="fiCards"></div>
   </section>
 
@@ -530,8 +543,21 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
   <div class="foot"><button class="btn" id="aNo" data-t="cancel"></button><button class="btn primary" id="aYes"></button></div>
 </div></dialog>
 
+<dialog id="dRename"><div class="dlg">
+  <h2 data-t="ss_ren_h"></h2><p class="small muted" data-t="ss_ren_t" style="margin-top:6px"></p>
+  <div class="line" style="margin-top:14px"><input class="inp" id="renIn" maxlength="60" autocomplete="off"></div>
+  <div class="foot"><button class="btn" id="renNo" data-t="cancel"></button><button class="btn primary" id="renYes" data-t="ss_ren_ok"></button></div>
+</div></dialog>
+
 <dialog id="viewer"><div class="dlg">
-  <div style="display:flex;gap:10px;align-items:center"><h3 id="vwT" style="flex:1"></h3><button class="btn sm" id="vwZoom"></button><button class="btn sm primary" id="vwClose" data-t="close"></button></div>
+  <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+    <button class="btn sm ico" id="vwPrev" aria-label="Previous" disabled>←</button>
+    <button class="btn sm ico" id="vwNext" aria-label="Next" disabled>→</button>
+    <h3 id="vwT" style="flex:1;min-width:160px"></h3>
+    <span class="small muted num" id="vwPos"></span>
+    <button class="btn sm" id="vwZoom"></button>
+    <button class="btn sm primary" id="vwClose" data-t="close"></button>
+  </div>
   <div class="pg"><img id="vwImg" alt=""></div>
 </div></dialog>
 
@@ -584,6 +610,20 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     ss_busy_tip: ['Книги цього пошуку ще читаються', 'Books of this search are still being read', 'Boeken van deze zoekactie worden nog gelezen'],
     ss_del_aria: ['Видалити пошук {0}', 'Delete search {0}', 'Zoekactie {0} verwijderen'],
     ss_empty: ['(порожній)', '(empty)', '(leeg)'],
+    ss_ren_aria: ['Перейменувати пошук {0}', 'Rename search {0}', 'Zoekactie {0} hernoemen'],
+    ss_ren_h: ['Перейменувати пошук', 'Rename search', 'Zoekactie hernoemen'],
+    ss_ren_t: ['Впишіть зручну назву (наприклад, село чи гілку роду). Порожнє поле поверне перше прізвище.', 'Enter a convenient name (e.g. a village or family branch). Leave blank to use the first surname.', 'Voer een handige naam in (bijv. dorp of familietak). Leeg laten gebruikt de eerste achternaam.'],
+    ss_ren_ok: ['Зберегти', 'Save', 'Opslaan'],
+    mk_yes: ['Підтвердити', 'Confirm', 'Bevestigen'],
+    mk_yes_on: ['Підтверджено', 'Confirmed', 'Bevestigd'],
+    mk_no: ['Хибне', 'False', 'Onjuist'],
+    mk_note_ph: ['Нотатка до знахідки…', 'Note about this find…', 'Notitie bij deze vondst…'],
+    fi_f_all: ['Усі', 'All', 'Alle'],
+    fi_f_act: ['Без хибних', 'Hide false', 'Zonder onjuiste'],
+    fi_f_yes: ['Підтверджені', 'Confirmed', 'Bevestigd'],
+    fi_f_new: ['Неперевірені', 'Unchecked', 'Ongecontroleerd'],
+    vw_prev: ['Попередня сторінка (←)', 'Previous page (←)', 'Vorige pagina (←)'],
+    vw_next: ['Наступна сторінка (→)', 'Next page (→)', 'Volgende pagina (→)'],
     up_git: ['Ця копія зроблена через git. Оновлюйте її командою git pull.', 'This copy was made with git. Update it with git pull.', 'Deze kopie is met git gemaakt. Werk haar bij met git pull.'],
     up_docker: ['Програма працює в Docker. Оновлюйте образ (docker pull).', 'The program runs in Docker. Update the image (docker pull).', 'Het programma draait in Docker. Werk de image bij (docker pull).'],
     up_ask_h: ['Оновити до версії {0}?', 'Update to version {0}?', 'Bijwerken naar versie {0}?'],
@@ -918,7 +958,7 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     [/^Спершу увійдіть у FamilySearch.*/, 'Sign in to FamilySearch first (step 1).'], [/^Вставте посилання\.$/, 'Paste a link.'], [/^Це не схоже на сесію FamilySearch.*/, 'This does not look like a FamilySearch session. Copy the whole value of the fssessionid row.'],
     [/^FamilySearch не прийняв цю сесію.*/, 'FamilySearch did not accept this session. Sign in on the site again and copy the value anew.'], [/^Спершу перевірте посилання на плівку\.$/, 'Check the film link first.'],
     [/^Спершу зупиніть.*/, 'Stop it first.'], [/^Відеокарту NVIDIA не знайдено\.$/, 'No NVIDIA graphics card was found.'], [/^Позначте хоча б один файл\.$/, 'Tick at least one file.'], [/^Для входу потрібен браузер.*/, 'Signing in needs the Chrome or Edge browser. Install one of them and try again.'],
-    [/^Такої книги немає\.$/, 'No such book.'], [/^Ця копія зроблена через git.*/, 'This copy was made with git: update it with git pull.'], [/^Програма працює в Docker.*/, 'The program runs in Docker: update the image (docker pull).'],
+    [/^Такої книги немає\.$/, 'No such book.'], [/^Недостатньо даних для збереження статусу\.$/, 'Not enough data to save the mark.'], [/^Невідомий статус\.$/, 'Unknown mark.'], [/^Ця копія зроблена через git.*/, 'This copy was made with git: update it with git pull.'], [/^Програма працює в Docker.*/, 'The program runs in Docker: update the image (docker pull).'],
     [/^У вас уже остання версія \((.*)\)\.$/, 'You already have the latest version ($1).'], [/^Оновлення вже триває\.$/, 'An update is already running.'], [/^Триває встановлення.*/, 'The installation is running. Wait until it ends.'],
     [/^В архіві немає номера версії\.$/, 'The update archive has no version number.'], [/^В архіві є файл з недозволеним ім'ям: /, 'The update archive holds a file with a name that is not allowed: '], [/^В архіві .*/, 'The update archive is not a DeepHoard archive.']];
 
@@ -1024,7 +1064,8 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
         (s.paused ? '<span class="nav-s-p" title="' + esc(T('ss_paused_tip')) + '">⏸</span>' : s.busy ? '<span class="nav-s-p" title="' + esc(T('ss_busy_tip')) + '">⏳</span>' : '') +
         (s.sure ? '<span class="count num">' + s.sure + '</span>' : '') +
         '</button>' +
-        '<button class="nav-s-del" data-sdel="' + esc(s.id) + '" data-snm="' + esc(nm) + '" data-own="' + (s.own || 0) + '" title="' + esc(T('ss_del_aria', nm)) + '" aria-label="' + esc(T('ss_del_aria', nm)) + '">✕</button>' +
+        '<button class="nav-s-act nav-s-ren" data-sren="' + esc(s.id) + '" data-stitle="' + esc(s.title || '') + '" data-snm="' + esc(nm) + '" title="' + esc(T('ss_ren_aria', nm)) + '" aria-label="' + esc(T('ss_ren_aria', nm)) + '">✎</button>' +
+        '<button class="nav-s-act nav-s-del" data-sdel="' + esc(s.id) + '" data-snm="' + esc(nm) + '" data-own="' + (s.own || 0) + '" title="' + esc(T('ss_del_aria', nm)) + '" aria-label="' + esc(T('ss_del_aria', nm)) + '">✕</button>' +
         '</div>';
     }).join(''));
   }
@@ -1577,29 +1618,106 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     if (q) api((RES.sum.id ? '/api/results?job=' + RES.sum.id + '&q=' : '/api/finds?q=') + encodeURIComponent(q)).then(function (d) { RES.rows = d.rows; cards(); });
     else cards();
   }
+  var FI_FILT = 'all';
+  function fiFiltHtml() {
+    var opts = [['all', 'fi_f_all'], ['act', 'fi_f_act'], ['yes', 'fi_f_yes'], ['new', 'fi_f_new']];
+    return opts.map(function (o) {
+      return '<button data-ff="' + o[0] + '" class="' + (FI_FILT === o[0] ? 'on' : '') + '">' + T(o[1]) + '</button>';
+    }).join('');
+  }
+  function renderTabs() {
+    $('fiTabs').innerHTML = RES.sum.queries.map(function (x) {
+      return '<button data-q="' + esc(x.q) + '" class="' + (x.q === RES.q ? 'on' : '') + '">' + esc(x.q) + '<small class="num">' + x.n2 + '</small></button>';
+    }).join('');
+  }
   function cards() {
     var s = RES.sum, all = $('fiAll').checked;
-    var rows = RES.rows.filter(function (r) { return all || r.score >= s.thr5; });
+    $('fiFilt').innerHTML = fiFiltHtml();
+    var rows = RES.rows.filter(function (r) {
+      var st = r.mark_st || '';
+      if (!(all || r.score >= s.thr5 || st === 'yes')) return false;
+      if (FI_FILT === 'act') return st !== 'no';
+      if (FI_FILT === 'yes') return st === 'yes';
+      if (FI_FILT === 'new') return !st;
+      return true;
+    });
     $('fiCards').innerHTML = rows.map(function (r) {
-      var t = r.text, m = r.mark, k = r.score >= s.thr2 ? 'sure' : r.score >= s.thr5 ? 'cand' : 'low', job = r.job || s.id;
-      return '<div class="find ' + k + '"><div class="h"><span class="lvl ' + k + '">' + T('lv_' + k) + '</span><span class="muted small">' + esc(r.book ? T('fi_book', r.book, r.frame) : T('fi_page', r.frame)) + (r.split ? T('fi_split') : '') + (r.trap ? T('fi_trap') : '') + '</span><span class="sp"></span>' +
+      var st = r.mark_st || '', imgKey = r.image || r.frame;
+      var t = r.text, m = r.mark, k = (st === 'yes' || r.score >= s.thr2) ? 'sure' : r.score >= s.thr5 ? 'cand' : 'low', job = r.job || s.id;
+      return '<div class="find ' + k + (st ? ' mk-' + st : '') + '" data-job="' + job + '" data-key="' + esc(imgKey) + '"><div class="h"><span class="lvl ' + k + '">' + T('lv_' + k) + '</span><span class="muted small">' + esc(r.book ? T('fi_book', r.book, r.frame) : T('fi_page', r.frame)) + (r.split ? T('fi_split') : '') + (r.trap ? T('fi_trap') : '') + '</span><span class="sp"></span>' +
+        '<button class="mk-btn yes' + (st === 'yes' ? ' on' : '') + '" data-mk="yes">✓ ' + T(st === 'yes' ? 'mk_yes_on' : 'mk_yes') + '</button>' +
+        '<button class="mk-btn no' + (st === 'no' ? ' on' : '') + '" data-mk="no">✕ ' + T('mk_no') + '</button>' +
         (r.origin ? '<button class="btn sm ghost" data-org="' + esc(r.frame) + '" data-job="' + job + '">' + T('fi_org') + '</button>' : '') +
         '<button class="btn sm" data-job="' + job + '" data-img="' + esc(r.image) + '" data-frame="' + esc(r.frame) + '">' + T('fi_open') + '</button></div>' +
         (r.crop ? '<img loading="lazy" alt="" src="/img/' + job + '/crop/' + r.crop.split('/').map(encodeURIComponent).join('/') + '">' : '') +
-        '<div class="tx">' + esc(t.slice(0, m[0])) + '<mark>' + esc(t.slice(m[0], m[1])) + '</mark>' + esc(t.slice(m[1])) + '</div></div>';
+        '<div class="tx">' + esc(t.slice(0, m[0])) + '<mark>' + esc(t.slice(m[0], m[1])) + '</mark>' + esc(t.slice(m[1])) + '</div>' +
+        '<div class="note-row"><input class="note-in" data-note="1" maxlength="300" placeholder="' + esc(T('mk_note_ph')) + '" value="' + esc(r.note || '') + '"></div></div>';
     }).join('') || '<div class="empty"><h2>' + T('fi_none_h') + '</h2><p class="lead">' + T('fi_none') + (RES.rows.length ? T('fi_weak') : '') + '</p></div>';
   }
+  $('fiFilt').onclick = function (e) { var b = e.target.closest('[data-ff]'); if (b) { FI_FILT = b.dataset.ff; cards(); } };
   $('fiTabs').onclick = function (e) { var b = e.target.closest('button'); if (b) showQuery(b.dataset.q); };
   $('fiAll').onchange = cards;
   $('fiBack').onclick = function () { show('home'); renderHome(); };
+  function findRow(job, key) {
+    return RES && RES.rows.filter(function (r) { return (r.job || RES.sum.id) === job && (r.image || r.frame) === key; })[0];
+  }
+  var VW = { job: '', img: '', prev: '', next: '' };
+  function openViewer(job, img, frameLabel) {
+    VW.job = job; VW.img = img; VW.prev = ''; VW.next = '';
+    var lbl = frameLabel || img.replace(/\.[^.]+$/, '');
+    $('vwT').textContent = T('vw_page', lbl); $('vwPos').textContent = '';
+    $('vwPrev').disabled = true; $('vwNext').disabled = true;
+    $('vwPrev').title = T('vw_prev'); $('vwNext').title = T('vw_next');
+    $('vwImg').className = ''; $('vwZoom').textContent = T('zoom');
+    $('vwImg').src = '/img/' + job + '/panel/' + encodeURIComponent(img);
+    if (!$('viewer').open) $('viewer').showModal();
+    api('/api/panels?job=' + encodeURIComponent(job) + '&image=' + encodeURIComponent(img)).then(function (d) {
+      if (VW.job !== job || VW.img !== img) return;
+      VW.prev = d.prev || ''; VW.next = d.next || '';
+      $('vwPrev').disabled = !VW.prev; $('vwNext').disabled = !VW.next;
+      $('vwPos').textContent = d.index >= 0 && d.total ? (d.index + 1) + ' / ' + d.total : '';
+    }).catch(function () {});
+  }
+  $('vwPrev').onclick = function () { if (VW.prev) openViewer(VW.job, VW.prev); };
+  $('vwNext').onclick = function () { if (VW.next) openViewer(VW.job, VW.next); };
+  document.addEventListener('keydown', function (e) {
+    if (!$('viewer').open) return;
+    if (e.key === 'ArrowLeft' && VW.prev) { e.preventDefault(); openViewer(VW.job, VW.prev); }
+    else if (e.key === 'ArrowRight' && VW.next) { e.preventDefault(); openViewer(VW.job, VW.next); }
+  });
   $('fiCards').onclick = function (e) {
+    var mk = e.target.closest('[data-mk]');
+    if (mk && RES && RES.q) {
+      var card = mk.closest('.find'), job = card.dataset.job, key = card.dataset.key, row = findRow(job, key);
+      if (!row) return;
+      var prev = row.mark_st || '', next = prev === mk.dataset.mk ? '' : mk.dataset.mk;
+      row.mark_st = next;
+      if (row.score < RES.sum.thr2) {
+        var delta = (next === 'yes' ? 1 : 0) - (prev === 'yes' ? 1 : 0);
+        if (delta) {
+          var qObj = RES.sum.queries.filter(function (x) { return x.q === RES.q; })[0];
+          if (qObj) { qObj.n2 = Math.max(0, (qObj.n2 || 0) + delta); renderTabs(); }
+        }
+      }
+      cards();
+      return api('/api/mark', { job: job, q: RES.q, image: key, status: next }).catch(oops);
+    }
     var o = e.target.closest('[data-org]');
     if (o) return api('/api/origin', { job: o.dataset.job, frame: o.dataset.org }).catch(oops);
     var b = e.target.closest('[data-img]'); if (!b) return;
-    $('vwT').textContent = T('vw_page', b.dataset.frame); $('vwImg').className = ''; $('vwZoom').textContent = T('zoom');
-    $('vwImg').src = '/img/' + b.dataset.job + '/panel/' + encodeURIComponent(b.dataset.img);
-    $('viewer').showModal();
+    openViewer(b.dataset.job, b.dataset.img, b.dataset.frame);
   };
+  $('fiCards').addEventListener('change', function (e) {
+    var inp = e.target.closest('[data-note]');
+    if (!inp || !RES || !RES.q) return;
+    var card = inp.closest('.find'), job = card.dataset.job, key = card.dataset.key, row = findRow(job, key);
+    if (!row) return;
+    row.note = inp.value.trim();
+    api('/api/mark', { job: job, q: RES.q, image: key, note: row.note }).catch(oops);
+  });
+  $('fiCards').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && e.target.matches('[data-note]')) { e.preventDefault(); e.target.blur(); }
+  });
   $('vwClose').onclick = function () { $('viewer').close(); };
   $('vwZoom').onclick = $('vwImg').onclick = function () { var z = $('vwImg').classList.toggle('zoom'); $('vwZoom').textContent = T(z ? 'unzoom' : 'zoom'); };
 
@@ -1763,7 +1881,26 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
       api('/api/quit', {}).catch(function () {}).then(function () { $('off').hidden = false; });
     });
   };
+  var REN_ID = '';
+  function saveRename() {
+    var id = REN_ID, val = $('renIn').value;
+    $('dRename').close();
+    if (!id) return;
+    api('/api/search/rename', { id: id, title: val }).then(pull).catch(oops);
+  }
+  $('renNo').onclick = function () { $('dRename').close(); };
+  $('renYes').onclick = saveRename;
+  $('renIn').onkeydown = function (e) { if (e.key === 'Enter') { e.preventDefault(); saveRename(); } };
   $('navSearches').onclick = function (e) {
+    var ren = e.target.closest('[data-sren]');
+    if (ren) {
+      e.stopPropagation();
+      REN_ID = ren.dataset.sren;
+      $('renIn').value = ren.dataset.stitle || ren.dataset.snm || '';
+      $('dRename').showModal();
+      $('renIn').focus(); $('renIn').select();
+      return;
+    }
     var del = e.target.closest('[data-sdel]');
     if (del) {
       e.stopPropagation();

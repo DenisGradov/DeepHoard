@@ -61,6 +61,7 @@ JOBS_DIR = OUT / "jobs"
 JOBS_FILE = APP / "jobs.json"
 BOOKS_DIR = OUT / "books"            # downloaded books and the pages of converted PDFs
 BOOKS_FILE = APP / "books.json"
+MARKS_FILE = APP / "marks.json"
 FS_COOKIE = APP / "fs_session.txt"   # the FamilySearch session of the person: a secret, never leaves this machine
 KEY = "film"                       # run key of every job: ASCII folder and file names whatever the film is called
 IMG = (".jpg", ".jpeg", ".png")
@@ -930,6 +931,7 @@ def saved_searches() -> list[dict]:
     for s in (SETTINGS.get("searches") or []):
         if isinstance(s, dict) and s.get("id"):
             out.append({"id": str(s["id"]),
+                        "title": str(s.get("title") or "").strip(),
                         "queries": [str(q) for q in (s.get("queries") or [])],
                         "books": [str(b) for b in (s.get("books") or [])] if "books" in s else None,
                         "created": float(s.get("created") or 0)})
@@ -1371,6 +1373,85 @@ def search_own(sid: str) -> tuple[list[dict], list[dict]]:
     return jobs, books
 
 
+def rename_search(sid: str, title: str) -> dict:
+    """Give a saved search a name of the person's own (an empty one brings back the first surname)."""
+    sid = str(sid or "").strip()
+    title = str(title or "").strip()[:60]
+    with LOCK:
+        ss = saved_searches()
+        hit = next((s for s in ss if s["id"] == sid), None)
+        if hit is None:
+            raise ValueError("Такого пошуку немає.")
+        hit["title"] = title
+        SETTINGS.set("searches", ss)
+    return {"ok": True, "title": title}
+
+
+# The person's own verdict on a find (confirmed / false) and a short note, kept apart from the run files so that a
+# re-read of the book does not lose them. Key: job | surname | page image.
+_MARKS: dict | None = None
+_MARKS_REV = 0                       # grows with every change: the cached counts of finds depend on it
+
+
+def load_marks() -> dict:
+    global _MARKS
+    if _MARKS is None:
+        try:
+            _MARKS = dict(json.loads(MARKS_FILE.read_text(encoding="utf-8")))
+        except (OSError, ValueError, TypeError):
+            _MARKS = {}
+    return _MARKS
+
+
+def mark_key(jid: str, q: str, image: str) -> str:
+    return f"{jid}|{str(q).lower()}|{image}"
+
+
+def get_mark(jid: str, q: str, image: str) -> dict:
+    m = load_marks().get(mark_key(jid, q, image))
+    return dict(m) if isinstance(m, dict) else {"status": "", "note": ""}
+
+
+def set_mark(jid: str, q: str, image: str, status: str | None = None, note: str | None = None) -> dict:
+    global _MARKS_REV
+    if not jid or not q or not image:
+        raise ValueError("Недостатньо даних для збереження статусу.")
+    if jid not in JOBS.jobs:
+        raise ValueError("Такої книги немає.")
+    with LOCK:
+        marks = load_marks()
+        k = mark_key(jid, q, image)
+        cur = dict(marks.get(k) or {})
+        if status is not None:
+            st = str(status).strip()
+            if st not in ("", "yes", "no"):
+                raise ValueError("Невідомий статус.")
+            cur["status"] = st
+        if note is not None:
+            cur["note"] = str(note).strip()[:300]
+        res = {"status": cur.get("status", ""), "note": cur.get("note", "")}
+        if res["status"] or res["note"]:
+            marks[k] = res
+        else:
+            marks.pop(k, None)
+        _MARKS_REV += 1
+        write_private(MARKS_FILE, json.dumps(marks, ensure_ascii=False))
+    return res
+
+
+def drop_marks(jid: str) -> None:
+    """Forget the marks of a deleted book."""
+    global _MARKS_REV
+    with LOCK:
+        marks = load_marks()
+        gone = [k for k in marks if k.startswith(f"{jid}|")]
+        if gone:
+            for k in gone:
+                del marks[k]
+            _MARKS_REV += 1
+            write_private(MARKS_FILE, json.dumps(marks, ensure_ascii=False))
+
+
 def delete_search(sid: str) -> dict:
     """Delete a saved search from the left menu, with the books that are in no other search (as deleting them one by
     one would: the finds go, scans downloaded by the program go, the person's own folders stay)."""
@@ -1547,6 +1628,7 @@ class Jobs:
                 del self.jobs[jid]
                 self.cache.pop(jid, None)
                 self.fcache.pop(jid, None)
+                drop_marks(jid)
                 d = (JOBS_DIR / jid).resolve()
                 if d.parent == JOBS_DIR.resolve():
                     shutil.rmtree(d, ignore_errors=True)
@@ -1768,7 +1850,7 @@ class Jobs:
         except OSError:
             return {"sure": 0, "all": 0, "by": {}}
         hit = self.fcache.get(j["id"])
-        key = (mt, tuple(j["queries"]))
+        key = (mt, tuple(j["queries"]), _MARKS_REV)
         if hit and hit[0] == key:
             return hit[1]
         try:
@@ -1808,14 +1890,40 @@ class Jobs:
         cur = {q.lower() for q in j["queries"]}
         if active_only:
             cur &= {q.lower() for q in surnames()}
+        thr5 = float(s.get("threshold_5pct", w["threshold_5pct"]))
+        thr2 = float(w["threshold_2pct"])
+        marks = load_marks()
+        yes_by_q: dict[str, set[str]] = {}
+        pref = f"{jid}|"
+        for mk_k, mk_v in marks.items():
+            if mk_k.startswith(pref) and mk_v.get("status") == "yes":
+                parts = mk_k.split("|", 2)
+                if len(parts) == 3:
+                    yes_by_q.setdefault(parts[1], set()).add(parts[2])
         for r in s.get("queries", []):
             if r["query"].lower() not in cur:        # a surname taken off the list since
                 continue
             pb = list(r.get("per_book", {}).values())
-            qs.append({"q": r["query"], "frames": sum(v["frames"] for v in pb), "n5": sum(v["above_5pct"] for v in pb),
-                       "n2": sum(v["above_2pct"] for v in pb)})
-        return {"id": jid, "name": j["name"], "queries": qs, "thr5": float(s.get("threshold_5pct", w["threshold_5pct"])),
-                "thr2": float(w["threshold_2pct"]), "note": s.get("note", "")}
+            n5 = sum(v["above_5pct"] for v in pb)
+            n2 = sum(v["above_2pct"] for v in pb)
+            y_imgs = yes_by_q.get(r["query"].lower())
+            if y_imgs:
+                try:
+                    with (d / f"{safe_name(r['query'])}.jsonl").open(encoding="utf-8") as f:
+                        for line in f:
+                            row = json.loads(line)
+                            img_k = row.get("image") or row.get("frame") or ""
+                            if img_k in y_imgs:
+                                sc = float(row.get("score", 0.0))
+                                if sc < thr2:
+                                    n2 += 1
+                                if sc < thr5:
+                                    n5 += 1
+                except (OSError, ValueError):
+                    pass
+            qs.append({"q": r["query"], "frames": sum(v["frames"] for v in pb), "n5": n5, "n2": n2})
+        return {"id": jid, "name": j["name"], "queries": qs, "thr5": thr5,
+                "thr2": thr2, "note": s.get("note", "")}
 
     def rows(self, jid: str, q: str, limit: int = 600) -> list[dict]:
         d = self.dir(self.jobs[jid])
@@ -1827,10 +1935,12 @@ class Jobs:
                     if k >= limit:
                         break
                     r = json.loads(line)
+                    mk = get_mark(jid, q, r["image"] or r["frame"])
                     out.append({"rank": k + 1, "score": r["score"], "frame": r["frame"], "image": r["image"],
                                 "origin": bool(origin(self.jobs[jid], r["frame"])),
                                 "text": r.get("text", ""), "mark": r.get("mark") or [0, 0], "form": r.get("form", ""),
                                 "split": r.get("top") == "split", "trap": bool((r.get("trap") or {}).get("demoted")),
+                                "mark_st": mk.get("status", ""), "note": mk.get("note", ""),
                                 "crop": f"{safe}_crops/{k:03d}.jpg" if (d / f"{safe}_crops" / f"{k:03d}.jpg").exists() else ""})
         except (OSError, ValueError):
             pass
@@ -1853,6 +1963,22 @@ class Jobs:
             return None
         p = (base / name).resolve()
         return p if p.parent == base.resolve() and p.suffix.lower() in IMG and p.is_file() else None
+
+    def panel_nav(self, jid: str, name: str) -> dict:
+        j = self.jobs.get(jid)
+        if not j:
+            raise ValueError("Такої книги немає.")
+        base = Path(j["pages"]) if j.get("cut") else self.dir(j) / "panels" / KEY
+        files = sorted(images_in(base), key=lambda s: [int(p) if p.isdigit() else p.lower() for p in re.split(r"(\d+)", s)])
+        if not files:
+            return {"index": -1, "total": 0, "current": name, "prev": "", "next": ""}
+        try:
+            idx = files.index(name)
+        except ValueError:
+            idx = -1
+        return {"index": idx, "total": len(files), "current": name,
+                "prev": files[idx - 1] if idx > 0 else "",
+                "next": files[idx + 1] if 0 <= idx < len(files) - 1 else ""}
 
 
 JOBS: Jobs
@@ -2330,7 +2456,8 @@ def searches_state() -> list[dict]:
             busy += sum(1 for b in BOOKS.items.values() if b["id"] not in has_job and b["id"] in sb
                         and b["status"] in ("running", "stopping", "queued"))
             own = search_own(s["id"])
-            res.append({"id": s["id"], "name": s["queries"][0] if s["queries"] else "", "queries": s["queries"],
+            res.append({"id": s["id"], "title": s.get("title") or "",
+                        "name": s.get("title") or (s["queries"][0] if s["queries"] else ""), "queries": s["queries"],
                         "sure": sum(v[0] for v in sf.values()), "paused": paused, "busy": busy,
                         "own": len(own[0]) + len(own[1])})
     return res
@@ -2378,10 +2505,11 @@ def export_all() -> Path:
             continue
         for q in sm["queries"]:
             for r in JOBS.rows(j["id"], q["q"], 1000):
-                if r["score"] < sm["thr5"]:
-                    break
+                if r["score"] < sm["thr5"] and r.get("mark_st") != "yes":
+                    continue
                 page = JOBS.image(j["id"], "panel", r["image"])
-                rows.append([cell(j["name"]), cell(q["q"]), "упевнено" if r["score"] >= sm["thr2"] else "можливо", f"{r['score']:.3f}",
+                lvl = "упевнено" if (r.get("mark_st") == "yes" or r["score"] >= sm["thr2"]) else "можливо"
+                rows.append([cell(j["name"]), cell(q["q"]), lvl, f"{r['score']:.3f}",
                              cell(r["frame"]), cell(r["text"]), str(page or "")])
     try:
         with _WRITE:
@@ -2560,7 +2688,7 @@ def mcp_call(name: str, a: dict) -> object:
         rows = []
         for r in finds_all(str(a["surname"]), int(a.get("limit") or 30)):
             page = JOBS.image(r["job"], "panel", r["image"])
-            rows.append({"level": "sure" if r["score"] >= sm["thr2"] else "maybe" if r["score"] >= sm["thr5"] else "weak",
+            rows.append({"level": "sure" if (r.get("mark_st") == "yes" or r["score"] >= sm["thr2"]) else "maybe" if r["score"] >= sm["thr5"] else "weak",
                          "score": round(r["score"], 3), "book": r["book"], "id": r["job"], "frame": r["frame"], "read_as": r["text"],
                          "crop_file": str(JOBS.dir(JOBS.jobs[r["job"]]) / r["crop"]) if r["crop"] else "", "page_file": str(page or ""),
                          "original_url": origin(JOBS.jobs[r["job"]], r["frame"])})
@@ -2579,7 +2707,7 @@ def mcp_call(name: str, a: dict) -> object:
         rows = []
         for r in JOBS.rows(jid, str(a["surname"]), int(a.get("limit") or 30)):
             page = JOBS.image(jid, "panel", r["image"])
-            rows.append({"rank": r["rank"], "level": "sure" if r["score"] >= sm["thr2"] else "maybe" if r["score"] >= sm["thr5"] else "weak",
+            rows.append({"rank": r["rank"], "level": "sure" if (r.get("mark_st") == "yes" or r["score"] >= sm["thr2"]) else "maybe" if r["score"] >= sm["thr5"] else "weak",
                          "score": round(r["score"], 3), "frame": r["frame"], "read_as": r["text"],
                          "crop_file": str(d / r["crop"]) if r["crop"] else "", "page_file": str(page or ""),
                          "original_url": origin(JOBS.jobs[jid], r["frame"])})
@@ -3062,6 +3190,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.js(ls(q.get("path", "")))
             if u.path == "/api/finds":
                 return self.js({"rows": finds_all(q["q"])} if "q" in q else finds_all())
+            if u.path == "/api/panels":
+                return self.js(JOBS.panel_nav(q.get("job", ""), q.get("image", "")))
             if u.path == "/api/results":
                 if q.get("job") not in JOBS.jobs:
                     return self.js({"error": "Такого пошуку немає."}, 404)
@@ -3128,8 +3258,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self.js(select_search(str(d.get("id") or "")))
             if self.path == "/api/search/resume":
                 return self.js(resume_active_search())
+            if self.path == "/api/search/rename":
+                return self.js(rename_search(str(d.get("id") or ""), str(d.get("title") or "")))
             if self.path == "/api/search/delete":
                 return self.js(delete_search(str(d.get("id") or "")))
+            if self.path == "/api/mark":
+                return self.js(set_mark(str(d.get("job") or ""), str(d.get("q") or ""), str(d.get("image") or ""),
+                                        d.get("status") if "status" in d else None,
+                                        d.get("note") if "note" in d else None))
             if self.path == "/api/clean":
                 return self.js({"ok": clean_book(str(d.get("id")))})
             if self.path == "/api/update/check":

@@ -277,7 +277,8 @@ send that text.
 - Myroslav Holyak ([vbhjckfd](https://github.com/vbhjckfd)): the Apple Silicon (MPS) port, the Makefile, the start
   without a window for an agent.
 - Kostiantyn Shchypanov ([sh_kostya_v](https://www.threads.com/@sh_kostya_v)): the saved searches in the left
-  menu (idea and code), the ideas of New search and of the Check folders button.
+  menu, marks and notes on finds, paging through sheets, names for searches (ideas and code); the ideas of New
+  search and of the Check folders button.
 - [petro-kiuppier](https://github.com/petro-kiuppier): found and fixed the FamilySearch download failure (error 302).
 - Dariia Vozna ([dariia_vozna](https://www.threads.com/@dariia_vozna)): the patch that the surnames for a single
   book grew from.

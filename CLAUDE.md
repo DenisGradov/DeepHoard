@@ -14,11 +14,13 @@ non-programmers. Full developer docs: [docs/developers.md](docs/developers.md).
 - `deephoard/credits.json`: the Thanks tab. People first, most important first; then projects.
 - `CHANGELOG.md`: read by the program. `install.ps1`, `install.sh`, `start.*`, `update.bat`: installers and launchers.
 - Results and settings: `<out>/app/` (`settings.json`, `jobs.json`), `<out>` is `output/` or `DEEPHOARD_OUT`.
+- `<out>/app/marks.json`: the person's verdict on a find (`yes` / `no`) and a note, key `job|surname|page image`
+  (`set_mark`). A confirmed find counts as sure everywhere (page, table of finds, agents); a deleted book drops its marks.
 
 ## Surnames: how the pieces fit
 
 - Searches: Home (`SETTINGS["home_queries"]`, `["home_books"]`) and the saved ones (`SETTINGS["searches"]`:
-  `[{id, queries, books, created}]`, shown in the left menu). `books` holds job ids and download ids; a book may be in
+  `[{id, title, queries, books, created}]`; `title` is the person's own name for it, empty = the first surname, shown in the left menu). `books` holds job ids and download ids; a book may be in
   several searches. `SETTINGS["active_search"]` is only the search SHOWN ('' = Home): `surnames()`, `found()`,
   `/api/state` `queue` are of that search. The queue itself is one for all searches: switching the view or pressing
   "New search" must never stop or pause a book. Home turns into a saved search only by "New search".

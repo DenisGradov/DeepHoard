@@ -6,6 +6,22 @@ The program shows when a new version is out and installs it only when you press 
 <!-- The program reads this file: the points under "## <version>" are shown in the update offer (the first four),
      Ukrainian first, the ones after "### English" in English. Keep each point one short line. -->
 
+## 2.3
+
+- Знахідку можна позначити: «Підтвердити» або «Хибне», додати коротку нотатку і відфільтрувати список.
+- Підтверджена знахідка стає «упевнено» і потрапляє в лічильники й таблицю знахідок.
+- У перегляді сторінки є стрілки ← і →: зручно дочитати запис на сусідньому аркуші.
+- Збережений пошук можна перейменувати (олівець ✎ у лівому меню).
+- У налаштуваннях можна вибрати тему: як у системі, світла або темна.
+
+### English
+
+- A find can be marked: Confirm or False, with a short note, and the list can be filtered by the marks.
+- A confirmed find becomes "sure" and is counted in the totals and in the table of finds.
+- The page view has ← and → arrows: handy for reading a record that continues on the next sheet.
+- A saved search can be renamed (the pencil ✎ in the left menu).
+- The settings offer a theme: as in the system, light or dark.
+
 ## 2.2
 
 - «Новий пошук» зберігає попередній пошук разом із книгами в лівому меню: до нього можна повернутися одним натиском.
