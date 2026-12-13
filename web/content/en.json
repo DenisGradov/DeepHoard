@@ -385,9 +385,9 @@
   "gate": {
     "h2": "This is the web version of DeepHoard",
     "p": [
-      "DeepHoard finds your ancestors' surnames in scans of handwritten parish registers. The web version works in a browser tab and computes on the graphics card of your own computer.",
+      "DeepHoard finds your ancestors' surnames in scans of handwritten parish registers. The web version works right in a browser tab.",
       "<strong>In a browser the search is slower than in the program.</strong> If you have many books, install the program: it is free and open source.",
-      "There is no sign-in and there are no accounts. The surnames, the settings and the finds are kept only in your browser, on your computer."
+      "No sign-in. The scans, the surnames and the finds stay on your computer."
     ],
     "install": "Install the program",
     "github": "The code on GitHub",
@@ -400,7 +400,7 @@
     "ok_nogpu": "This browser has WebGPU.",
     "no": "This browser has no WebGPU. A recent Chrome or Edge on a computer with a graphics card will do.",
     "nojs": "The check and the web version itself need JavaScript.",
-    "note": "If an integrated graphics card is named here while you have a separate one, set the browser to “High performance” in Windows: Settings – Display – Graphics."
+    "note": "If an integrated graphics card is named here while you have a separate one, set the browser to “High performance” in Windows: Settings - Display - Graphics."
   },
   "agents": {
     "nav": "For AI agents",
@@ -488,7 +488,7 @@
   },
   "app": {
     "h2_models": "1. Models",
-    "models_p": "To search, the browser downloads the models once. They stay in the browser: the next time nothing is downloaded.",
+    "models_p": "The browser downloads the search models once and keeps them.",
     "set_legend": "Model set",
     "set_exact": "Exact",
     "set_exact_p": "The default. For a graphics card with 6 GB of memory or more.",
@@ -512,12 +512,12 @@
     "models_ready": "The models are ready: the {set} set, {size}.",
     "h2_search": "2. Search",
     "sn_label": "Who are we looking for",
-    "sn_hint": "One or more surnames, separated by commas or new lines. In Cyrillic, in the masculine form: the feminine form and the cases are found by themselves.",
+    "sn_hint": "Separated by commas or new lines. In Cyrillic, in the masculine form: the cases and the feminine form are found automatically.",
     "sn_ph": "Іваненко, Шевченко, Петренко",
     "scans_label": "Scans",
     "pick": "Choose a folder",
     "drop": "or drop a folder here",
-    "scans_hint": "JPEG, PNG, WebP; TIFF if your browser opens it. This version does not read PDF: the program does.",
+    "scans_hint": "JPEG, PNG or WebP images.",
     "private": "The files never leave your computer: only this tab reads them.",
     "picked": "{book}: {n} images.",
     "picked_done": " Already read before: {n}.",

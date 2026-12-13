@@ -99,7 +99,7 @@ python -m venv .venv-rfdetr
 .venv-rfdetr\Scripts\pip install -r requirements-rfdetr.txt
 ```
 
-(У Linux замість `Scripts\` - `bin/`.) Python середовища RF-DETR пошук бере з `.venv-rfdetr` у теці репозиторію
+(У Linux замість `Scripts\` - `bin/`.) Python середовища RF-DETR пошук бере з `.venv-rfdetr` у папці репозиторію
 або з `DEEPHOARD_RFDETR_PYTHON`.
 
 ### Моделі
@@ -113,7 +113,7 @@ python -m venv .venv-rfdetr
 | Модель | Де очікується | Розмір |
 |---|---|---|
 | CTC-читач `achimrabus/crnn-ctc-russian` (`best_model.pt` разом із таблицею `idx2char`) | `models/crnn_ctc_russian/best_model.pt` (`DEEPHOARD_CRNN`) | 43 МБ |
-| Модель e10, злита тека Hugging Face (`config.json`, `generation_config.json`, `model.safetensors`, `processor_config.json`, `tokenizer.json`, `tokenizer_config.json`) | `models/e10/` (`DEEPHOARD_E10`) | 2,4 ГБ |
+| Модель e10, злита папка Hugging Face (`config.json`, `generation_config.json`, `model.safetensors`, `processor_config.json`, `tokenizer.json`, `tokenizer_config.json`) | `models/e10/` (`DEEPHOARD_E10`) | 2,4 ГБ |
 | Модель рядків RF-DETR (`checkpoint_best_total.pth`) | кеш Hugging Face, `models--Kansallisarkisto--rfdetr-textline-textregion-detection-2xl` (`DEEPHOARD_RFDETR_CKPT`) | 155 МБ |
 
 ### Дані в репозиторії
@@ -129,7 +129,7 @@ python -m venv .venv-rfdetr
 Програма відкривається у власному вікні: у Windows і Linux через Edge, Chrome або Chromium (якщо їх немає, як сторінка
 у звичайному браузері, http://localhost:8770/, лише на цьому комп'ютері), у macOS через системний WebKit. Закрили
 вікно: програма зупинилась. На комп'ютері без екрана (сервер) програма друкує адресу і те, як відкрити її через
-SSH-тунель. Сторінка відповідає лише вікну, яке відкрила сама програма (ключ лежить у теці програми), тож інший
+SSH-тунель. Сторінка відповідає лише вікну, яке відкрила сама програма (ключ лежить у папці програми), тож інший
 користувач цього ж комп'ютера нею не скористається. Перевірено на Windows 11, macOS (Apple Silicon) та Ubuntu 26.04.
 Усередині:
 
@@ -145,7 +145,7 @@ SSH-тунель. Сторінка відповідає лише вікну, я�
   завантаження зупиняється після першої відмови сайту. Правила FamilySearch забороняють автоматичне завантаження:
   програма попереджає про ризик для акаунта і без згоди не починає. Книги лежать у `output/books/`;
 - **один список книг:** прізвища вписуються один раз і діють для всіх книг. Книгу додають кнопкою «Додати книги»:
-  тека на комп'ютері (зображення або PDF; сторінки, зняті по одній, читаються цілими), посилання Вікісховища або
+  папка на комп'ютері (зображення або PDF; сторінки, зняті по одній, читаються цілими), посилання Вікісховища або
   плівка FamilySearch. Завантажена книга сама стає в чергу на пошук. Чергу можна перетягувати, книги зупиняти й
   продовжувати; нове прізвище дошукується у вже готових книгах без повторної розмітки рядків. Сторінка показує
   етап, залишок часу і має регулятор потужності. Усі знахідки пишуться в `output/finds.csv`;
@@ -196,13 +196,13 @@ make report Q=Иванов PAGES=~/films/004001234/frames     # лише пер�
 make scan-list; make scan; make panel; make power LEVEL=half
 ```
 
-Без `BOXES` пошук спершу шукає рядки. Назва плівки - `NAME`, інакше тека над `frames/`. Для CUDA на Linux
+Без `BOXES` пошук спершу шукає рядки. Назва плівки - `NAME`, інакше папка над `frames/`. Для CUDA на Linux
 передайте індекс колес PyTorch: `make setup TORCH_INDEX=https://download.pytorch.org/whl/cu128`.
 
-Усі команди виконуються з теки репозиторію python-ом основного середовища (`.venv-htr\Scripts\python.exe -X utf8 ...`).
+Усі команди виконуються з папки репозиторію python-ом основного середовища (`.venv-htr\Scripts\python.exe -X utf8 ...`).
 `-X utf8` у Windows важливий: прізвища кирилицею.
 
-**Одне прізвище, тека цілих кадрів** (розрізає на півсторінки, запускає RF-DETR, шукає):
+**Одне прізвище, папка цілих кадрів** (розрізає на півсторінки, запускає RF-DETR, шукає):
 
 ```
 python -X utf8 -m deephoard.search --q Иванов --pages D:\films\004001234\frames --segmenter rfdetr --name 004001234
@@ -211,13 +211,13 @@ python -X utf8 -m deephoard.search --q Иванов --pages D:\films\004001234\f
 **Список прізвищ**, півсторінки і рамки рядків уже є:
 
 ```
-python -X utf8 -m deephoard.search --queries examples\queries.txt --pages <тека півсторінок> --boxes <boxes.jsonl> --name "Моя плівка"
+python -X utf8 -m deephoard.search --queries examples\queries.txt --pages <папка півсторінок> --boxes <boxes.jsonl> --name "Моя плівка"
 ```
 
 Формат рамок рядків (один рядок файлу на зображення): `{"image": "<кадр>_L.jpg", "lines": [{"bbox": [x0, y0, x1, y1]}]}`.
 Півсторінки називаються `<кадр>_L.jpg` / `<кадр>_R.jpg`; назва кадру - ім'я файлу кадру плівки без розширення.
 
-Інші корисні параметри: `--tag <назва>` зберігає прогін в окремій теці (новий тег - коли змінюєте параметри),
+Інші корисні параметри: `--tag <назва>` зберігає прогін в окремій папці (новий тег - коли змінюєте параметри),
 `--report-only` перебудовує звіти зі збережених прогонів, `--alt-margin 3` - обережне налаштування v4,
 `--no-bind` - поведінка v3, `--no-split` вимикає пошук слів із переносом, `--books all` шукає по всіх плівках
 із `books.json` (`DEEPHOARD_BOOKS`; див. `examples/books.json`).
@@ -236,7 +236,7 @@ python -X utf8 -m deephoard.search --queries examples\queries.txt --pages <те�
 кожного прогону `<прізвище>.suggested.json` перелічує часті машинні прочитання серед найкращих знахідок, які не
 є формами запиту: кандидатів у пастки, яких має підтвердити людина.
 
-**Сканування всієї бібліотеки.** Тека бібліотеки (`DEEPHOARD_LIBRARY` або `--library`) містить
+**Сканування всієї бібліотеки.** Папка бібліотеки (`DEEPHOARD_LIBRARY` або `--library`) містить
 `films/<плівка>/frames/*.jpg`, `films/<плівка>/status.json` (`{"frames": {"done": n, "total": n}}`) і, за
 бажанням, `films.json` (`[{"dgs": номер плівки, "title": ..., "priority": ...}]`). Прізвища - у
 `scan_queries.txt`, а якщо якесь прізвище треба шукати лише на деяких плівках - `scan_scope.json` (див.
@@ -248,7 +248,7 @@ python -X utf8 -m deephoard.scan_all           # плівка за плівко�
 python -X utf8 -m deephoard.scope <плівка>     # які прізвища шукаються на плівці
 ```
 
-**Панель і регулятор потужності.** `python -X utf8 -m deephoard.scan_panel` записує `panel.html` у теку
+**Панель і регулятор потужності.** `python -X utf8 -m deephoard.scan_panel` записує `panel.html` у папку
 бібліотеки і віддає її за адресою http://localhost:8768/ (лише 127.0.0.1). Панель показує хід, швидкість і свіжі
 знахідки; її кнопки (пауза / тихо / половина / максимум) задають рівень потужності, якого запущене сканування
 дотримується після кожного кадру: `half` чекає стільки ж, скільки тривав кадр, `low` - учетверо довше, `pause`

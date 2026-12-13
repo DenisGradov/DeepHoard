@@ -697,7 +697,7 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     su_here: ['Програма лежить тут:', 'The program is here:', 'Het programma staat hier:'],
     su_free: ['Вільно {0} ГБ, потрібно {1} ГБ.', '{0} GB free, {1} GB needed.', '{0} GB vrij, {1} GB nodig.'],
     su_low: ['<b>Мало місця.</b> Звільніть на цьому диску ще {0} ГБ.', '<b>Not enough space.</b> Free {0} GB more on this disk.', '<b>Te weinig ruimte.</b> Maak op deze schijf nog {0} GB vrij.'],
-    su_low_at: ['<b>Мало місця на іншому диску.</b> Частина завантаженого лягає сюди: {1}. Звільніть на цьому диску ще {0} ГБ.', '<b>Not enough space on another disk.</b> Part of the download goes here: {1}. Free {0} GB more on that disk.', '<b>Te weinig ruimte op een andere schijf.</b> Een deel van de download komt hier: {1}. Maak op die schijf nog {0} GB vrij.'],
+    su_low_at: ['<b>Мало місця на іншому диску.</b> Частина завантаженого лягає сюди: {1}. Звільніть на тому диску ще {0} ГБ.', '<b>Not enough space on another disk.</b> Part of the download goes here: {1}. Free {0} GB more on that disk.', '<b>Te weinig ruimte op een andere schijf.</b> Een deel van de download komt hier: {1}. Maak op die schijf nog {0} GB vrij.'],
     su_low2: ['Спершу звільніть місце на диску.', 'Free some disk space first.', 'Maak eerst schijfruimte vrij.'],
     st_uv: ['Встановлювач', 'Installer', 'Installatieprogramma'],
     st_main: ['Основні компоненти', 'Main components', 'Hoofdonderdelen'],
@@ -960,7 +960,10 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     [/^Спершу зупиніть.*/, 'Stop it first.'], [/^Відеокарту NVIDIA не знайдено\.$/, 'No NVIDIA graphics card was found.'], [/^Позначте хоча б один файл\.$/, 'Tick at least one file.'], [/^Для входу потрібен браузер.*/, 'Signing in needs the Chrome or Edge browser. Install one of them and try again.'],
     [/^Такої книги немає\.$/, 'No such book.'], [/^Недостатньо даних для збереження статусу\.$/, 'Not enough data to save the mark.'], [/^Невідомий статус\.$/, 'Unknown mark.'], [/^Ця копія зроблена через git.*/, 'This copy was made with git: update it with git pull.'], [/^Програма працює в Docker.*/, 'The program runs in Docker: update the image (docker pull).'],
     [/^У вас уже остання версія \((.*)\)\.$/, 'You already have the latest version ($1).'], [/^Оновлення вже триває\.$/, 'An update is already running.'], [/^Триває встановлення.*/, 'The installation is running. Wait until it ends.'],
-    [/^В архіві немає номера версії\.$/, 'The update archive has no version number.'], [/^В архіві є файл з недозволеним ім'ям: /, 'The update archive holds a file with a name that is not allowed: '], [/^В архіві .*/, 'The update archive is not a DeepHoard archive.']];
+    [/^В архіві немає номера версії\.$/, 'The update archive has no version number.'], [/^В архіві є файл з недозволеним ім'ям: /, 'The update archive holds a file with a name that is not allowed: '], [/^В архіві .*/, 'The update archive is not a DeepHoard archive.'],
+    [/^Забагато прізвищ: не більше 300\.$/, 'Too many surnames: no more than 300.'], [/^Такого пошуку немає\.$/, 'No such search.'], [/^Такого завантаження немає\.$/, 'No such download.'], [/^Невідома дія\.$/, 'Unknown action.'],
+    [/^Позначте, що ви розумієте ризик.*/, 'Tick that you understand the risk for your account.'], [/^Кадри мають бути в межах від 1 до (\d+)\.$/, 'Frames must be between 1 and $1.'], [/^Немає доступу до папки: /, 'No access to the folder: '],
+    [/^Оновлення беремо лише з https-адреси\.$/, 'Updates are taken only from an https address.'], [/^Архів оновлення завеликий\.$/, 'The update archive is too large.'], [/^Для цього кадру немає посилання на оригінал\.$/, 'This frame has no link to the original.']];
 
   
   var LANGS = ['uk', 'en', 'nl'], LOC = ['uk-UA', 'en-US', 'nl-NL'];

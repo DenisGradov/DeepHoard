@@ -18,11 +18,15 @@ written. Everything runs on your own computer, free of charge, with no cloud and
 No programming is needed: the program installs with one line or one archive and opens as an ordinary window. And if
 you have an AI agent (Claude, Codex and others), you can hand the whole job to it.
 
+**New: the web version.** You can try the search without installing anything, right in the browser:
+**[deephoard.org](https://deephoard.org/en/)**. More: [Web version](#web-version).
+
 ## Contents
 
 **For everyone**
 
 - [What it can do](#what-it-can-do)
+- [Web version](#web-version)
 - [Install](#install)
   - [Windows](#windows)
   - [Mac with an Apple chip](#mac-with-an-apple-chip)
@@ -58,6 +62,19 @@ you have an AI agent (Claude, Codex and others), you can hand the whole job to i
 - Languages: Ukrainian, English, Dutch.
 
 It is a search, not a transcription: a find is a candidate that has to be checked by eye on the image.
+
+## Web version
+
+On **[deephoard.org](https://deephoard.org/en/)** the same search runs in a browser tab: nothing to install. Type
+the surnames, choose a folder of scans and press "Start the search".
+
+- It needs a recent Chrome or Edge on a computer with a graphics card (WebGPU). It does not work on a phone.
+- Before the first search the browser downloads the models once: 2.0 GB in the exact set or 0.8 GB in the compact one.
+- The scans, the surnames and the finds stay on your computer: the site does not receive them.
+- The finds can be saved as a table.
+
+The web version is simplified. It reads only a folder of images (JPEG, PNG, WebP) and is slower than the program.
+PDF files, books by link from Wikimedia Commons, FamilySearch films and a queue of many books are in the program only.
 
 ## Install
 

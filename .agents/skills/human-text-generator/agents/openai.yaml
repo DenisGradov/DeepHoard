@@ -1,0 +1,4 @@
+interface:
+  display_name: "Human Text Generator"
+  short_description: "Draft and review natural, consistent product text"
+  default_prompt: "Use $human-text-generator to improve these strings while preserving their meaning and the project's voice."

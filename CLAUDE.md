@@ -62,6 +62,26 @@ non-programmers. Full developer docs: [docs/developers.md](docs/developers.md).
 - The working copy uses CRLF for most files; keep each file's line endings when editing with a script.
 - Commit only when the owner asks; push only on his explicit word.
 
+## Writing texts (program and site)
+
+Before writing or changing any text a person reads (`L` and `ERR_EN` in `page.html`, error messages in `app.py`,
+`web/content/*.json`, READMEs, `CHANGELOG.md`), read these three:
+
+- the skill Human Text Generator: `.agents/skills/human-text-generator/SKILL.md` and its `references/style.md`
+  (installed by its `install.py`; update with `install.py --update`, do not edit the copy by hand);
+- the project profile: `.human-text-generator.json` (Ukrainian, address «ви», voice, preferred words);
+- the writing guide: [docs/writing-style.md](docs/writing-style.md) (decisions, word list, good examples, open
+  inconsistencies).
+
+Check finished strings locally from the repository root, with the batch file kept outside the repository:
+
+```
+python .agents/skills/human-text-generator/scripts/check_copy.py <strings.json>
+```
+
+Exit 0 still needs a reading in context with the heading and buttons. A dash is only the ASCII hyphen `-`.
+A review or a draft goes to the chat; texts in the program and on the site change only when the owner asks.
+
 ## Testing without the GPU
 
 Run a scratch copy on another port; it does not touch the real results:
