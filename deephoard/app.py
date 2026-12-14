@@ -2656,24 +2656,57 @@ def cell(v) -> str:
     return "'" + v if v[:1] in ("=", "+", "-", "@", "\t", "\r") else v
 
 
+def page_files(j: dict) -> tuple[str, dict[str, str]]:
+    """The folder of a book's page images, resolved, and their names (the key in lower case on Windows): one look at
+    the folder instead of two resolve() and an is_file() for every line of the table. The full path, as JOBS.image()
+    gives it, is os.path.join(folder, name)."""
+    base = Path(j["pages"]) if j.get("cut") else JOBS.dir(j) / "panels" / KEY
+    try:
+        root = str(base.resolve())
+        names = [e.name for e in os.scandir(base) if e.is_file()]
+    except OSError:
+        return "", {}
+    return root, {(n.lower() if WIN else n): n for n in names if os.path.splitext(n)[1].lower() in IMG}
+
+
 def export_all() -> Path:
     """All finds above the lower threshold as one table (opens in Excel); rewritten after every finished book."""
     rows = []
     with LOCK:
         jobs = sorted(JOBS.jobs.values(), key=lambda j: j.get("order", 0))
+        yes: dict[tuple[str, str], set[str]] = {}     # confirmed finds go in whatever their score
+        for k, v in load_marks().items():
+            if isinstance(v, dict) and v.get("status") == "yes":
+                jid, q, img = (k.split("|", 2) + ["", ""])[:3]
+                yes.setdefault((jid, q), set()).add(img)
     for j in jobs:
         try:
             sm = JOBS.summary(j["id"], active_only=False)
         except (OSError, ValueError, KeyError, TypeError):
             continue
+        (root, pages), d = page_files(j), JOBS.dir(j)
         for q in sm["queries"]:
-            for r in JOBS.rows(j["id"], q["q"], 1000):
-                if r["score"] < sm["thr5"] and r.get("mark_st") != "yes":
-                    continue
-                page = JOBS.image(j["id"], "panel", r["image"])
-                lvl = "упевнено" if (r.get("mark_st") == "yes" or r["score"] >= sm["thr2"]) else "можливо"
-                rows.append([cell(j["name"]), cell(q["q"]), lvl, f"{r['score']:.3f}",
-                             cell(r["frame"]), cell(r["text"]), str(page or "")])
+            y = yes.get((j["id"], q["q"].lower()), set())
+            try:                                      # the lines are best first: read until the lower threshold
+                with (d / f"{safe_name(q['q'])}.jsonl").open(encoding="utf-8") as f:
+                    for k, line in enumerate(f):
+                        if k >= 1000:
+                            break
+                        r = json.loads(line)
+                        ok = (r["image"] or r["frame"]) in y
+                        if r["score"] < sm["thr5"] and not ok:
+                            if not y:
+                                break
+                            continue
+                        name = str(r["image"] or "")
+                        bad = "/" in name or "\\" in name or ".." in name
+                        page = "" if bad else pages.get(name.lower() if WIN else name, "")
+                        page = os.path.join(root, page) if page else ""
+                        lvl = "упевнено" if (ok or r["score"] >= sm["thr2"]) else "можливо"
+                        rows.append([cell(j["name"]), cell(q["q"]), lvl, f"{r['score']:.3f}",
+                                     cell(r["frame"]), cell(r.get("text", "")), page])
+            except (OSError, ValueError):
+                pass
     try:
         with _WRITE:
             OUT.mkdir(parents=True, exist_ok=True)
