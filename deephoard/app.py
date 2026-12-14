@@ -2536,9 +2536,21 @@ def book_folder(title: str) -> str:
     return name if len(name) <= 60 else name[:52] + "_" + hashlib.sha1(title.encode("utf-8")).hexdigest()[:7]
 
 
+class Wake:
+    """One event for each download loop: set() wakes them all, each loop waits for and clears its own."""
+
+    def __init__(self, lanes):
+        self.ev = {lane: threading.Event() for lane in lanes}
+
+    def set(self) -> None:
+        for e in self.ev.values():
+            e.set()
+
+
 class Books:
-    """The "download a book" page: files of Wikimedia Commons and films of FamilySearch, fetched one after another
-    into <out>/books/<book>/ (a PDF is laid out into pages there). The list is kept in <out>/app/books.json."""
+    """The "download a book" page: files of Wikimedia Commons and films of FamilySearch, one book at a time per site
+    (the two sites download side by side), into <out>/books/<book>/ (a PDF is laid out into pages there). The list is
+    kept in <out>/app/books.json."""
 
     def __init__(self):
         self.items: dict[str, dict] = {}
@@ -2551,16 +2563,22 @@ class Books:
                 b["status"] = "queued" if b["status"] == "running" else "stopped"
         for k, b in enumerate(sorted(self.items.values(), key=lambda b: b.get("created", 0))):
             b.setdefault("order", 100000 + k)
-        self.proc: subprocess.Popen | None = None
-        self.cur: str | None = None
+        # one download per site at a time; procs: the child of a download (only a PDF being laid out has one)
+        self.procs: dict[str, subprocess.Popen | None] = {"fs": None, "wiki": None}
         self.listing: dict[str, dict] = {}       # file url -> file, of the links checked in this session
         self.films: dict[str, list] = {}         # film -> image ids, of the films checked in this session
         try:
             self.cookie = FS_COOKIE.read_text(encoding="utf-8").strip()
         except OSError:
             self.cookie = ""
-        self.wake = threading.Event()
-        threading.Thread(target=self.loop, daemon=True).start()
+        self.wake = Wake(("fs", "wiki"))
+        self.dls: dict = {}                      # book id -> (key, deque of (time, done)) for the time left
+        for lane in ("fs", "wiki"):              # FamilySearch and Wikimedia are different sites: they download side by side
+            threading.Thread(target=self.loop, args=(lane,), daemon=True).start()
+
+    @staticmethod
+    def lane(b: dict) -> str:
+        return "fs" if b.get("kind") == "fs" else "wiki"
 
     def save(self) -> None:
         APP.mkdir(parents=True, exist_ok=True)
@@ -2569,8 +2587,6 @@ class Books:
         replace(tmp, BOOKS_FILE)
 
     # FamilySearch session: the person signs in in their own browser and pastes the session here (fs_paste)
-    dl: deque = deque()
-    dl_key = None
 
     def fs_state(self) -> str:
         return "in" if self.cookie else "out"
@@ -2699,8 +2715,9 @@ class Books:
                 b.pop("paused_by_switch", None)
                 if b["status"] == "running":
                     b["status"] = "stopping"
-                    if self.proc:
-                        threading.Thread(target=kill_tree, args=(self.proc,), daemon=True).start()
+                    pr = self.procs[self.lane(b)]
+                    if pr:
+                        threading.Thread(target=kill_tree, args=(pr,), daemon=True).start()
                 elif b["status"] == "queued":
                     b["status"] = "stopped"
             elif action == "run":
@@ -2726,12 +2743,12 @@ class Books:
             if self.items.get(b["id"]) is not b or b["status"] != "queued":
                 return                                    # deleted or stopped in the meantime
             b.update(status="running", error="", stage="download")
-            self.cur = b["id"]
+            lane = self.lane(b)
             self.save()
 
         def hold(pr: subprocess.Popen) -> None:           # a stop pressed while the child was being started kills it
             with LOCK:
-                self.proc = pr
+                self.procs[lane] = pr
                 if stopped():
                     threading.Thread(target=kill_tree, args=(pr,), daemon=True).start()
         try:
@@ -2784,15 +2801,17 @@ class Books:
                 except Exception as e:  # noqa: BLE001
                     status, err = "error", str(e) or type(e).__name__
             b.update(status=status, error=err)
-            self.proc, self.cur = None, None
+            self.procs[lane] = None
+            self.dls.pop(b["id"], None)
             self.save()
 
-    def loop(self) -> None:
+    def loop(self, lane: str) -> None:
         while True:
-            self.wake.wait(timeout=3)
-            self.wake.clear()
+            self.wake.ev[lane].wait(timeout=3)
+            self.wake.ev[lane].clear()
             with LOCK:
-                todo = sorted((b for b in self.items.values() if b["status"] == "queued"), key=lambda b: b.get("order", 0))
+                todo = sorted((b for b in self.items.values() if b["status"] == "queued" and self.lane(b) == lane),
+                              key=lambda b: b.get("order", 0))
             if todo and todo[0]["id"] in self.items:
                 try:
                     self.run_one(todo[0])
@@ -2800,9 +2819,10 @@ class Books:
                     with LOCK:
                         stop = todo[0]["status"] in ("stopping", "stopped")
                         todo[0].update(status="stopped" if stop else "error", error="" if stop else str(e) or type(e).__name__)
-                        self.proc, self.cur = None, None
+                        self.procs[lane] = None
+                        self.dls.pop(todo[0]["id"], None)
                     time.sleep(3)
-                self.wake.set()
+                self.wake.ev[lane].set()
 
     def entry(self, b: dict) -> dict:
         x = {k: b.get(k) for k in ("id", "kind", "name", "status", "error", "order")}
@@ -2810,15 +2830,16 @@ class Books:
         if b.get("stage") == "pdf" and b["status"] != "done":
             d["done"], d["total"] = pdf_progress(Path(b["dir"]))
         if b["status"] == "running" and d["total"]:           # time left: the speed of the last two minutes
-            now, key = time.time(), (b["id"], d["stage"], d["unit"])
-            if self.dl_key != key:
-                self.dl_key = key
-                self.dl.clear()
-            if not self.dl or self.dl[-1][1] != d["done"] or now - self.dl[-1][0] >= 2:
-                self.dl.append((now, d["done"] or 0))
-            while now - self.dl[0][0] > 120:
-                self.dl.popleft()
-            t0, n0 = self.dl[0]
+            now, key = time.time(), (d["stage"], d["unit"])
+            k, dl = self.dls.get(b["id"], (None, None))
+            if k != key or dl is None:
+                dl = deque()
+                self.dls[b["id"]] = (key, dl)
+            if not dl or dl[-1][1] != d["done"] or now - dl[-1][0] >= 2:
+                dl.append((now, d["done"] or 0))
+            while now - dl[0][0] > 120:
+                dl.popleft()
+            t0, n0 = dl[0]
             if now - t0 >= 8 and (d["done"] or 0) > n0:
                 d["eta_s"] = round((d["total"] - d["done"]) * (now - t0) / (d["done"] - n0))
         x.update(phase="download", download=d, path=b["dir"], skip=skipped(b), queries=wanted(b), can_clean=False)
@@ -4114,7 +4135,7 @@ def relaunch(args: list[str]) -> None:
 
 
 def stop_all() -> None:
-    for p in (JOBS.proc if "JOBS" in globals() else None, BOOKS.proc if "BOOKS" in globals() else None, INSTALL.proc,
+    for p in (JOBS.proc if "JOBS" in globals() else None, *(BOOKS.procs.values() if "BOOKS" in globals() else ()), INSTALL.proc,
               DEVICE.proc):
         if p is not None:
             kill_tree(p)
