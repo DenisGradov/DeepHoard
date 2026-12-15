@@ -8,6 +8,8 @@ foldings of the other languages, deephoard/langs.py).
 """
 from __future__ import annotations
 
+import os
+
 import torch
 
 from . import langs
@@ -38,15 +40,19 @@ def viterbi_lines(Z, ext_list, C, dev):
         for j, c in enumerate(e):
             idx[k, j, :len(c)] = torch.tensor(c)
             skip[k, j] = j >= 2 and c != [0] and c != e[j - 2]
+    emit, inv = emissions(Zp, idx, dev)
     idx, skip, last = idx.to(dev), skip.to(dev), last.to(dev)
-    flat = idx.view(-1)
     delta = torch.full((L, Kk, S), NEG, device=dev)
     start = torch.zeros((L, Kk, S), dtype=torch.long, device=dev)
     end = torch.full((L, Kk), NEG, device=dev)
     end_t0 = torch.zeros((L, Kk), dtype=torch.long, device=dev)
     end_t1 = torch.zeros((L, Kk), dtype=torch.long, device=dev)
     g = last.view(1, Kk, 1).expand(L, Kk, 1)
-    for t in range(T):
+    tt = torch.zeros(1, dtype=torch.long, device=dev)          # the frame t, kept on the device and stepped there
+
+    def step():
+        """One frame of the Viterbi; writes the new state over the old one in place (fixed addresses, so that a CUDA
+        graph of it can be replayed) and moves tt to the next frame."""
         stay, st_stay = delta, start
         mv = torch.full_like(delta, NEG)
         mv[:, :, 1:] = delta[:, :, :-1]
@@ -63,12 +69,62 @@ def viterbi_lines(Z, ext_list, C, dev):
         st_new = stc.gather(-1, arg.unsqueeze(-1)).squeeze(-1)
         fresh = best[:, :, 0] < 0.0
         best[:, :, 0] = torch.where(fresh, torch.zeros_like(best[:, :, 0]), best[:, :, 0])
-        st_new[:, :, 0] = torch.where(fresh, torch.full_like(st_new[:, :, 0], t), st_new[:, :, 0])
-        delta = best + Zp[:, t][:, flat].view(L, Kk, S, A).max(-1).values
-        start = st_new
-        fin = delta.gather(2, g).squeeze(2)
+        st_new[:, :, 0] = torch.where(fresh, tt.expand(L, Kk), st_new[:, :, 0])
+        new = best + emit.index_select(1, tt).squeeze(1)[:, inv].view(L, Kk, S)
+        fin = new.gather(2, g).squeeze(2)
         better = fin > end
-        end = torch.where(better, fin, end)
-        end_t0 = torch.where(better, start.gather(2, g).squeeze(2), end_t0)
-        end_t1 = torch.where(better, torch.full_like(end_t1, t), end_t1)
+        end_t0.copy_(torch.where(better, st_new.gather(2, g).squeeze(2), end_t0))
+        end_t1.copy_(torch.where(better, tt.expand(L, Kk), end_t1))
+        end.copy_(torch.where(better, fin, end))
+        delta.copy_(new)
+        start.copy_(st_new)
+        tt.add_(1)
+
+    run_steps(step, T, dev, tt)
     return end, end_t0, end_t1
+
+
+def emissions(Zp, idx, dev):
+    """The letter of a state allows a few classes (folded case, е/ѣ, и/і/ї ...); the keywords share few distinct sets
+    of them. The best class of each distinct set is taken for all frames at once, so a frame step only picks its
+    column: the same max over the same numbers as per keyword and state, without the K x S x A gather every step.
+    Zp: L x T x (C + 1), idx: K x S x A class ids (padded with the NEG column). -> (L x T x U, K*S index into U)."""
+    L, T, _ = Zp.shape
+    Kk, S, A = idx.shape
+    sets, inv = torch.unique(idx.view(Kk * S, A), dim=0, return_inverse=True)
+    sets, inv = sets.to(dev), inv.to(dev)
+    U = sets.shape[0]
+    blk = max(1, min(T, (64 << 20) // max(1, L * U * A)))         # frames per block: about 256 MB of floats
+    emit = torch.empty((L, T, U), dtype=Zp.dtype, device=dev)
+    for t0 in range(0, T, blk):
+        emit[:, t0:t0 + blk] = Zp[:, t0:t0 + blk][:, :, sets.view(-1)].view(L, -1, U, A).max(-1).values
+    return emit, inv
+
+
+def run_steps(step, T, dev, tt):
+    """Run step() T times; step works in place on fixed tensors and moves the frame counter tt (on dev) by one.
+    A frame step is ~35 tiny GPU operations: launching them, not computing them, is what takes the time (1.3 ms a
+    frame whatever the number of lines). On CUDA the step is recorded once as a graph and replayed for the other
+    frames: the same kernels on the same numbers, one launch a frame. Elsewhere, or if recording fails, step by step."""
+    if T > 1 and torch.device(dev).type == "cuda" and not os.environ.get("DEEPHOARD_NO_CUDA_GRAPH"):
+        side = torch.cuda.Stream()
+        side.wait_stream(torch.cuda.current_stream())
+        with torch.cuda.stream(side):
+            step()                                             # frame 0, also the warm-up the recording needs
+        torch.cuda.current_stream().wait_stream(side)
+        try:
+            graph = torch.cuda.CUDAGraph()
+            with torch.cuda.graph(graph):
+                step()                                         # recorded, not run
+        except RuntimeError:
+            graph = None
+        if graph is not None:
+            for _ in range(1, T):
+                graph.replay()
+            return
+        tt.fill_(1)
+        rest = range(1, T)
+    else:
+        rest = range(T)
+    for _ in rest:
+        step()
