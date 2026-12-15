@@ -29,6 +29,10 @@ environment.
     DEEPHOARD_POWER_FILE    power level written by the scan panel         default <out>/scan_power.json
     DEEPHOARD_EXTRA_RUNS    more run folders for the panel and scan_all   default none (os.pathsep-separated)
     DEEPHOARD_GIVEN_NAMES   optional JSON list of given names, used only by --new-forms (lite set)
+    DEEPHOARD_KRAKEN_PYTHON python of the Kraken environment (pl reader)  default <repo>/.venv-kraken/(Scripts|bin)/python
+    DEEPHOARD_KRAKEN_PL     Kraken reader for --lang pl                   default <models>/kraken/McCATMuS_nfd_nofix_V1.mlmodel
+    DEEPHOARD_VERIFIER_PL   recogniser (TrOCR folder) for --lang pl       default <models>/verifier-pl
+    DEEPHOARD_WEIGHTS_PL    logistic weights and thresholds for pl        default <repo>/data/weights_pl.json
     DEEPHOARD_DEVICE        compute device: gpu / cuda / mps / cpu                 default gpu (CUDA, else Apple MPS;
                             never the CPU unless asked for: see deephoard/device.py)
 """
@@ -74,6 +78,11 @@ SCOPE = _p("DEEPHOARD_SCOPE", REPO / "scan_scope.json")
 POWER_FILE = _p("DEEPHOARD_POWER_FILE", OUT / "scan_power.json")
 GIVEN_NAMES = _p("DEEPHOARD_GIVEN_NAMES", REPO / "data" / "given_names.json")
 EXTRA_RUNS = [Path(x).expanduser() for x in os.environ.get("DEEPHOARD_EXTRA_RUNS", "").split(os.pathsep) if x.strip()]
+
+KRAKEN_PYTHON = _p("DEEPHOARD_KRAKEN_PYTHON", _venv_python(REPO / ".venv-kraken"))
+KRAKEN_PL = _p("DEEPHOARD_KRAKEN_PL", MODELS / "kraken" / "McCATMuS_nfd_nofix_V1.mlmodel")
+VERIFIER_PL = _p("DEEPHOARD_VERIFIER_PL", MODELS / "verifier-pl")
+WEIGHTS_PL = _p("DEEPHOARD_WEIGHTS_PL", REPO / "data" / "weights_pl.json")
 
 DEVICE = (os.environ.get("DEEPHOARD_DEVICE") or "gpu").strip().lower()
 

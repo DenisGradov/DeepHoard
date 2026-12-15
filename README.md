@@ -44,6 +44,7 @@
 - [Результати на тестах](#результати-на-тестах)
 - [Швидкість](#швидкість)
 - [Командний рядок](#командний-рядок)
+- [Польські й латинські записи](#польські-й-латинські-записи)
 - [Повна документація](docs/developers.uk.md)
 
 ## Що вона вміє
@@ -262,6 +263,13 @@ docker run --rm -v deephoard:/deephoard -v /шлях/до/сканів:/scans -v
 `summary.txt`. Список прізвищ із файлу, власний сегментатор рядків, `make`, сканування цілої бібліотеки, ваги
 моделей і де їх узяти вручну, як навчали і що не спрацювало: [docs/developers.uk.md](docs/developers.uk.md).
 
+### Польські й латинські записи
+
+Метричні книги й документи Галичини, Буковини та всієї Австро-Угорщини часто написані польською або латиною. Для
+них є `--lang pl` (польський і латинський скоропис): той самий пошук, але з читачем Kraken і великою польською
+моделлю. Поки що лише з командного рядка. Встановлення, моделі й результати на тестах:
+[docs/languages.uk.md](docs/languages.uk.md).
+
 ## Автор
 
 Денис Градов, [Telegram](https://t.me/Stenford). Питання, помилки, побажання: туди або в
@@ -278,7 +286,12 @@ docker run --rm -v deephoard:/deephoard -v /шлях/до/сканів:/scans -v
   [polyscriptor](https://github.com/achimrabus/polyscriptor) (MIT), визначення CRNN з якого копіює
   `deephoard/crnn_model.py`; архітектура - Puigcerver (2017).
 - [RF-DETR](https://github.com/roboflow/rf-detr) від Roboflow (Apache 2.0).
-- [Kraken](https://kraken.re) (Apache-2.0), сегментатор рядків на ранніх етапах проєкту.
+- [Kraken](https://kraken.re) (Apache-2.0), сегментатор рядків на ранніх етапах проєкту; тепер і читач для
+  `--lang pl`.
+- Alix Chagué: модель Kraken [McCATMuS](https://doi.org/10.5281/zenodo.13788177) для латинського письма
+  XVI-XXI ст. (CC BY 4.0).
+- [meldynamics](https://huggingface.co/meldynamics/polish-metrical-htr-experimental): модель читання польських
+  метричних книг (Apache-2.0).
 - Набір рядків YeniseiGovReports-HWR, використаний у донавчанні.
 - Волонтерський індекс [FamilySearch](https://www.familysearch.org) - джерело всієї навчальної розмітки і
   тестової істини.
@@ -290,6 +303,7 @@ docker run --rm -v deephoard:/deephoard -v /шлях/до/сканів:/scans -v
 - [petro-kiuppier](https://github.com/petro-kiuppier): знайшов і виправив збій завантаження з FamilySearch (помилка 302).
 - Дарія Возна ([dariia_vozna](https://www.threads.com/@dariia_vozna)): патч, з якого виросли прізвища для окремої
   книги.
+- [kshchuk](https://github.com/kshchuk): пошук у польських і латинських записах (`--lang pl`).
 - Повний список є і в самій програмі, на вкладці «Подяки».
 - Ідеї під час розробки обговорювалися з кількома ШІ-асистентами.
 

@@ -5,6 +5,11 @@
     python -m deephoard.search --queries examples/queries.txt --pages <panels dir> --boxes <boxes.jsonl>
     python -m deephoard.search --q Иванов                     # every film of books.json whose pages exist
     python -m deephoard.search --queries q.txt --report-only  # rebuild the HTML/jsonl pages from saved runs
+    python -m deephoard.search --lang pl --q Kowalczuk --pages <panels dir> --segmenter rfdetr   # Polish / Latin cursive
+
+Languages (--lang, deephoard/langs.py): ru (default) is the search described below. pl uses a Kraken CTC model as
+the small reader (run first in the Kraken environment, deephoard/kraken_post.py) and a Polish TrOCR as the large
+recogniser; the record binding (v4) is Russian-only. Models: tools/get_lang_models.py.
 
 How a page (= film frame, both half-pages) is scored for a surname (v3 part):
   1. every line of the frame (line boxes from --boxes / books.json, or found by RF-DETR) is read by the small CTC
@@ -53,7 +58,7 @@ import torch
 from PIL import Image, ImageDraw
 
 from . import bind_post as BP
-from . import config
+from . import config, langs
 from . import power as SP
 from . import v3core as V
 from .crnn_model import CRNN
@@ -73,6 +78,9 @@ FL = -60.0
 NOTE = ("These are candidates to check on the image, not established facts. The model gets surnames wrong: on three "
         "test films at the \"5 % false alarms\" threshold it finds about three quarters of the surnames of the FamilySearch index, "
         "and each find below the threshold is more often false than true. Read the crop, not the machine text under it.")
+NOTE_OTHER = ("These are candidates to check on the image, not established facts. The model gets surnames wrong; how often "
+              "at each threshold is measured in docs/languages.md. Read the crop, not the machine text under it.")
+THR_SRC = "fitted on three test films"
 
 
 def sync():
@@ -125,6 +133,44 @@ def frames_from_boxes(boxes: Path) -> dict[str, list[tuple[str, list]]]:
     return dict(sorted(by.items()))
 
 
+def prepare_post(post_dir: Path, pages_dir: Path, panels: list[tuple[str, list]]):
+    """CPU, Kraken reader: load the panels and the per-line posteriors that kraken_post.py left in post_dir (same
+    lines, same order as prepare). arrs are T x C log posteriors; sx puts frame t at x = x0 - 8 + t * 8 * sx."""
+    from .kraken_post import npz_name
+    pages, arrs, meta = {}, [], []
+    for image, bboxes in panels:
+        p = pages_dir / image
+        f = post_dir / npz_name(image)
+        if not p.exists() or not f.exists():
+            continue
+        pages[image] = Image.open(p).convert("L")
+        d = np.load(f)
+        kept = [bb for bb in bboxes if not (bb[2] - bb[0] < 60 or bb[3] - bb[1] < 4)]
+        if [list(map(int, b)) for b in d["bboxes"]] != kept:
+            sys.exit(f"the Kraken posteriors of {image} were made for other line boxes: delete {f} and run again")
+        for j, bb in enumerate(kept):
+            lp = d[f"l{j}"].astype(np.float32)
+            arrs.append(lp)
+            meta.append({"image": image, "bbox": bb, "sx": float(d["w"][j]) / (8.0 * lp.shape[0])})
+    return pages, arrs, meta
+
+
+def kraken_posteriors(lang: "langs.Lang", key: str, pages_dir: Path, boxes: Path, out_root: Path) -> Path:
+    """Run the language's Kraken reader over a book (in the Kraken environment, resumable) -> its posteriors folder."""
+    model = lang.kraken_model
+    if not model or not model.exists():
+        sys.exit(f"Kraken reader for --lang {lang.code} not found: {model} (python tools/get_lang_models.py {lang.code})")
+    py = config.KRAKEN_PYTHON
+    if not py.exists():
+        sys.exit(f"python of the Kraken environment not found: {py} (see requirements-kraken.txt; or set DEEPHOARD_KRAKEN_PYTHON)")
+    post = out_root / "kraken_post" / safe_name(model.stem) / key
+    dev = {"cuda": "cuda:0", "mps": "cpu"}.get(DEVICE, "cpu")  # Kraken on MPS is slower than on the CPU
+    cmd = [str(py), "-X", "utf8", str(PKG / "kraken_post.py"), "--model", str(model), "--pages", str(pages_dir),
+           "--boxes", str(boxes), "--out", str(post), "--device", dev]
+    subprocess.run(cmd, check=True)
+    return post
+
+
 def prepare(pages_dir: Path, panels: list[tuple[str, list]]):
     """CPU: load the panels, crop and resize every line to 128 px high for the CRNN."""
     pages, arrs, meta = {}, [], []
@@ -151,23 +197,35 @@ def prepare(pages_dir: Path, panels: list[tuple[str, list]]):
 class FastSearch:
     def __init__(self, max_frac: float = 0.45, crnn_batch: int = 32, kw_chunk: int = 1536,
                  new_forms: bool = False, split: bool = True, profiles: dict | None = None,
-                 bind: bool = True, alt_margin: float = 2.0, order: str = "auto", alt_gen: str = "old"):
-        if not CRNN_CKPT.exists():
+                 bind: bool = True, alt_margin: float = 2.0, order: str = "auto", alt_gen: str = "old",
+                 lang: "langs.Lang | None" = None, post_root: Path | None = None):
+        self.lang = lang or langs.ACTIVE
+        self.kraken = self.lang.reader == "kraken"
+        if not self.kraken and not CRNN_CKPT.exists():
             sys.exit(f"CTC reader not found: {CRNN_CKPT} (set DEEPHOARD_CRNN or put best_model.pt there)")
+        bind = bind and self.lang.bind
         self.bind, self.alt_margin, self.order, self.alt_gen = bind, alt_margin, order, alt_gen
+        self.post_dir = None  # the current book's Kraken posteriors (set by main before run_book)
         self.prm = BP.load_params() if bind else None
         self._lps = None
         from .engine import Engine  # e10 with bf16 weights; sets the per-process GPU memory fraction
-        self.eng = Engine(max_frac=max_frac, dec_batch=192, need_mib=3000)
+        self.eng = Engine(model_path=self.lang.verifier, max_frac=max_frac, dec_batch=192, need_mib=3000)
         self.new_forms, self.split = new_forms, split
         self.profiles = profiles or {}  # sn -> profile dict
-        ck = torch.load(CRNN_CKPT, map_location="cpu", weights_only=False)
-        self.i2c = {int(k): v for k, v in ck["idx2char"].items()}
-        self.c2i = {v: k for k, v in self.i2c.items()}
-        self.C = len(self.i2c) if max(self.i2c) + 1 == len(self.i2c) else max(self.i2c) + 1
-        self.crnn = CRNN(num_classes=ck["model_state_dict"]["fc.weight"].shape[0])
-        self.crnn.load_state_dict(ck["model_state_dict"])
-        self.crnn = self.crnn.to(DEVICE).eval()
+        if self.kraken:
+            codec = json.loads((post_root / "codec.json").read_text(encoding="utf-8"))
+            self.i2c = dict(enumerate(codec))
+            self.c2i = {c: i for i, c in self.i2c.items() if c}
+            self.C = len(codec)
+            self.crnn = None
+        else:
+            ck = torch.load(CRNN_CKPT, map_location="cpu", weights_only=False)
+            self.i2c = {int(k): v for k, v in ck["idx2char"].items()}
+            self.c2i = {v: k for k, v in self.i2c.items()}
+            self.C = len(self.i2c) if max(self.i2c) + 1 == len(self.i2c) else max(self.i2c) + 1
+            self.crnn = CRNN(num_classes=ck["model_state_dict"]["fc.weight"].shape[0])
+            self.crnn.load_state_dict(ck["model_state_dict"])
+            self.crnn = self.crnn.to(DEVICE).eval()
         self.crnn_batch = crnn_batch
         self.kw_chunk = kw_chunk
         w = json.loads(WEIGHTS.read_text(encoding="utf-8"))
@@ -184,8 +242,15 @@ class FastSearch:
         self._traps: dict[str, list] = {}
         self.T = defaultdict(float)
         self.N = defaultdict(int)
-        with torch.no_grad():
-            self.crnn(torch.zeros(1, 1, 128, 512, device=DEVICE))
+        if self.crnn is not None:
+            with torch.no_grad():
+                self.crnn(torch.zeros(1, 1, 128, 512, device=DEVICE))
+
+    def prepare(self, pages_dir: Path, panels):
+        """CPU part of a frame: line crops for the CRNN, or the Kraken posteriors of the current book."""
+        if self.kraken:
+            return prepare_post(self.post_dir, pages_dir, panels)
+        return prepare(pages_dir, panels)
 
     def forms(self, sn):
         if sn not in self._forms:
@@ -198,7 +263,14 @@ class FastSearch:
         out = []
         for sn in sns:
             if sn not in self._kw:
-                self._kw[sn] = [(sn, f, e) for f in self.forms(sn) for e in [V.ext_of(f, self.c2i)] if e]
+                fs_ = self.forms(sn)
+                if self.lang.code != "ru":
+                    # The keyword pass has a free end: a form scores at least as well as any form that extends it
+                    # (Kowalczuk >= Kowalczukowa: the extension's path cut after "k" leaves its last frames free), and a
+                    # tie keeps the earlier, shorter form. So the extensions never win: leave them out of the pass.
+                    # Same results, far fewer keywords for Polish case endings.
+                    fs_ = [f for f in fs_ if not any(g != f and f.startswith(g) for g in fs_)]
+                self._kw[sn] = [(sn, f, e) for f in fs_ for e in [V.ext_of(f, self.c2i)] if e]
             out += self._kw[sn]
         return out
 
@@ -206,6 +278,13 @@ class FastSearch:
     def crnn_pass(self, arrs):
         """-> Z (L x T x C on GPU, frames normalised by their best class, NEG padding), lengths."""
         L = len(arrs)
+        if self.kraken:  # posteriors read beforehand by the Kraken reader
+            lens = [a.shape[0] for a in arrs]
+            Z = torch.full((L, max(lens), arrs[0].shape[1]), NEG)
+            for i, a in enumerate(arrs):
+                t = torch.from_numpy(a)
+                Z[i, :lens[i]] = t - t.max(-1).values[:, None]
+            return Z.to(DEVICE), lens
         order = sorted(range(L), key=lambda i: arrs[i].shape[1])
         res = [None] * L
         for b in range(0, L, self.crnn_batch):
@@ -493,13 +572,13 @@ def run_book(fs: FastSearch, key: str, pages_dir: Path, frames: dict, sns: list[
             futs = {}
             look = 8
             for j in range(min(look, len(todo))):
-                futs[j] = ex.submit(prepare, pages_dir, frames[todo[j][0]])
+                futs[j] = ex.submit(fs.prepare, pages_dir, frames[todo[j][0]])
             for j, (fr, q) in enumerate(todo):
                 tw = time.time()
                 pages, arrs, meta = futs.pop(j).result()
                 t_cpu += time.time() - tw  # time the GPU waited for CPU crops
                 if j + look < len(todo):
-                    futs[j + look] = ex.submit(prepare, pages_dir, frames[todo[j + look][0]])
+                    futs[j + look] = ex.submit(fs.prepare, pages_dir, frames[todo[j + look][0]])
                 recs = recs_by.get(fr, []) if recs_by else []
                 res = fs.run_frame(pages, arrs, meta, q, keep_lp=bool(recs_by))
                 if recs_by:
@@ -597,7 +676,7 @@ def write_query(q: str, sn: str, books: list[dict], runs: dict, thr5: float, thr
         box = (max(0, x0 - 60), max(0, y0 - int(0.8 * h)), min(im.width, x1 + 60), min(im.height, y1 + int(0.8 * h)))
         c = im.crop(box)
         d = ImageDraw.Draw(c)
-        sx0, sx1 = r["span_x"]
+        sx0, sx1 = sorted(r["span_x"])
         d.rectangle((sx0 - box[0], y0 - box[1] - 4, sx1 - box[0], y1 - box[1] + 4), outline=(220, 40, 40), width=2)
         c.save(cdir / f"{k:03d}.jpg", quality=85)
         r["crop"] = str(cdir / f"{k:03d}.jpg")
@@ -632,7 +711,7 @@ def write_query(q: str, sn: str, books: list[dict], runs: dict, thr5: float, thr
 <h1>Quick search: {html.escape(q)}</h1>
 <p class="warn"><b>{NOTE}</b></p>
 <p>One card = one film frame (both halves of the spread): the best line of the frame for this surname. The red box is where the small model
-sees the surname. The number is the frame score; threshold "5 % false alarms" = {thr5:.2f}, "2 % false alarms" = {thr2:.2f} (fitted on three test films).
+sees the surname. The number is the frame score; threshold "5 % false alarms" = {thr5:.2f}, "2 % false alarms" = {thr2:.2f} ({THR_SRC}).
 Showing the best {min(top, len(rows))} of {len(rows)} frames. The link opens the image file of the half-spread.</p>
 <ul>{summary}</ul>
 {"".join(cards)}</html>"""
@@ -672,6 +751,9 @@ def main():
     global OUT, RUNS
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--q", action="append", default=[], help="a surname (repeatable)")
+    ap.add_argument("--lang", choices=tuple(langs.LANGS), default="ru",
+                    help="script and language of the books: ru (default) Russian church cursive, pl Polish / Latin "
+                         "cursive (see deephoard/langs.py)")
     ap.add_argument("--queries", type=Path, help="file with one surname per line (# comments)")
     ap.add_argument("--books", default="all", help="'all' or comma-separated book keys (film numbers) from books.json")
     ap.add_argument("--pages", type=Path, help="explicit folder of panel/frame images instead of books.json")
@@ -702,6 +784,11 @@ def main():
                     help="lines per CTC-reader batch (masked convolutions + packed BiLSTM: same output as one line at a time)")
     ap.add_argument("--suggest-top", type=int, default=100, help="top hits used for <query>.suggested.json")
     a = ap.parse_args()
+    global WEIGHTS, NOTE, THR_SRC
+    lang = langs.activate(a.lang)
+    WEIGHTS = lang.weights
+    if lang.code != "ru":
+        NOTE, THR_SRC = NOTE_OTHER, f"set on the --lang {lang.code} tests, docs/languages.md"
     if a.out:
         OUT = a.out
         RUNS = OUT / "runs"
@@ -710,10 +797,14 @@ def main():
         qs += [x.strip() for x in a.queries.read_text(encoding="utf-8-sig").splitlines() if x.strip() and not x.startswith("#")]
     if not qs:
         ap.error("give --q or --queries")
-    sns = {q: nrm(q) for q in qs}
+    sns = {q: (nrm(q) if lang.code == "ru" else lang.nrm(q)) for q in qs}
+    if any(not sn for sn in sns.values()):
+        ap.error(f"a surname has no letters of --lang {lang.code}: {[q for q, sn in sns.items() if not sn]}")
     # fail before the long line detection, not after it
-    if not a.report_only and not config.E10.exists():
+    if not a.report_only and lang.code == "ru" and not config.E10.exists():
         sys.exit(f"recogniser not found: {config.E10}\nthe e10 weights are not public: ask the author in Telegram (https://t.me/Stenford), then put the model folder there or set DEEPHOARD_E10")
+    if not a.report_only and lang.code != "ru" and not (lang.verifier and lang.verifier.exists()):
+        sys.exit(f"recogniser for --lang {lang.code} not found: {lang.verifier} (python tools/get_lang_models.py {lang.code})")
     if a.pages:
         boxes = a.boxes
         if a.segmenter == "rfdetr":
@@ -749,6 +840,12 @@ def main():
                   "name": a.name or a.pages.name, "pages_dir": a.pages.resolve(), "boxes": Path(boxes)}]
     else:
         books = load_books(a.books)
+    post_root = None
+    if lang.reader == "kraken" and not a.report_only:
+        base_out = OUT
+        for b in books:
+            b["post_dir"] = kraken_posteriors(lang, b["key"], b["pages_dir"], b["boxes"], base_out)
+        post_root = books[0]["post_dir"].parent if books else None
     if a.tag:
         OUT = OUT / safe_name(a.tag)
         RUNS = OUT / "runs"
@@ -761,14 +858,16 @@ def main():
         print(f"profile {sn}: variants {pr['variants']}, traps {len(pr['traps'])}, threshold {pr['threshold']}, mode {pr['trap_mode']}", flush=True)
     (OUT / "options.json").write_text(json.dumps({"new_forms": a.new_forms and not a.no_new_forms, "split": not a.no_split,
                                                   "bind": not a.no_bind, "alt_margin": a.alt_margin, "order": a.order, "alt_gen": a.alt_gen,
-                                                  "profiles": profiles, "weights": WEIGHTS.name},
+                                                  "profiles": profiles, "weights": WEIGHTS.name, "lang": lang.code},
                                                  ensure_ascii=False, indent=1), encoding="utf-8")
     timings = []
     fs = None
     if not a.report_only:
         fs = FastSearch(max_frac=a.max_frac, crnn_batch=a.crnn_batch, new_forms=a.new_forms and not a.no_new_forms, split=not a.no_split, profiles=profiles,
-                        bind=not a.no_bind, alt_margin=a.alt_margin, order=a.order, alt_gen=a.alt_gen)
+                        bind=not a.no_bind, alt_margin=a.alt_margin, order=a.order, alt_gen=a.alt_gen,
+                        lang=lang, post_root=post_root)
         for b in books:
+            fs.post_dir = b.get("post_dir")
             frames = frames_from_boxes(b["boxes"])
             timings.append(run_book(fs, b["key"], b["pages_dir"], frames, sorted(set(sns.values())), b["name"]))
     runs = {b["key"]: load_run(b["key"]) for b in books}
