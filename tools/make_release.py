@@ -51,7 +51,11 @@ def main() -> None:
         z = zipfile.ZipFile(io.BytesIO(data))
         uv_bytes = z.read(next(n for n in z.namelist() if n.endswith("uv.exe")))
     out = subprocess.check_output(["git", "ls-files", "-co", "--exclude-standard", "-z"], cwd=REPO)
-    files = [f for f in out.decode("utf-8").split("\0") if f and not f.startswith(("tools/", "web/", ".git"))]
+    need = "tools/get_lang_models.py"                 # the install button of the Polish and Latin tab runs it
+    files = [f for f in out.decode("utf-8").split("\0")
+             if f and (f == need or not f.startswith(("tools/", "web/", ".git")))]
+    if need not in files:
+        raise SystemExit(f"{need} is missing: the Polish and Latin tab could not be installed from this archive")
     a.out.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(a.out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         z.writestr("DeepHoard/DeepHoard.bat", LAUNCHER)

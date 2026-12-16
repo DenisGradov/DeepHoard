@@ -52,6 +52,7 @@ jobs:
           Expand-Archive dist/DeepHoard-windows.zip -DestinationPath $env:RUNNER_TEMP
           $app = Join-Path $env:RUNNER_TEMP "DeepHoard/app"
           if (-not (Test-Path "$app/bin/uv.exe")) { throw "uv.exe is not in the archive" }
+          if (-not (Test-Path "$app/tools/get_lang_models.py")) { throw "the installer of the Polish and Latin models is not in the archive" }
           $p = Start-Process -FilePath "$app/start.bat" -ArgumentList "--no-browser","--port","8770" -WorkingDirectory $app -PassThru
           $ok = $false
           foreach ($i in 1..60) { try { Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8770/api/ping | Out-Null; $ok = $true; break } catch { Start-Sleep 2 } }

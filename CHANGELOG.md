@@ -6,6 +6,14 @@ The program shows when a new version is out and installs it only when you press 
 <!-- The program reads this file: the points under "## <version>" are shown in the update offer (the first four),
      Ukrainian first, the ones after "### English" in English. Keep each point one short line. -->
 
+## 2.4.1
+
+- Виправлено: кнопка «Встановити» на вкладці «Польські й латинські» працює (була помилка з кодом 2).
+
+### English
+
+- Fixed: the Install button on the Polish and Latin tab works (it stopped with code 2).
+
 ## 2.4
 
 - Нова вкладка «Польські й латинські»: пошук прізвищ у книгах, написаних польською або латиною.
