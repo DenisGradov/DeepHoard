@@ -757,6 +757,61 @@ INSTALL = Installer()
 DEVICE = Device()
 
 
+class LatinSetup:
+    """The search in Polish and Latin books (search.py --lang pl): can it run on this computer, is it installed, and
+    its own install button. It needs only its own models (tools/get_lang_models.py)."""
+
+    def __init__(self):
+        self.status = "idle"                 # idle / running / done / error
+        self.error = ""
+
+    @staticmethod
+    def have() -> dict:
+        ver = config.VERIFIER_PL
+        return {"reader": config.KRAKEN_PL.exists(),
+                "verifier": (ver / "model.safetensors").exists() and (ver / "merged_from.json").exists()}
+
+    def blocked(self) -> str:
+        """Why it cannot run here at all ('' = it can): PyTorch has no build for a Mac with an Intel chip."""
+        return "intel" if sys.platform == "darwin" and not mac_arm() else ""
+
+    def ready(self) -> bool:
+        return all(self.have().values())
+
+    def state(self) -> dict:
+        return {"blocked": self.blocked(), "ready": self.ready(), "status": self.status, "error": self.error,
+                "line": INSTALL.log[-1] if self.status == "running" and INSTALL.log else ""}
+
+    def start(self) -> None:
+        with LOCK:
+            if self.status == "running":
+                return
+            if self.blocked():
+                raise ValueError("Пошук у польських і латинських книгах на цьому комп'ютері не працює.")
+            if INSTALL.status == "running":
+                raise ValueError("Триває встановлення. Дочекайтеся, доки воно закінчиться.")
+            if not main_python().exists():
+                raise ValueError("Спершу встановіть програму на вкладці «Головна».")
+            if JOBS.running:                 # joining the model needs several GB of memory
+                raise ValueError("Спершу зупиніть пошук.")
+            self.status, self.error = "running", ""
+        threading.Thread(target=self.work, daemon=True).start()
+
+    def work(self) -> None:
+        try:
+            INSTALL.run([main_python(), "-X", "utf8", REPO / "tools" / "get_lang_models.py", "pl"])
+            if not self.ready():
+                raise RuntimeError("після встановлення бракує файлів")
+            self.status = "done"
+        except Exception as e:  # noqa: BLE001  (shown on the page)
+            self.error, self.status = str(e) or type(e).__name__, "error"
+            INSTALL.say(f"ПОМИЛКА: {e}")
+        JOBS.wake.set()
+
+
+LATIN_SETUP = LatinSetup()
+
+
 # ---------------------------------------------------------------- power
 
 HEADLESS = sys.platform.startswith("linux") and not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
@@ -910,9 +965,18 @@ def parse_queries(text: str) -> list[str]:
     return out
 
 
-def bad_query(q: str) -> str:
+LATIN = "latin"                       # the id of the tab with Polish and Latin books: a search of its own
+LATIN_LETTERS = "a-ząćęłńóśźżäöüéáíúůčšřž"     # the same as of pl in langs.py and badQuery in page.html
+
+
+def bad_query(q: str, latin: bool = False) -> str:
     """Why this is not a surname the search can take ('' = fine). The page checks the same before sending."""
-    if re.search(r"[A-Za-z]", q):
+    if latin:
+        if re.search(r"\s", q):
+            return f"«{q}»: лише прізвище, одним словом, без імені."
+        if not re.fullmatch(f"[{LATIN_LETTERS}-]+", q.lower()):
+            return f"«{q}»: на цій вкладці прізвище пишуть латинкою, лише літери та дефіс."
+    elif re.search(r"[A-Za-z]", q):
         return f"«{q}»: латинські літери. Книги писані кирилицею, впишіть прізвище кирилицею."
     if re.search(r"\s", q):
         return f"«{q}»: лише прізвище, одним словом, без імені та по батькові."
@@ -941,6 +1005,8 @@ def saved_searches() -> list[dict]:
 def active_search_id() -> str:
     """Id of the active saved search, or '' when on the main Home search."""
     sid = str(SETTINGS.get("active_search") or "")
+    if sid == LATIN:
+        return sid
     if sid and any(s["id"] == sid for s in saved_searches()):
         return sid
     return ""
@@ -958,9 +1024,19 @@ def home_books() -> list[str]:
     return [str(b) for b in (SETTINGS.get("home_books") or [])]
 
 
+def latin_books() -> list[str]:
+    return [str(b) for b in (SETTINGS.get("latin_books") or [])]
+
+
+def latin_queries() -> list[str]:
+    return [str(q) for q in (SETTINGS.get("latin_queries") or [])]
+
+
 def books_of(sid: str) -> list[str]:
     if not sid:
         return home_books()
+    if sid == LATIN:
+        return latin_books()
     for s in saved_searches():
         if s["id"] == sid:
             return list(s["books"] or [])
@@ -975,7 +1051,10 @@ def attach_book(iid: str, sid: str | None = None) -> None:
     """Attach a job/book id to the given search (or the active search if sid is None)."""
     with LOCK:
         target = active_search_id() if sid is None else str(sid or "")
-        if target:
+        if target == LATIN:
+            if iid not in latin_books():
+                SETTINGS.set("latin_books", latin_books() + [iid])
+        elif target:
             ss = saved_searches()
             changed = False
             for s in ss:
@@ -999,7 +1078,9 @@ def detach_book(iid: str, sid: str | None = None) -> None:
     """Remove a job/book id from the given search (or active search)."""
     with LOCK:
         target = active_search_id() if sid is None else str(sid or "")
-        if target:
+        if target == LATIN:
+            SETTINGS.set("latin_books", [b for b in latin_books() if b != iid])
+        elif target:
             ss = saved_searches()
             changed = False
             for s in ss:
@@ -1022,6 +1103,9 @@ def book_owners(iid: str, bref: str = "") -> list[str]:
     hb = set(home_books())
     if iid in hb or (bref and bref in hb):
         owners.append("")
+    lb = latin_books()
+    if iid in lb or (bref and bref in lb):
+        owners.append(LATIN)
     for s in saved_searches():
         sb = set(s["books"] or [])
         if iid in sb or (bref and bref in sb):
@@ -1032,6 +1116,8 @@ def book_owners(iid: str, bref: str = "") -> list[str]:
 def queries_of(sid: str) -> list[str]:
     if not sid:
         return home_queries()
+    if sid == LATIN:
+        return latin_queries()
     for s in saved_searches():
         if s["id"] == sid:
             return list(s["queries"])
@@ -1047,7 +1133,7 @@ def all_surnames() -> list[str]:
     """All surnames across the Home search and all saved searches (deduplicated)."""
     out: list[str] = []
     seen: set[str] = set()
-    for qs in [home_queries()] + [s["queries"] for s in saved_searches()]:
+    for qs in [home_queries()] + [s["queries"] for s in saved_searches()] + [latin_queries()]:
         for q in qs:
             ql = q.lower()
             if ql not in seen:
@@ -1061,7 +1147,7 @@ def migrate_search_books() -> None:
     with LOCK:
         ss = saved_searches()
         all_ids = list(JOBS.jobs.keys()) + list(BOOKS.items.keys())
-        assigned: set[str] = set()
+        assigned: set[str] = set(latin_books())
         ss_changed = False
         for s in ss:
             if s["books"] is None:
@@ -1139,8 +1225,13 @@ def wanted(x: dict) -> list[str]:
 
 
 def folders() -> list[str]:
-    """The folders the person added books from: looked through again for new books by one button."""
-    return [str(f) for f in (SETTINGS.get("folders") or [])]
+    """The folders the person added books from (of the tab shown: the Latin one has its own): looked through again for
+    new books by one button."""
+    return [str(f) for f in (SETTINGS.get(folders_key()) or [])]
+
+
+def folders_key() -> str:
+    return "latin_folders" if active_search_id() == LATIN else "folders"
 
 
 def remember_folder(path: str) -> None:
@@ -1149,7 +1240,7 @@ def remember_folder(path: str) -> None:
     except OSError:
         return
     if f not in folders():
-        SETTINGS.set("folders", (folders() + [f])[-200:])
+        SETTINGS.set(folders_key(), (folders() + [f])[-200:])
 
 
 def add_folder(path: str) -> list[dict]:
@@ -1235,8 +1326,9 @@ def set_surnames(queries: list[str], old: bool = True) -> list[str]:
         q = str(q).strip()
         if not q or q.lower() in {o.lower() for o in out}:
             continue
-        if bad_query(q):
-            raise ValueError(bad_query(q))
+        bad = bad_query(q, active_search_id() == LATIN)
+        if bad:
+            raise ValueError(bad)
         out.append(q)
     if len(out) > 300:
         raise ValueError("Забагато прізвищ: не більше 300.")
@@ -1244,7 +1336,9 @@ def set_surnames(queries: list[str], old: bool = True) -> list[str]:
         sid = active_search_id()
         prev = {q.lower() for q in surnames()}
         new = [q for q in out if q.lower() not in prev]
-        if sid:
+        if sid == LATIN:
+            SETTINGS.set("latin_queries", out)
+        elif sid:
             ss = saved_searches()
             for s in ss:
                 if s["id"] == sid:
@@ -1346,7 +1440,7 @@ def select_search(sid: str) -> dict:
         cur = active_search_id()
         if sid == cur:
             return {"ok": True}
-        if sid and not any(s["id"] == sid for s in saved_searches()):
+        if sid and sid != LATIN and not any(s["id"] == sid for s in saved_searches()):
             raise ValueError("Такого пошуку немає.")
         SETTINGS.set("active_search", sid)
         SETTINGS.set("queries", all_surnames())
@@ -1361,7 +1455,7 @@ def search_own(sid: str) -> tuple[list[dict], list[dict]]:
     """The books that are in this saved search and in no other one (nor on Home): (searches, downloads without one)."""
     ss = saved_searches()
     mine = set(next((s["books"] or [] for s in ss if s["id"] == sid), []))
-    other = set(home_books())
+    other = set(home_books()) | set(latin_books())
     for s in ss:
         if s["id"] != sid:
             other.update(s["books"] or [])
@@ -1485,6 +1579,21 @@ def next_order() -> float:
         return (max(xs) if xs else 0) + 1
 
 
+def job_id(src: Path, latin: bool) -> str:
+    """The same folder may be in both tabs: it is read by other models there, so it is another job."""
+    return "f" + hashlib.sha1((("pl|" if latin else "") + str(src)).encode("utf-8")).hexdigest()[:10]
+
+
+def own_dir(d: Path, latin: bool) -> Path:
+    """Where the program keeps the pages of a book: the Latin tab has its own copy, deleted with its own book."""
+    return d.with_name(d.name + "_pl") if latin else d
+
+
+def weights_of(latin: bool) -> dict:
+    """The thresholds of the search: the Polish one has its own."""
+    return json.loads((config.WEIGHTS_PL if latin else config.WEIGHTS).read_text(encoding="utf-8"))
+
+
 def films_info(path: str) -> dict:
     """What a search on this folder would take: the film folders and PDF books, their frame counts, the jobs they have."""
     root = Path(path).expanduser()
@@ -1493,7 +1602,7 @@ def films_info(path: str) -> dict:
     out = []
     for d in find_films(root):
         d = d.resolve()
-        jid = "f" + hashlib.sha1(str(d).encode("utf-8")).hexdigest()[:10]
+        jid = job_id(d, active_search_id() == LATIN)
         pdf = is_pdf(d)
         out.append({"path": str(d), "name": d.stem if pdf else d.parent.name if d.name == "frames" else d.name, "pdf": pdf,
                     "frames": 0 if pdf else len(images_in(d)), "job": jid if jid in JOBS.jobs else ""})
@@ -1559,6 +1668,7 @@ class Jobs:
         root = Path(path).expanduser()
         if not path.strip() or not root.is_dir():
             raise ValueError("Папку не знайдено: " + path)
+        latin = (active_search_id() if search_id is None else search_id) == LATIN
         queries = surnames()
         films = find_films(root)
         if not films:
@@ -1567,9 +1677,9 @@ class Jobs:
         with LOCK:
             for src in films:
                 src = src.resolve()
-                jid = "f" + hashlib.sha1(str(src).encode("utf-8")).hexdigest()[:10]
+                jid = job_id(src, latin)
                 pdf = is_pdf(src)
-                d = pdf_dir(src) if pdf else src          # a PDF is converted to pages there before its search
+                d = own_dir(pdf_dir(src), latin) if pdf else src          # a PDF is converted to pages there before its search
                 ims = images_in(d)
                 cut = bool(ims) and all(re.search(r"_[LRF]$", Path(i).stem) for i in ims)    # pages cut already (F = whole)
                 own = src.stem if pdf else d.parent.name if d.name == "frames" else d.name
@@ -1591,6 +1701,8 @@ class Jobs:
                     j = {"id": jid, "name": title or jid, "pages": str(d), "queries": list(queries), "status": "new",
                          "total": total, "cut": cut, "created": time.time(), "pdf": str(src) if pdf else "",
                          "order": order if order is not None and len(films) == 1 else next_order(), "book": book}
+                    if latin:
+                        j["lang"] = "pl"
                     j["queries"] = wanted(j)                # a book of a film whose surnames were chosen already
                     self.jobs[jid] = j
                     again = True
@@ -1647,7 +1759,8 @@ class Jobs:
         qf = d / "queries.txt"
         qf.write_text("\n".join(queries) + "\n", encoding="utf-8")
         return [str(main_python()), "-X", "utf8", "-m", "deephoard.search", "--queries", str(qf), "--pages", j["pages"],
-                "--segmenter", "rfdetr", "--name=" + j["name"], "--key", KEY, "--out", str(d)]
+                "--segmenter", "rfdetr", "--name=" + j["name"], "--key", KEY, "--out", str(d),
+                *(["--lang", j["lang"]] if j.get("lang") else [])]
 
     def keep_speed(self, j: dict, fresh: bool) -> None:
         """Seconds per frame of the stages on this device, kept for the time left of the next books. A short book has
@@ -1691,7 +1804,7 @@ class Jobs:
         with LOCK:
             if self.jobs.get(j["id"]) is not j or j["status"] != "queued":
                 return                                    # deleted or stopped in the meantime
-            if INSTALL.status == "running" or INSTALL.retorch:
+            if INSTALL.status == "running" or INSTALL.retorch or LATIN_SETUP.status == "running":
                 return                                    # torch is being replaced: the job stays queued
             j.update(status="running", started=time.time(), error="")
             self.running = j["id"]
@@ -1753,8 +1866,9 @@ class Jobs:
             if not DEVICE.info:
                 DEVICE.probe_async()
                 continue
+            latin = LATIN_SETUP.ready()               # books of the Latin tab wait until its models are here
             with LOCK:
-                todo = sorted((j for j in self.jobs.values() if j["status"] == "queued" and j["queries"]),
+                todo = sorted((j for j in self.jobs.values() if j["status"] == "queued" and j["queries"] and (latin or not j.get("lang"))),
                               key=lambda j: j.get("order", 0))
             if todo and todo[0]["id"] in self.jobs:
                 try:
@@ -1885,7 +1999,7 @@ class Jobs:
         j = self.jobs[jid]
         d = self.dir(j)
         s = json.loads((d / "summary.json").read_text(encoding="utf-8"))
-        w = json.loads(config.WEIGHTS.read_text(encoding="utf-8"))
+        w = weights_of(bool(j.get("lang")))
         qs = []
         cur = {q.lower() for q in j["queries"]}
         if active_only:
@@ -2117,12 +2231,12 @@ class Books:
             images = [f for f in files if not f["pdf"]]
             for f in [f for f in files if f["pdf"]]:
                 stem = Path(f["title"]).stem
-                d = BOOKS_DIR / book_folder(stem)
+                d = own_dir(BOOKS_DIR / book_folder(stem), active_search_id() == LATIN)
                 self.put({"id": "b" + hashlib.sha1(str(d).encode("utf-8")).hexdigest()[:10], "kind": "wiki", "name": stem,
                           "dir": str(d), "files": [f], "total": f["size"], "unit": "mb", "stage": "download"})
             if images:
                 stem = re.sub(r"[\s_-]*\d+$", "", Path(images[0]["title"]).stem) or Path(images[0]["title"]).stem
-                d = BOOKS_DIR / book_folder(stem)
+                d = own_dir(BOOKS_DIR / book_folder(stem), active_search_id() == LATIN)
                 self.put({"id": "b" + hashlib.sha1(str(d).encode("utf-8")).hexdigest()[:10], "kind": "wiki", "name": stem,
                           "dir": str(d), "files": images, "total": len(images), "unit": "files", "stage": "download"})
             self.save()
@@ -2139,6 +2253,7 @@ class Books:
         if not 1 <= first <= last <= len(frames):
             raise ValueError(f"Кадри мають бути в межах від 1 до {len(frames)}.")
         d = BOOKS_DIR / f"fs_{re.sub(r'[^0-9A-Za-z_-]', '_', film)}_{first}-{last}"
+        d = own_dir(d, active_search_id() == LATIN)
         with LOCK:
             self.put({"id": "b" + hashlib.sha1(str(d).encode("utf-8")).hexdigest()[:10], "kind": "fs", "film": film, "first": first,
                       "name": f"Плівка {film}, кадри {first}-{last}", "dir": str(d), "frames": frames[first - 1:last],
@@ -2375,10 +2490,10 @@ def queue_state(active_only: bool = False) -> list[dict]:
     return out
 
 
-def home_busy_count() -> int:
-    """Running or queued items belonging to the Home search (for the badge on Home in the sidebar)."""
+def home_busy_count(sid: str = "") -> int:
+    """Running or queued items of the Home search, or of the Latin tab (for their badges in the sidebar)."""
     with LOCK:
-        hb = set(home_books())
+        hb = set(books_of(sid))
         has_job = {j.get("book") for j in JOBS.jobs.values()}
         n = sum(1 for j in JOBS.jobs.values()
                 if (j["id"] in hb or (j.get("book") and j["book"] in hb))
@@ -2465,7 +2580,7 @@ def searches_state() -> list[dict]:
 
 def finds_all(q: str | None = None, limit: int = 1000):
     """The finds over the active search's books: the counts per surname, or with q the lines of that surname, best first."""
-    w = json.loads(config.WEIGHTS.read_text(encoding="utf-8"))
+    w = weights_of(active_search_id() == LATIN)
     if q is None:
         return {"id": "", "name": "", "queries": [{"q": k, "n2": v[0], "n5": v[1]} for k, v in found().items()],
                 "thr5": float(w["threshold_5pct"]), "thr2": float(w["threshold_2pct"])}
@@ -2562,8 +2677,8 @@ MCP_TOOLS = [
     {"name": "status", "description": "The whole picture: the surnames searched for, the list of books in the order they run "
      "(id, name, source, status, phase download/search, percent, frames, finds, seconds left, error), power level, "
      "whether FamilySearch is signed in, whether the program is installed.", "inputSchema": _obj({})},
-    {"name": "set_surnames", "description": "Replace the list of surnames searched for in every book. Cyrillic, one word each, "
-     "as written in the books (e.g. masculine form; the feminine form is found by itself). Finished books are searched "
+    {"name": "set_surnames", "description": "Replace the list of surnames searched for in every book. Cyrillic (Latin letters when "
+     "status says tab = latin), one word each, as written in the books (e.g. masculine form; the feminine form is found by itself). Finished books are searched "
      "again for new surnames, unless `rerun_finished` is false: then the new surnames are taken off for the books "
      "already read (see skip_surnames).",
      "inputSchema": _obj({"surnames": {"type": "array", "items": {"type": "string"}}, "rerun_finished": {"type": "boolean"}}, ["surnames"])},
@@ -2613,7 +2728,9 @@ MCP_ABOUT = ("DeepHoard finds handwritten surnames in scanned pre-revolutionary 
              "handwriting). Usual work: set_surnames; choose books (list_folder, find_wikimedia, list_wikimedia, "
              "check_familysearch) and add them (add_folder / add_wikimedia / add_familysearch); order them with move; watch "
              "status; then get_finds and verify every find on the image yourself. A find is a candidate line, not a proven "
-             "record. Signing in to FamilySearch and accepting its risk are done only by the person, in the program.")
+             "record. Signing in to FamilySearch and accepting its risk are done only by the person, in the program. Polish and "
+             "Latin books have a tab of their own: the person opens it in the program, then the surnames, the added books and "
+             "the finds are those of that tab (status: tab = latin; latin_ready says whether it can search here).")
 
 
 def mcp_call(name: str, a: dict) -> object:
@@ -2630,7 +2747,8 @@ def mcp_call(name: str, a: dict) -> object:
                 e["download"] = x["download"]
             q.append(e)
         inst = INSTALL.state()
-        return {"surnames": surnames(), "on_hold": held(), "version": VERSION, "list": q, "power": POWER.mode, "power_now": SP.level(),
+        return {"tab": "latin" if active_search_id() == LATIN else "cyrillic", "latin_ready": LATIN_SETUP.ready(),
+                "surnames": surnames(), "on_hold": held(), "version": VERSION, "list": q, "power": POWER.mode, "power_now": SP.level(),
                 "familysearch": BOOKS.fs_state(), "familysearch_risk_accepted": SETTINGS.get("fs_risk") is True,
                 "installed": bool(inst["ready"] and inst["have"]["e10"]), "finds_table": str(FINDS)}
     if name == "set_surnames":
@@ -3170,7 +3288,7 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == "/api/state":
                 return self.js({"install": INSTALL.state(), "device": DEVICE.state(), "queue": queue_state(active_only=True),
                                 "queries": surnames(), "searches": searches_state(), "active_search": active_search_id(),
-                                "home_busy": home_busy_count(), "has_paused": has_paused_in_active(),
+                                "home_busy": home_busy_count(), "latin": {**LATIN_SETUP.state(), "busy": home_busy_count(LATIN)}, "has_paused": has_paused_in_active(),
                                 "busy_all": any(x["status"] in ("running", "stopping") for x in list(JOBS.jobs.values()) + list(BOOKS.items.values())),
                                 "home_name": (home_queries() or [""])[0], "home_full": bool(home_queries() or home_books()),
                                 "power": POWER.mode, "power_now": SP.level(),
@@ -3241,6 +3359,9 @@ class Handler(BaseHTTPRequestHandler):
             d = json.loads(self.rfile.read(min(1 << 20, int(self.headers.get("Content-Length") or 0))) or b"{}")
             if self.path == "/api/install":
                 INSTALL.start(d.get("torch") is True)
+                return self.js({"ok": True})
+            if self.path == "/api/latin/install":
+                LATIN_SETUP.start()
                 return self.js({"ok": True})
             if self.path == "/api/add":
                 return self.js({"jobs": [j["id"] for j in add_folder(str(d.get("path") or ""))]})

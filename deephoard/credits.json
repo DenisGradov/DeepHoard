@@ -46,9 +46,9 @@
    "nick": "kshchuk",
    "url": "https://github.com/kshchuk",
    "what": [
-    "Пошук у польських і латинських рукописах (--lang pl): читач Kraken і перевірка моделлю, донавченою на галицьких документах.",
-    "Search in Polish and Latin handwriting (--lang pl): a Kraken reader and verification by a model fine-tuned on Galician documents.",
-    "Zoeken in Pools en Latijns handschrift (--lang pl): een Kraken-lezer en controle door een model dat op Galicische documenten is bijgetraind."
+    "Пошук у польських і латинських книгах (ідея і код): вибір моделей, польські форми прізвищ, перевірка на галицьких документах.",
+    "Search in Polish and Latin books (the idea and the code): the choice of models, the Polish forms of surnames, the test on Galician documents.",
+    "Zoeken in Poolse en Latijnse boeken (idee en code): de keuze van de modellen, de Poolse vormen van achternamen, de test op Galicische documenten."
    ]
   }
  ],
@@ -105,6 +105,15 @@
     "Модель читання польських метричних книг polish-metrical-htr-experimental (Apache-2.0), основа перевірки польською.",
     "The Polish parish-register reading model polish-metrical-htr-experimental (Apache-2.0), the base of the Polish verification.",
     "Het leesmodel voor Poolse parochieregisters polish-metrical-htr-experimental (Apache-2.0), de basis van de Poolse controle."
+   ]
+  },
+  {
+   "name": "slawa188",
+   "url": "https://huggingface.co/slawa188/trocr-polish-latin-cursive-galicia-lora",
+   "what": [
+    "Донавчання цієї моделі на галицьких документах: trocr-polish-latin-cursive-galicia-lora (Apache-2.0).",
+    "The fine-tuning of that model on Galician documents: trocr-polish-latin-cursive-galicia-lora (Apache-2.0).",
+    "Het bijtrainen van dat model op Galicische documenten: trocr-polish-latin-cursive-galicia-lora (Apache-2.0)."
    ]
   },
   {

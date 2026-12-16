@@ -31,6 +31,10 @@ commit 7bec26e6), used under the MIT License:
   OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
   SOFTWARE.
 
+deephoard/latin_net.py follows the recognition network, the order of its weights
+and the line scaling of Kraken 7.1.1 (https://github.com/mittagessen/kraken,
+Copyright Benjamin Kiessling), used under the Apache License, Version 2.0.
+
 The program installs and calls PyMuPDF (https://pymupdf.io) to turn PDF books into
 page images. PyMuPDF is a separate work under the GNU AGPL 3.0 (or a commercial
 licence of Artifex); it is downloaded at install time and is not part of this

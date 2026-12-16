@@ -7,8 +7,8 @@ keyword pass and which case forms a surname takes.
         reader = a Kraken CTC model (McCATMuS, Latin-script cursive), recogniser = a Polish TrOCR,
         data/weights_pl.json
 
-A Kraken reader runs in its own environment (.venv-kraken, requirements-kraken.txt) before the search, like the
-RF-DETR line detector, and leaves its per-line posteriors on disk (deephoard/kraken_post.py). The search then works
+The Kraken model runs before the search with plain torch (deephoard/latin_net.py; Kraken itself is not installed)
+and leaves its per-line posteriors on disk (deephoard/kraken_post.py). The search then works
 on those posteriors exactly as on the CRNN's. Models for pl: python tools/get_lang_models.py pl.
 
 One search process searches one language: activate(code) is called once by search.main and sets the letter folding
@@ -53,7 +53,7 @@ def _pl_forms(t: str) -> list[str]:
     if re.search(r"(ski|cki|dzki)$", t):
         st = t[:-1]
         out |= {st + s for s in ("i", "iego", "iemu", "im", "a", "iej", "ą", "ich", "imi")}
-        out.add(t[:-3] + ("scy" if t.endswith("ski") else "ccy"))
+        out.add(t[:-2] + "cy")  # Kowalscy, Potoccy, Zawadzcy
         return sorted(out)
     if re.search(r"(ska|cka|dzka)$", t):
         return sorted(out | set(_pl_forms(t[:-1] + "i")))
@@ -68,9 +68,14 @@ def _pl_forms(t: str) -> list[str]:
     if t[-1] in "eiuyąęó":
         return sorted(out)
     kg = t[-1] in "kg" or t.endswith("ch")
-    out |= {t + s for s in ("a", "owi", "u", "owie", "ów", "om", "ami", "ach",
-                            "owa", "owej", "ową", "ówna", "ówny", "ównej", "ówną", "owna", "owny")}
-    out.add(t + ("iem" if t[-1] in "kg" else "em"))
+    stems = [t]
+    m = re.fullmatch(r"(.*[aąeęioóuy].*?[^i])i?e([kc])", t)
+    if m:  # the fleeting e: Kaczmarek -> Kaczmarka, Kowalec -> Kowalca, Krawiec -> Krawca (not Bek: no other vowel)
+        stems.append(m[1] + m[2])
+    for st in stems:
+        out |= {st + s for s in ("a", "owi", "u", "owie", "ów", "om", "ami", "ach",
+                                 "owa", "owej", "ową", "ówna", "ówny", "ównej", "ówną", "owna", "owny")}
+        out.add(st + ("iem" if t[-1] in "kg" else "em"))
     if not kg and t[-1] in "bfmnpsw":  # Szuldys -> Szuldysie, Wołoszyn -> Wołoszynie
         out.add(t + "ie")
     return sorted(out)

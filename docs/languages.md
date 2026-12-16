@@ -11,20 +11,33 @@ Latin-script cursive. `--lang pl` searches those records with the same pipeline 
 | `ru` (default) | Russian church cursive | `achimrabus/crnn-ctc-russian` | e10 |
 | `pl` | Polish and Latin cursive, 19th-20th century | Kraken [McCATMuS](https://doi.org/10.5281/zenodo.13788177) (Latin-script writing of the 16th-21st century) | [polish-metrical-htr-experimental](https://huggingface.co/meldynamics/polish-metrical-htr-experimental) + LoRA [trocr-polish-latin-cursive-galicia-lora](https://huggingface.co/slawa188/trocr-polish-latin-cursive-galicia-lora) |
 
-The search works only from the command line for now; the program's window searches Russian books.
+In the program it has a tab of its own, **Polish and Latin**: its surnames, books and finds are kept apart from those
+of the Cyrillic books. The tab says whether the search can run on this computer and installs it with one button.
+
+## What runs where
+
+| Computer | Books in Cyrillic | Polish and Latin books |
+|---|---|---|
+| Windows 10, 11 | yes | yes (tried on an RTX 5080) |
+| Mac with an Apple chip (M1 or newer) | yes | yes (measured on an M4) |
+| Mac with an Intel chip | through Docker | through Docker, not tested |
+| Linux | yes | yes, not tested |
+
+Neither Docker nor Kraken has to be installed: the Kraken model is run by the program itself.
 
 ## How it differs from the Russian search
 
-- **The small reader is a Kraken model.** Kraken pins its own torch and numpy, so it runs in a third environment
-  (`.venv-kraken`), like the RF-DETR line detector runs in its own. The search starts it first
-  (`deephoard/kraken_post.py`): it reads every line once and leaves the per-frame posteriors on disk
-  (`<out>/kraken_post/<model>/<book>/`, resumable). The keyword pass then runs on them exactly as on the CRNN's.
+- **The small reader is a Kraken model, run without Kraken.** Kraken has no Windows build (its part that opens the model
+  file, coremltools, has none), so `deephoard/latin_net.py` reads the file and runs the same network with plain torch in
+  the main environment. The search starts it first (`deephoard/kraken_post.py`): it reads every line once and leaves
+  the per-frame posteriors on disk (`<out>/kraken_post/<model>/<book>/`, resumable). The keyword pass then runs on them
+  exactly as on the CRNN's.
 - **Letters fold differently** (`deephoard/langs.py`): Polish ą ć ę ł ń ó ś ź ż onto their base letters, i / j / y onto
   one another (Galician spellings of Ukrainian names swap them).
 - **Case forms are Polish.** Kowalczuk, Kowalczuka, Kowalczukowi, Kowalczukiem, Kowalczuków (as in "z Kowalczuków",
-  née), the wife's Kowalczukowa / Kowalczukowej / Kowalczukową, the daughter's Kowalczukówna; adjectival -ski / -cki
-  and names in -a / -o decline as such. More spellings go into a profile (`profiles/<query>.json`, `variants`), as
-  for Russian.
+  née), the wife's Kowalczukowa / Kowalczukowej / Kowalczukową, the daughter's Kowalczukówna; names in -ek / -ec also
+  lose the e (Kaczmarek, Kaczmarka; Kowalec, Kowalca); adjectival -ski / -cki and names
+  in -a / -o decline as such. More spellings go into a profile (`profiles/<query>.json`, `variants`), as for Russian.
 - **No record binding.** The v4 binding uses the FamilySearch index of Russian films; for `pl` the search is the
   v3 one (keyword pass, hyphen-split words, verification, logistic page score).
 - **Thresholds of its own** (`data/weights_pl.json`): the logistic weights are those of `weights_v3.json`; the
@@ -32,11 +45,12 @@ The search works only from the command line for now; the program's window search
 
 ## Setup
 
-From the repository folder, after the usual install (`./start.sh --install`):
+In the program: open the **Polish and Latin** tab and press Install.
+
+From the command line, in the repository folder, after the usual install (`./start.sh --install`; on Windows
+`start.bat --install` and `.venv-htr\Scripts\python.exe` in place of `.venv-htr/bin/python`):
 
 ```
-python3.11 -m venv .venv-kraken
-.venv-kraken/bin/pip install -r requirements-kraken.txt
 .venv-htr/bin/python tools/get_lang_models.py pl
 ```
 
@@ -81,8 +95,15 @@ crops, 39 of the 42 uncited finds above the threshold were real mentions), so th
 Speed on an Apple M4 (MPS; the Kraken reader on the CPU), measured while other jobs shared the machine: 7 to 13 s
 per sheet for 19 surnames. The Kraken reader adds about 1 s per page, once: its output is kept.
 
+The table, the speed and the thresholds were measured with Kraken 7.1.1 itself as the reader, before `latin_net.py` took
+its place and before the first letter of a line stopped being cut off (`deephoard/kraken_post.py`). They have to be
+measured again.
+
 ## Limits
 
+- The thresholds fit the archive above. On two scans of other books (Wikimedia Commons, 19 surnames that are there and 35
+  that are not) 12 of the 19 were found, but 36 of 89 false pairs passed the 5 % threshold too. Two pages are too few to
+  set thresholds on; expect many false finds and check each one.
 - Measured on one private archive only. The Polish LoRA adapter was fine-tuned on 388 lines of that same archive,
   some of them possibly from the test sheets: the numbers are optimistic for an archive the models have never seen.
 - Kraken's frames sit less exactly on the letters than the CRNN's: the red box on a crop can be a letter or two off.

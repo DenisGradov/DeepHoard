@@ -8,7 +8,7 @@
     python -m deephoard.search --lang pl --q Kowalczuk --pages <panels dir> --segmenter rfdetr   # Polish / Latin cursive
 
 Languages (--lang, deephoard/langs.py): ru (default) is the search described below. pl uses a Kraken CTC model as
-the small reader (run first in the Kraken environment, deephoard/kraken_post.py) and a Polish TrOCR as the large
+the small reader (run first, deephoard/kraken_post.py) and a Polish TrOCR as the large
 recogniser; the record binding (v4) is Russian-only. Models: tools/get_lang_models.py.
 
 How a page (= film frame, both half-pages) is scored for a surname (v3 part):
@@ -155,17 +155,19 @@ def prepare_post(post_dir: Path, pages_dir: Path, panels: list[tuple[str, list]]
     return pages, arrs, meta
 
 
-def kraken_posteriors(lang: "langs.Lang", key: str, pages_dir: Path, boxes: Path, out_root: Path) -> Path:
-    """Run the language's Kraken reader over a book (in the Kraken environment, resumable) -> its posteriors folder."""
+def check_kraken(lang: "langs.Lang"):
+    """Exit with a clear message when the language's reader is missing."""
     model = lang.kraken_model
     if not model or not model.exists():
-        sys.exit(f"Kraken reader for --lang {lang.code} not found: {model} (python tools/get_lang_models.py {lang.code})")
-    py = config.KRAKEN_PYTHON
-    if not py.exists():
-        sys.exit(f"python of the Kraken environment not found: {py} (see requirements-kraken.txt; or set DEEPHOARD_KRAKEN_PYTHON)")
+        sys.exit(f"reader for --lang {lang.code} not found: {model} (python tools/get_lang_models.py {lang.code})")
+
+
+def kraken_posteriors(lang: "langs.Lang", key: str, pages_dir: Path, boxes: Path, out_root: Path) -> Path:
+    """Run the language's Kraken reader over a book (resumable) -> its posteriors folder."""
+    model = lang.kraken_model
     post = out_root / "kraken_post" / safe_name(model.stem) / key
-    dev = {"cuda": "cuda:0", "mps": "cpu"}.get(DEVICE, "cpu")  # Kraken on MPS is slower than on the CPU
-    cmd = [str(py), "-X", "utf8", str(PKG / "kraken_post.py"), "--model", str(model), "--pages", str(pages_dir),
+    dev = "cuda" if DEVICE == "cuda" else "cpu"  # this small LSTM model is slower on MPS than on the CPU
+    cmd = [sys.executable, "-X", "utf8", str(PKG / "kraken_post.py"), "--model", str(model), "--pages", str(pages_dir),
            "--boxes", str(boxes), "--out", str(post), "--device", dev]
     subprocess.run(cmd, check=True)
     return post
@@ -803,6 +805,8 @@ def main():
     # fail before the long line detection, not after it
     if not a.report_only and lang.code == "ru" and not config.E10.exists():
         sys.exit(f"recogniser not found: {config.E10}\nthe e10 weights are not public: ask the author in Telegram (https://t.me/Stenford), then put the model folder there or set DEEPHOARD_E10")
+    if not a.report_only and lang.reader == "kraken":
+        check_kraken(lang)
     if not a.report_only and lang.code != "ru" and not (lang.verifier and lang.verifier.exists()):
         sys.exit(f"recogniser for --lang {lang.code} not found: {lang.verifier} (python tools/get_lang_models.py {lang.code})")
     if a.pages:

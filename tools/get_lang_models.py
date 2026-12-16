@@ -153,7 +153,7 @@ def main():
     for lang in a.langs:
         get_kraken(lang)
         get_verifier(lang)
-    print("done. The Kraken environment: python -m venv .venv-kraken && .venv-kraken/bin/pip install -r requirements-kraken.txt")
+    print("done")
 
 
 if __name__ == "__main__":

@@ -1,4 +1,0 @@
-# Third environment, only for the small readers of the languages other than Russian (--lang pl):
-# deephoard/kraken_post.py. Kept separate because kraken pins its own torch and numpy. Versions as used in
-# development (Python 3.11, macOS on Apple M4; the readers run on the CPU there).
-kraken==7.1.1

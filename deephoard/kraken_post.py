@@ -1,13 +1,15 @@
 """Per-line CTC posteriors of a Kraken recognition model, for the search of the languages other than Russian.
 
-Runs in the Kraken environment (.venv-kraken, requirements-kraken.txt), like segment_rfdetr.py runs in its own: the
-search starts it before the keyword pass (deephoard/search.py, --lang pl) and reads what it leaves on disk.
+Runs in the main environment, as a process of its own: the model file is read and run by latin_net.py with plain torch,
+so Kraken itself is not needed (it has no build for Windows). The search starts it before the keyword pass
+(deephoard/search.py, --lang pl) and reads what it leaves on disk.
 
 For every panel image of a boxes jsonl the same line crops are taken as deephoard.search.prepare takes for the CRNN
 (bbox +- 8 px; lines narrower than 60 px or lower than 4 px are skipped), read by the Kraken model, and the
 per-frame log posteriors are written to <out>/<panel>.npz (bboxes, w = crop widths, l0..lN = T x C float16).
-The frames of Kraken's own left and right padding are cut, so the T frames of a line span its crop width (the search
-puts frame t at x = x0 - 8 + t * w / T). In an NFD model (letters with diacritics are a base letter plus a combining
+The search puts frame t at x = x0 - 8 + t * w / T. The frames of the white padding are kept: the network gives the
+first letter of a line in its very first frame, so cutting them loses that letter (the place is off by at most the
+padding, less than a letter). In an NFD model (letters with diacritics are a base letter plus a combining
 mark, as in McCATMuS) the combining marks are folded into the blank: "Wiśniewski" is read as "Wisniewski", and the
 keyword pass folds ń onto n anyway (deephoard/langs.py).
 <out>/../codec.json: class id -> character ("" for the blank and the folded marks), shared by all books of a model.
@@ -35,7 +37,7 @@ def npz_name(image: str) -> str:
 
 
 def codec_of(net) -> tuple[list[str], list[int]]:
-    c2l = net.codec.c2l
+    c2l = net.codec
     n = max(l for v in c2l.values() for l in v) + 1
     codec = [""] * n
     for ch, labs in c2l.items():
@@ -51,16 +53,11 @@ def main():
     ap.add_argument("--pages", required=True, type=Path)
     ap.add_argument("--boxes", required=True, type=Path)
     ap.add_argument("--out", required=True, type=Path)
-    ap.add_argument("--device", default="cpu", help="cpu, cuda:0 or mps (Kraken's own device names)")
+    ap.add_argument("--device", default="cpu", help="cpu, cuda or mps")
     ap.add_argument("--pad", type=int, default=16, help="white padding left and right, in pixels after scaling")
-    ap.add_argument("--valid-norm", action="store_true", help="Kraken's centre-line normalisation (off: plain scaling)")
     a = ap.parse_args()
-    import torch  # the Kraken environment only (this module is also imported by the search for npz_name)
-    from kraken.lib import models
-    from kraken.lib.dataset import ImageInputTransforms
-    net = models.load_any(str(a.model), device=a.device)
-    batch, channels, height, width = net.nn.input
-    ts = ImageInputTransforms(batch, height, width, channels, (a.pad, 0), a.valid_norm)
+    from latin_net import load  # this file runs as a script, so its folder is on the path
+    net = load(a.model, a.device)
     codec, comb = codec_of(net)
     a.out.mkdir(parents=True, exist_ok=True)
     cfile = a.out.parent / "codec.json"
@@ -87,13 +84,8 @@ def main():
         for j, (x0, y0, x1, y1) in enumerate(kept):
             im = page.crop((max(0, x0 - 8), max(0, y0 - 8), x1 + 8, y1 + 8))
             ws.append(im.width)
-            x = ts(im).unsqueeze(0)
-            with torch.no_grad():
-                o, _ = net.forward(x)
-            prob = o[0].T  # T x C probabilities
-            cut = int(round(a.pad * prob.shape[0] / x.shape[3]))
-            if prob.shape[0] > 2 * cut + 1:
-                prob = prob[cut: prob.shape[0] - cut]
+            x = net.tensor(im, a.pad)
+            prob = net.probs(x).T  # T x C probabilities
             if comb:
                 prob[:, 0] += prob[:, comb].sum(1)
                 prob[:, comb] = 0.0
