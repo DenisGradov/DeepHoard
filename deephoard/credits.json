@@ -40,6 +40,16 @@
     "The patch that the surnames for a single book grew from.",
     "De patch waaruit de achternamen per boek zijn ontstaan."
    ]
+  },
+  {
+   "name": "kshchuk",
+   "nick": "kshchuk",
+   "url": "https://github.com/kshchuk",
+   "what": [
+    "Пошук у польських і латинських книгах (ідея і код): вибір моделей, польські форми прізвищ, перевірка на галицьких документах.",
+    "Search in Polish and Latin books (the idea and the code): the choice of models, the Polish forms of surnames, the test on Galician documents.",
+    "Zoeken in Poolse en Latijnse boeken (idee en code): de keuze van de modellen, de Poolse vormen van achternamen, de test op Galicische documenten."
+   ]
   }
  ],
  "projects": [
@@ -77,6 +87,33 @@
     "Сегментатор рядків на ранніх етапах проєкту.",
     "The line segmenter of the early stages of the project.",
     "De regelsegmentatie in de vroege fasen van het project."
+   ]
+  },
+  {
+   "name": "McCATMuS (Alix Chagué)",
+   "url": "https://doi.org/10.5281/zenodo.13788177",
+   "what": [
+    "Модель Kraken для латинського письма XVI-XXI століть, читач пошуку польською (CC BY 4.0).",
+    "A Kraken model for Latin-script writing of the 16th-21st century, the reader of the Polish search (CC BY 4.0).",
+    "Een Kraken-model voor Latijns schrift uit de 16e-21e eeuw, de lezer van het Poolse zoeken (CC BY 4.0)."
+   ]
+  },
+  {
+   "name": "meldynamics",
+   "url": "https://huggingface.co/meldynamics/polish-metrical-htr-experimental",
+   "what": [
+    "Модель читання польських метричних книг polish-metrical-htr-experimental (Apache-2.0), основа перевірки польською.",
+    "The Polish parish-register reading model polish-metrical-htr-experimental (Apache-2.0), the base of the Polish verification.",
+    "Het leesmodel voor Poolse parochieregisters polish-metrical-htr-experimental (Apache-2.0), de basis van de Poolse controle."
+   ]
+  },
+  {
+   "name": "slawa188",
+   "url": "https://huggingface.co/slawa188/trocr-polish-latin-cursive-galicia-lora",
+   "what": [
+    "Донавчання цієї моделі на галицьких документах: trocr-polish-latin-cursive-galicia-lora (Apache-2.0).",
+    "The fine-tuning of that model on Galician documents: trocr-polish-latin-cursive-galicia-lora (Apache-2.0).",
+    "Het bijtrainen van dat model op Galicische documenten: trocr-polish-latin-cursive-galicia-lora (Apache-2.0)."
    ]
   },
   {

@@ -3,6 +3,7 @@
 # DeepHoard for developers
 
 How the search works, what it scored on the tests, how to run it from the command line and how it was trained.
+Search in Polish and Latin records (`--lang pl`): [languages.md](languages.md).
 
 ## Pipeline
 

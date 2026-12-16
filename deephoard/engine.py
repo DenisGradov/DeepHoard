@@ -6,6 +6,7 @@ shorter sequences.
 """
 from __future__ import annotations
 
+import inspect
 import logging
 import os
 import subprocess
@@ -91,6 +92,14 @@ class Engine:
         self.model = VisionEncoderDecoderModel.from_pretrained(str(model_path), torch_dtype=torch.bfloat16).to(DEVICE).eval()
         size = self.proc.image_processor.size
         self.tw, self.th = size["width"], size["height"]
+        enc = self.model.encoder
+        isz = getattr(enc.config, "image_size", None)
+        if isinstance(isz, int) and (self.th, self.tw) != (isz, isz) \
+                and "interpolate_pos_encoding" in inspect.signature(enc.forward).parameters:
+            # a ViT recogniser fed line-shaped images (e.g. 192 x 1024) by an encoder made for isz x isz squares: its
+            # position encodings are interpolated, as in its own training (DINOv2, as in e10, always interpolates)
+            fwd = enc.forward
+            enc.forward = lambda *x, **kw: fwd(*x, interpolate_pos_encoding=True, **kw)
         self.enc_batch = enc_batch
         self.dec_batch = dec_batch
         self.tok_budget = 6000

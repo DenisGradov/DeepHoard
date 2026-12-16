@@ -20,7 +20,7 @@ from collections import Counter, defaultdict
 import torch
 from PIL import Image
 
-from . import config
+from . import config, langs
 from .ctc import classes, viterbi_lines
 from .forms import new_forms, new_forms_lite
 from .textnorm import forms as old_forms
@@ -35,12 +35,16 @@ PROFILES = config.PROFILES
 
 
 def nrm_word(w: str) -> str:
+    if langs.ACTIVE.code != "ru":
+        return langs.ACTIVE.nrm(w)
     w = w.lower().replace("ё", "е").replace("ѣ", "е").replace("і", "и").replace("ї", "и").replace("ѳ", "ф").replace("ѵ", "и")
     w = re.sub(r"[^а-я]", "", w)
     return w[:-1] if w.endswith("ъ") else w
 
 
 def with_hard_sign(fs) -> list[str]:
+    if langs.ACTIVE.code != "ru":
+        return sorted(f for f in set(fs) if len(f) >= 2)
     out = set()
     for f in fs:
         if len(f) < 2:
@@ -53,6 +57,14 @@ def with_hard_sign(fs) -> list[str]:
 
 def forms_for(sn: str, variants=(), new=False) -> list[str]:
     """new: False = v2 forms (textnorm.forms), True / 'lite' = forms.new_forms_lite, 'full' = forms.new_forms."""
+    lg = langs.ACTIVE
+    if lg.forms:  # other languages: their own case forms; --new-forms is a Russian option
+        fs = set(lg.forms(sn))
+        for v in list(variants) + lg.variants(sn):
+            v = nrm_word(v)
+            if v:
+                fs |= set(lg.forms(v))
+        return with_hard_sign(fs)
     fn = old_forms if not new else (new_forms if new == "full" else new_forms_lite)
     fs = set(fn(sn))
     for v in variants:
@@ -100,7 +112,8 @@ def trap_forms(traps, query_forms=()) -> list[str]:
         if not ws:
             continue
         head = " ".join(ws[:-1])
-        for f in with_hard_sign(new_forms(ws[-1]) if len(ws[-1]) >= 3 else [ws[-1]]):
+        wf = langs.ACTIVE.forms or new_forms
+        for f in with_hard_sign(wf(ws[-1]) if len(ws[-1]) >= 3 else [ws[-1]]):
             fs.add((head + " " + f) if head else f)
     qf = {nrm_word(q) for q in query_forms}
     return sorted(f for f in fs if len(f.replace(" ", "")) >= 3 and not any(nrm_word(f) in q for q in qf))

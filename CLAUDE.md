@@ -24,6 +24,10 @@ non-programmers. Full developer docs: [docs/developers.md](docs/developers.md).
   several searches. `SETTINGS["active_search"]` is only the search SHOWN ('' = Home): `surnames()`, `found()`,
   `/api/state` `queue` are of that search. The queue itself is one for all searches: switching the view or pressing
   "New search" must never stop or pause a book. Home turns into a saved search only by "New search".
+- The tab of Polish and Latin books is a fixed search with the id `latin` (`LATIN`): `SETTINGS["latin_queries"]`,
+  `["latin_books"]`, `["latin_folders"]`. Its jobs carry `lang: "pl"` (`--lang pl`, thresholds of `weights_pl.json`) and wait
+  until `LATIN_SETUP.ready()`. Its small reader is a Kraken model run by
+  `deephoard/latin_net.py` with plain torch: do not add kraken (it has no Windows build).
 - `SETTINGS["queries"]`: all surnames of all searches (`all_surnames()`), kept for older code and agents.
 - Deleting a saved search deletes the books that are in no other search (`search_own`); a book in no search at all
   is put back on Home at start (`migrate_search_books`).

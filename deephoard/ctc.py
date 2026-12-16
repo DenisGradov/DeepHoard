@@ -3,18 +3,21 @@
 A surname form is scored by a Viterbi pass of its character sequence (CTC topology: blanks between letters,
 repeats) over any window of the line, with the frames outside the window free; every frame is normalised by its
 best class, so the score is log p(best keyword path in the window) - log p(best path in the window) <= 0
-(0 = the greedy reading contains the form). Letter classes are folded: upper/lower case, е/ѣ, и/і/ї, ф/ѳ.
+(0 = the greedy reading contains the form). Letter classes are folded: upper/lower case, е/ѣ, и/і/ї, ф/ѳ (and the
+foldings of the other languages, deephoard/langs.py).
 """
 from __future__ import annotations
 
 import torch
 
+from . import langs
+
 NEG = -1e4
-FOLD = {"е": "еѣЕѢ", "ѣ": "еѣЕѢ", "и": "иіїИІЇ", "і": "иіїИІЇ", "ф": "фѳФѲ"}
+FOLD = langs.FOLD_RU  # the Russian folding; the active language's is used (langs.activate)
 
 
 def classes(ch, c2i):
-    alts = FOLD.get(ch.lower(), ch.lower() + ch.upper())
+    alts = langs.ACTIVE.fold.get(ch.lower(), ch.lower() + ch.upper())
     return sorted({c2i[c] for c in alts if c in c2i})
 
 

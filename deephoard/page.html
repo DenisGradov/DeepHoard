@@ -330,6 +330,7 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
   <nav id="nav">
     <button data-v="home"><span data-t="nav_home"></span><span class="count num" id="navN" hidden></span></button>
     <div id="navSearches" class="nav-searches" hidden></div>
+    <button data-v="latin"><span data-t="nav_lat"></span><span class="count num" id="navLat" hidden></span></button>
     <button data-v="agent"><span data-t="nav_agent"></span></button>
     <button data-v="set"><span data-t="nav_set"></span></button>
     <button data-v="thanks"><span data-t="nav_thanks"></span></button>
@@ -401,7 +402,9 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
   <!-- home: surnames and the one list of books -->
   <section id="vHome" hidden>
     <div id="hUp"></div>
-    <div class="head"><h1 data-t="q_h"></h1><span class="hint" tabindex="0">?<span class="tip" data-t="q_tip"></span></span><span class="sp"></span><button class="btn sm ghost" id="newBtn" data-t="ns_b" hidden></button></div>
+    <div id="hLat"></div>
+    <div id="hBody">
+    <div class="head"><h1 data-t="q_h"></h1><span class="hint" tabindex="0">?<span class="tip" id="qTip"></span></span><span class="sp"></span><button class="btn sm ghost" id="newBtn" data-t="ns_b" hidden></button></div>
     <div style="margin-top:18px">
       <div class="field" id="qField"><span id="qChips" style="display:contents"></span><input id="qIn" autocomplete="off" spellcheck="false" maxlength="60"></div>
       <p class="small" id="qMsg" style="margin-top:8px;min-height:1.4em"></p>
@@ -412,6 +415,7 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
       <div id="bRun"></div>
       <div id="bQueue"></div>
       <div id="bDone"></div>
+    </div>
     </div>
   </section>
 
@@ -569,6 +573,26 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
   // ------------------------------------------------------------ texts: [Ukrainian, English]
   var L = {
     nav_home: ['Головна', 'Home', 'Start'],
+    nav_lat: ['Польські й латинські', 'Polish and Latin', 'Pools en Latijn'],
+    lat_h: ['Польські й латинські книги', 'Polish and Latin books', 'Poolse en Latijnse boeken'],
+    lat_lead: ['Тут програма шукає в книгах, написаних латинкою: польською або латиною, XIX-XX століття. Книги кирилицею додавайте на вкладці «Головна».', 'Here the program searches books written in Latin script: in Polish or Latin, 19th-20th century. Add books in Cyrillic on the Home tab.', 'Hier zoekt het programma in boeken in Latijns schrift: in het Pools of Latijn, 19e-20e eeuw. Voeg boeken in cyrillisch schrift toe op het tabblad Start.'],
+    lat_exp: ['Цей пошук новий. Його перевірено на одному архіві з Галичини, тож в інших книгах він може знаходити менше й давати більше хибних знахідок. Перевіряйте кожну на зображенні.', 'This search is new. It was tested on one archive from Galicia, so in other books it may find less and give more false finds. Check every one on the image.', 'Dit zoeken is nieuw. Het is getest op één archief uit Galicië en kan in andere boeken minder vinden en meer valse treffers geven. Controleer elke vondst op de afbeelding.'],
+    lat_can: ['Де працює', 'Where it works', 'Waar het werkt'],
+    lat_row_ru: ['Книги кирилицею', 'Books in Cyrillic', 'Boeken in cyrillisch schrift'],
+    lat_row_pl: ['Польські й латинські', 'Polish and Latin', 'Pools en Latijn'],
+    lat_yes: ['так', 'yes', 'ja'],
+    lat_dock: ['через Docker', 'through Docker', 'via Docker'],
+    lat_dock_q: ['через Docker, не перевірено', 'through Docker, not tested', 'via Docker, niet getest'],
+    lat_lin_q: ['так, не перевірено', 'yes, not tested', 'ja, niet getest'],
+    lat_here: ['цей комп\'ютер', 'this computer', 'deze computer'],
+    lat_intel: ['<b>На Mac з процесором Intel цей пошук не працює.</b> Потрібен Windows, Linux або Mac з процесором Apple (M1 або новіший).', '<b>This search does not work on a Mac with an Intel processor.</b> It needs Windows, Linux or a Mac with an Apple chip (M1 or newer).', '<b>Dit zoeken werkt niet op een Mac met een Intel-processor.</b> Nodig is Windows, Linux of een Mac met een Apple-chip (M1 of nieuwer).'],
+    lat_need: ['<b>На цьому комп\'ютері пошук можна встановити.</b> Завантажиться близько 2,5 ГБ моделей. На диску вони займуть близько 5 ГБ.', '<b>This search can be installed on this computer.</b> About 2.5 GB of models are downloaded. They take about 5 GB on the disk.', '<b>Dit zoeken kan op deze computer worden geïnstalleerd.</b> Er wordt ongeveer 2,5 GB aan modellen gedownload. Ze nemen ongeveer 5 GB schijfruimte in.'],
+    lat_go: ['Встановити', 'Install', 'Installeren'],
+    lat_run: ['Встановлюємо… Програму не закривайте.', 'Installing… Keep the program open.', 'Bezig met installeren… Laat het programma open.'],
+    lat_err: ['<b>Не вдалося встановити.</b> Найчастіше причина - інтернет або брак місця на диску. Спробуйте ще раз.', '<b>The installation failed.</b> Most often the cause is the internet or too little disk space. Try again.', '<b>Installeren is mislukt.</b> Meestal ligt het aan het internet of te weinig schijfruimte. Probeer het opnieuw.'],
+    q_ph_lat: ['Kowalczuk', 'Kowalczuk', 'Kowalczuk'],
+    q_cyr: ['На цій вкладці прізвище пишуть латинкою, лише літери та дефіс.', 'On this tab the surname is written in Latin letters: only letters and a hyphen.', 'Op dit tabblad schrijft u de achternaam in Latijnse letters: alleen letters en een koppelteken.'],
+    q_tip_lat: ['<b>Одне прізвище, одним словом.</b> Після кожного натисніть Enter.<br><br>Пишіть латинкою, як у книзі, у чоловічій формі: Kowalczuk, Zawadzki. Польські літери можна не ставити. Відмінки й жіночі форми (Kowalczukowa, Kowalczukówna) програма знайде сама.<br><br>Інше написання додайте окремо.', '<b>One surname, one word.</b> Press Enter after each.<br><br>Write in Latin letters, as in the book, in the masculine form: Kowalczuk, Zawadzki. Polish letters may be left out. Cases and feminine forms (Kowalczukowa, Kowalczukówna) are found automatically.<br><br>Add another spelling separately.', '<b>Eén achternaam, één woord.</b> Druk na elke naam op Enter.<br><br>Schrijf in Latijnse letters, zoals in het boek, in de mannelijke vorm: Kowalczuk, Zawadzki. Poolse letters mogen worden weggelaten. Naamvallen en vrouwelijke vormen (Kowalczukowa, Kowalczukówna) vindt het programma zelf.<br><br>Voeg een andere schrijfwijze apart toe.'],
     nav_agent: ['Агент', 'Agent', 'Agent'],
     nav_set: ['Налаштування', 'Settings', 'Instellingen'],
     nav_thanks: ['Подяки', 'Thanks', 'Dank'],
@@ -729,7 +753,7 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     q_h: ['Кого шукаємо?', 'Who are we looking for?', 'Wie zoeken we?'],
     q_ph: ['Иванов', 'Иванов', 'Иванов'],
     q_ph2: ['Ще прізвище', 'One more surname', 'Nog een achternaam'],
-    q_lat: ['Латинські літери. Книги писані кирилицею, впишіть прізвище кирилицею.', 'Latin letters. The books are in Cyrillic: type the surname in Cyrillic.', 'Latijnse letters. De boeken zijn in cyrillisch schrift: typ de achternaam in het cyrillisch.'],
+    q_lat: ['Латинські літери. Тут шукаємо в книгах кирилицею, впишіть прізвище кирилицею. Для польських і латинських книг є окрема вкладка.', 'Latin letters. This tab searches books in Cyrillic: type the surname in Cyrillic. Polish and Latin books have a tab of their own.', 'Latijnse letters. Dit tabblad zoekt in boeken in cyrillisch schrift: typ de achternaam in het cyrillisch. Poolse en Latijnse boeken hebben een eigen tabblad.'],
     q_space: ['Лише прізвище, одним словом, без імені та по батькові.', 'The surname only, one word, no first name or patronymic.', 'Alleen de achternaam, één woord, zonder voornaam of vadersnaam.'],
     q_chars: ['У прізвищі можуть бути лише літери та дефіс.', 'A surname may contain only letters and a hyphen.', 'Een achternaam mag alleen letters en een koppelteken bevatten.'],
     q_short: ['Надто коротко: потрібно щонайменше 3 літери.', 'Too short: at least 3 letters are needed.', 'Te kort: minstens 3 letters zijn nodig.'],
@@ -954,7 +978,10 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
   };
   var PL = { book: [['книга', 'книги', 'книг'], ['book', 'books'], ['boek','boeken']] };
   // messages of the program itself, for the English interface
-  var ERR_EN = [[/^Папку не знайдено: /, 'Folder not found: '], [/^У цій папці та в її підпапках немає сканів.*/, 'This folder and its subfolders hold no scans (jpg, png or PDF).'],
+  var ERR_EN = [[/^Спершу встановіть програму на вкладці.*/, 'Install the program on the Home tab first.'],
+    [/^Пошук у польських і латинських книгах на цьому.*/, 'The search in Polish and Latin books does not work on this computer.'],
+    [/^«(.*)»: на цій вкладці прізвище.*/, '"$1": on this tab the surname is written in Latin letters, only letters and a hyphen.'], [/^«(.*)»: лише прізвище, одним словом, без імені\.$/, '"$1": only the surname, one word, without a given name.'],
+    [/^Папку не знайдено: /, 'Folder not found: '], [/^У цій папці та в її підпапках немає сканів.*/, 'This folder and its subfolders hold no scans (jpg, png or PDF).'],
     [/^Спершу увійдіть у FamilySearch.*/, 'Sign in to FamilySearch first (step 1).'], [/^Вставте посилання\.$/, 'Paste a link.'], [/^Це не схоже на сесію FamilySearch.*/, 'This does not look like a FamilySearch session. Copy the whole value of the fssessionid row.'],
     [/^FamilySearch не прийняв цю сесію.*/, 'FamilySearch did not accept this session. Sign in on the site again and copy the value anew.'], [/^Спершу перевірте посилання на плівку\.$/, 'Check the film link first.'],
     [/^Спершу зупиніть.*/, 'Stop it first.'], [/^Відеокарту NVIDIA не знайдено\.$/, 'No NVIDIA graphics card was found.'], [/^Позначте хоча б один файл\.$/, 'Tick at least one file.'], [/^Для входу потрібен браузер.*/, 'Signing in needs the Chrome or Edge browser. Install one of them and try again.'],
@@ -1045,6 +1072,7 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
   function updateNav() {
     var tab = VIEW === 'agent' || VIEW === 'set' || VIEW === 'thanks' ? VIEW : 'home';
     var actS = S && S.active_search ? S.active_search : '';
+    if (tab === 'home' && actS === 'latin') tab = 'latin';
     [].forEach.call($('nav').children, function (b) {
       if (b.dataset && b.dataset.v) b.className = b.dataset.v === tab && !(tab === 'home' && actS) ? 'on' : '';
     });
@@ -1096,6 +1124,7 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     else if (!VIEW || ['boot', 'lang', 'about', 'done', 'setup', 'model'].indexOf(VIEW) >= 0) show('home');
     var n = S.home_busy != null ? S.home_busy : S.queue.filter(function (x) { return live(x) || x.status === 'queued'; }).length;
     $('navN').hidden = !n; $('navN').textContent = n;
+    $('navLat').hidden = !S.latin.busy; $('navLat').textContent = S.latin.busy;
     updateNav();
     if (VIEW === 'setup') renderSetup();
     if (VIEW === 'model') { $('moLink').textContent = S.contact; $('moPath').textContent = S.install.e10_dir; }
@@ -1213,15 +1242,18 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
   $('moCheck').onclick = function () { pull().then(function () { $('moMsg').textContent = S.install.have.e10 ? '' : T('mo_no'); }); };
 
   // ------------------------------------------------------------ surnames: one list for all books, saved at once
+  function isLat() { return !!S && S.active_search === 'latin'; }
   function badQuery(q) {
-    if (/[A-Za-z]/.test(q)) return T('q_lat');
+    if (!isLat() && /[A-Za-z]/.test(q)) return T('q_lat');
     if (/\s/.test(q)) return T('q_space');
+    if (isLat() && !/^[a-ząćęłńóśźżäöüéáíúůčšřž-]+$/i.test(q)) return T('q_cyr');
     if (!/^[\p{L}]+(-[\p{L}]+)*$/u.test(q)) return T('q_chars');
     if (q.length < 3) return T('q_short');
     if (q.length > 40) return T('q_long');
     return '';
   }
   function softQuery(q) {
+    if (isLat()) return '';
     if (/[єґЄҐ]/.test(q)) return T('q_ukr');
     if (/(ова|ева|ёва|ина|іна|ская|цкая|ська|цька)$/i.test(q)) return T('q_fem');
     return '';
@@ -1263,7 +1295,7 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
         (hold ? '<button data-h="' + esc(q) + '" title="' + esc(T('q_unhold', q)) + '" aria-label="' + esc(T('q_unhold', q)) + '">▶︎</button>' : '') +
         '<button data-i="' + i + '" aria-label="' + esc(T('q_rm', q)) + '">✕</button></span>';
     }).join(''));
-    $('qIn').placeholder = T(Q.length ? 'q_ph2' : 'q_ph');
+    $('qIn').placeholder = T(Q.length ? 'q_ph2' : isLat() ? 'q_ph_lat' : 'q_ph');
   }
   $('qField').onclick = function (e) {
     var b = e.target.closest('button[data-i]'), c = e.target.closest('.chip.has'), h = e.target.closest('button[data-h]');
@@ -1375,12 +1407,36 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     return q.filter(function (x) { return x.phase === 'search' && live(x); })[0] || q.filter(function (x) { return x.phase === 'download' && live(x); })[0];
   }
   function waiting() { var b = bigOne(); return S.queue.filter(function (x) { return x.status !== 'done' && x !== b; }); }
+  // the tab of Polish and Latin books: what it is for, where it works, and the install button
+  function latHtml() {
+    var l = S.latin, run = l.status === 'running', h = '<h1>' + T('lat_h') + '</h1><p class="lead">' + T('lat_lead') + '</p>';
+    if (l.ready && !run) return h + '<p class="muted small" style="margin:8px 0 26px">' + T('lat_exp') + '</p>';
+    h += '<div class="warn">' + (l.blocked ? T('lat_' + l.blocked) : run ? T('lat_run') + '<p class="muted small" style="margin-top:6px;overflow-wrap:anywhere">' + esc(l.line) + '</p>'
+      : T(l.status === 'error' ? 'lat_err' : 'lat_need') + (l.status === 'error' ? '<details><summary>' + T('details') + '</summary><pre>' + esc(l.error) + '</pre></details>' : '') +
+        '<div style="margin-top:12px"><button class="btn primary" data-lat-go="1">' + T(l.status === 'error' ? 'retry' : 'lat_go') + '</button></div>') + '</div>';
+    var here = l.blocked || '', row = function (id, os, ru, pl) {
+      return '<tr><td>' + os + (here === id ? ' <span class="badge">' + T('lat_here') + '</span>' : '') + '</td><td>' + T(ru) + '</td><td>' + T(pl) + '</td></tr>';
+    };
+    return h + '<div class="sect"><p class="label">' + T('lat_can') + '</p><table class="best"><thead><tr><th></th><th>' + T('lat_row_ru') + '</th><th>' + T('lat_row_pl') + '</th></tr></thead><tbody>' +
+      row('windows', 'Windows 10, 11', 'lat_yes', 'lat_yes') + row('mac', 'Mac (Apple M1+)', 'lat_yes', 'lat_yes') + row('intel', 'Mac (Intel)', 'lat_dock', 'lat_dock_q') +
+      row('linux', 'Linux', 'lat_yes', 'lat_lin_q') + '</tbody></table></div><p class="muted small" style="margin-top:14px">' + T('lat_exp') + '</p>';
+  }
+  $('hLat').onclick = function (e) {
+    var b = e.target.closest('[data-lat-go]'); if (!b) return;
+    b.disabled = true;
+    api('/api/latin/install', {}).then(pull, function (x) { b.disabled = false; oops(x); });
+  };
   function renderHome() {
+    var lat = isLat();
+    put('hLat', lat ? latHtml() : '');
+    put('qTip', T(lat ? 'q_tip_lat' : 'q_tip'));
+    $('hBody').hidden = lat && !S.latin.ready && !S.queue.length;       // nothing to type or add where it cannot run
+    $('addBtn').disabled = lat && !S.latin.ready;
     if (!qBusy && document.activeElement !== $('qIn') || Q === null) { Q = S.queries.slice(); }
     renderQ();
     put('hUp', bannerHtml());
     $('rsBtn').hidden = !S.folders; $('rsBtn').title = T('rs_tip');
-    $('newBtn').hidden = !(S.active_search || S.queries.length || S.queue.length);
+    $('newBtn').hidden = lat || !(S.active_search || S.queries.length || S.queue.length);
     $('resSearchBtn').hidden = !S.has_paused;
     if (DRAG) return;
     var q = S.queue, run = bigOne();
@@ -1750,7 +1806,7 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
       '',
       'What you can do:',
       '- status: the surnames we look for and the list of books with progress, time left and errors.',
-      '- set_surnames: change who we look for. Cyrillic, one word each, masculine form (the feminine form is found by itself). Finished books are searched again automatically.',
+      '- set_surnames: change who we look for. Cyrillic (Latin letters when status says tab = latin: I opened the tab of Polish and Latin books), one word each, masculine form (the feminine form is found by itself). Finished books are searched again automatically.',
       '- find_wikimedia, list_wikimedia, add_wikimedia: find scanned books on Wikimedia Commons (by archive call number, parish or year), look at their files and add them. The program downloads and searches them by itself.',
       '- list_folder, add_folder: add scans that are already on this computer (folders of images, or PDF books).',
       '- check_familysearch, add_familysearch: add frames of a FamilySearch film. Only I can sign in to FamilySearch and accept its risk, in the program: ask me when that is needed.',
@@ -1923,14 +1979,14 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     var o = e.target.closest('[data-open]'), v = e.target.closest('[data-v]');
     if (o) api('/api/open', { what: o.dataset.open }).then(function (d) { if (d.url) $('seLink').textContent = d.url; }).catch(function () {});
     if (v && S && !v.disabled) {
-      var f = forced();
-      if (v.dataset.v === 'home' && !f && S.active_search) {
-        api('/api/search/select', { id: '' }).then(function () {
+      var f = forced(), sid = v.dataset.v === 'latin' ? 'latin' : '';
+      if ((v.dataset.v === 'home' || sid) && !f && (S.active_search || '') !== sid) {
+        api('/api/search/select', { id: sid }).then(function () {
           Q = null; delete cache.qChips; qMsg('', false); show('home'); return pull();
         }).catch(oops);
         return;
       }
-      show(v.dataset.v === 'home' && f ? f : v.dataset.v); render();
+      show((v.dataset.v === 'home' || sid) && f ? f : sid ? 'home' : v.dataset.v); render();
     }
   });
   window.addEventListener('beforeunload', function (e) { if (!off && !UPD && busy()) { e.preventDefault(); e.returnValue = ''; } });
