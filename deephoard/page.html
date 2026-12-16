@@ -1418,7 +1418,7 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
       return '<tr><td>' + os + (here === id ? ' <span class="badge">' + T('lat_here') + '</span>' : '') + '</td><td>' + T(ru) + '</td><td>' + T(pl) + '</td></tr>';
     };
     return h + '<div class="sect"><p class="label">' + T('lat_can') + '</p><table class="best"><thead><tr><th></th><th>' + T('lat_row_ru') + '</th><th>' + T('lat_row_pl') + '</th></tr></thead><tbody>' +
-      row('windows', 'Windows 10, 11', 'lat_yes', 'lat_yes') + row('mac', 'Mac (Apple M1+)', 'lat_yes', 'lat_yes') + row('intel', 'Mac (Intel)', 'lat_dock', 'lat_dock_q') +
+      row('windows', 'Windows 10, 11', 'lat_yes', 'lat_yes') + row('mac', 'Mac (Apple M1+)', 'lat_yes', 'lat_lin_q') + row('intel', 'Mac (Intel)', 'lat_dock', 'lat_dock_q') +
       row('linux', 'Linux', 'lat_yes', 'lat_lin_q') + '</tbody></table></div><p class="muted small" style="margin-top:14px">' + T('lat_exp') + '</p>';
   }
   $('hLat').onclick = function (e) {

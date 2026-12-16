@@ -277,9 +277,9 @@ them by hand, how it was trained and what did not work: [docs/developers.md](doc
 
 Parish books and documents of Galicia, Bukovina and the rest of Austria-Hungary are often written in Polish or
 Latin. For them there is `--lang pl` (Polish and Latin cursive): the same search, with another small reader and a
-Polish large recogniser. In the program it is a tab of its own, "Polish and Latin". It runs on Windows, Linux and a
-Mac with an Apple chip, without Docker; on Linux it is not tested yet. What runs where,
-setup, models and test results: [docs/languages.md](docs/languages.md).
+Polish large recogniser. In the program it is a tab of its own, "Polish and Latin". It is made for Windows, Linux
+and a Mac with an Apple chip, without Docker; this version is tested on Windows only. What runs where, setup,
+models and test results: [docs/languages.md](docs/languages.md).
 
 ## Author
 

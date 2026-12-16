@@ -19,7 +19,7 @@ of the Cyrillic books. The tab says whether the search can run on this computer 
 | Computer | Books in Cyrillic | Polish and Latin books |
 |---|---|---|
 | Windows 10, 11 | yes | yes (tried on an RTX 5080) |
-| Mac with an Apple chip (M1 or newer) | yes | yes (measured on an M4) |
+| Mac with an Apple chip (M1 or newer) | yes | yes, not tested since the Kraken program was replaced (before that measured on an M4) |
 | Mac with an Intel chip | through Docker | through Docker, not tested |
 | Linux | yes | yes, not tested |
 

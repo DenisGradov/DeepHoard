@@ -6,6 +6,22 @@ The program shows when a new version is out and installs it only when you press 
 <!-- The program reads this file: the points under "## <version>" are shown in the update offer (the first four),
      Ukrainian first, the ones after "### English" in English. Keep each point one short line. -->
 
+## 2.4
+
+- Нова вкладка «Польські й латинські»: пошук прізвищ у книгах, написаних польською або латиною.
+- Перевірено у Windows; на Mac з процесором Apple і на Linux ще ні. Окрема кнопка завантажує близько 2,5 ГБ моделей.
+- Прізвище впишіть латинкою в чоловічій формі: відмінки й жіночі форми програма додасть сама.
+- Цей пошук новий і дає багато хибних знахідок. Перевіряйте кожну на зображенні.
+- Пошук у книгах кирилицею не змінився.
+
+### English
+
+- A new tab, Polish and Latin: the search for surnames in books written in Polish or Latin.
+- Tested on Windows; not yet on a Mac with an Apple chip or on Linux. A button of its own downloads about 2.5 GB of models.
+- Type the surname in Latin letters, in the masculine form: the program adds the case endings and the feminine forms.
+- This search is new and gives many false finds. Check every one on the image.
+- The search in Cyrillic books has not changed.
+
 ## 2.3
 
 - Знахідку можна позначити: «Підтвердити» або «Хибне», додати коротку нотатку і відфільтрувати список.
