@@ -383,6 +383,7 @@ class Installer:
                 fh.truncate(done)
                 for chunk in iter(lambda: fh.read(1 << 22), b""):
                     h.update(chunk)
+        config.https_setup()
         shown, pos = -1, 0
         self.dl = {"done": done, "total": total}
         with tmp.open("ab") as out:
@@ -418,7 +419,7 @@ class Installer:
                         fails = 0 if done > before else fails + 1
                         if fails >= 6:
                             raise RuntimeError("завантаження обривається; перевірте інтернет і натисніть «Спробувати ще раз»") from None
-                        self.say(f"з'єднання обірвалось ({type(e).__name__}), продовжуємо з {done / 1e6:.0f} МБ")
+                        self.say(f"з'єднання обірвалось ({type(e).__name__}: {str(getattr(e, 'reason', e))[:160]}), продовжуємо з {done / 1e6:.0f} МБ")
                         out.flush()
                         time.sleep(3)
                 pos += size
@@ -3078,6 +3079,7 @@ class Updater:
     def get(url: str, dst: Path | None = None, limit: int = 300 << 20) -> bytes:
         if not url.lower().startswith("https://"):
             raise ValueError("Оновлення беремо лише з https-адреси.")
+        config.https_setup()
         req = urllib.request.Request(url, headers={"User-Agent": f"DeepHoard/{VERSION}"})
         with urllib.request.urlopen(req, timeout=30) as r:
             if dst is None:

@@ -91,7 +91,7 @@ def wiki_files(url: str) -> list[dict]:
         q.update(generator="categorymembers", gcmtitle=title, gcmtype="file", gcmlimit="200")
     req = urllib.request.Request(f"https://{host}/w/api.php?" + urlencode(q), headers={"User-Agent": UA})
     try:
-        with urllib.request.urlopen(req, timeout=60) as r:
+        with _open(req, 60) as r:
             data = json.loads(r.read())
     except (urllib.error.URLError, OSError, ValueError) as e:
         raise ValueError(f"Не вдалося запитати Вікісховище: {getattr(e, 'reason', e)}. Перевірте інтернет.") from e
@@ -114,7 +114,7 @@ def wiki_search(text: str, limit: int = 30) -> list[dict]:
     q = {"action": "query", "format": "json", "list": "search", "srsearch": text, "srnamespace": "6|14", "srlimit": str(limit)}
     req = urllib.request.Request("https://commons.wikimedia.org/w/api.php?" + urlencode(q), headers={"User-Agent": UA})
     try:
-        with urllib.request.urlopen(req, timeout=60) as r:
+        with _open(req, 60) as r:
             data = json.loads(r.read())
     except (urllib.error.URLError, OSError, ValueError) as e:
         raise ValueError(f"Не вдалося запитати Вікісховище: {getattr(e, 'reason', e)}. Перевірте інтернет.") from e
@@ -135,7 +135,7 @@ def download(url: str, dest: Path, tick, stopped, headers: dict | None = None) -
         done = tmp.stat().st_size if tmp.exists() else 0
         h = {"User-Agent": UA, **(headers or {}), **({"Range": f"bytes={done}-"} if done else {})}
         try:
-            r = urllib.request.urlopen(urllib.request.Request(url, headers=h), timeout=90)
+            r = _open(urllib.request.Request(url, headers=h), 90)
         except urllib.error.HTTPError as e:
             if e.code in (429, 503):                      # asked to wait: wait as long as told
                 wait = e.headers.get("Retry-After", "")
@@ -199,12 +199,20 @@ class _FsOnly(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-_FS = urllib.request.build_opener(_FsOnly)
+def _fs():
+    from . import config
+    return urllib.request.build_opener(_FsOnly, urllib.request.HTTPSHandler(context=config.https_context()))
+
+
+def _open(req, timeout):
+    from . import config
+    config.https_setup()
+    return urllib.request.urlopen(req, timeout=timeout)
 
 
 def fs_get(url: str, cookie: str, timeout: int = 90) -> bytes:
     try:
-        with _FS.open(urllib.request.Request(url, headers={**FS_HEADERS, "Cookie": cookie}), timeout=timeout) as r:
+        with _fs().open(urllib.request.Request(url, headers={**FS_HEADERS, "Cookie": cookie}), timeout=timeout) as r:
             if "text/html" in (r.headers.get("Content-Type") or "") and not url.endswith(".jpg"):
                 raise LoggedOut("FamilySearch просить увійти знову. Натисніть «Увійти у FamilySearch».")
             return r.read()

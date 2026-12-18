@@ -6,6 +6,16 @@ The program shows when a new version is out and installs it only when you press 
 <!-- The program reads this file: the points under "## <version>" are shown in the update offer (the first four),
      Ukrainian first, the ones after "### English" in English. Keep each point one short line. -->
 
+## 2.4.2
+
+- Виправлено: на деяких комп'ютерах з Windows модель читання не завантажувалась («з'єднання обірвалось», 0 МБ), хоча інтернет працював.
+- Якщо завантаження обривається, у подробицях тепер видно причину.
+
+### English
+
+- Fixed: on some Windows computers the reading model did not download ("the connection broke", 0 MB) although the internet worked.
+- When a download breaks, the details now show the reason.
+
 ## 2.4.1
 
 - Виправлено: кнопка «Встановити» на вкладці «Польські й латинські» працює (була помилка з кодом 2).

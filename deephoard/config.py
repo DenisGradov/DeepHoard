@@ -39,7 +39,9 @@ from __future__ import annotations
 
 import glob
 import os
+import ssl
 import sys
+import urllib.request
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -98,3 +100,24 @@ def rfdetr_ckpt() -> Path | None:
         hub = Path(os.environ.get("HF_HOME") or Path.home() / ".cache" / "huggingface") / "hub"
     found = sorted(glob.glob(str(hub / RFDETR_REPO / "snapshots" / "*" / "checkpoint_best_total.pth")))
     return Path(found[-1]) if found else None
+
+
+def https_context() -> ssl.SSLContext:
+    """Certificates of the system plus the certifi list of the program's own environment, when it is installed.
+    Python on Windows sees only the roots Windows has already fetched: on a fresh Windows 10 a download from GitHub
+    then fails at once with a certificate error, while a browser opens the same link."""
+    ctx = ssl.create_default_context()
+    for pat in ("Lib/site-packages/certifi/cacert.pem", "lib/python*/site-packages/certifi/cacert.pem"):
+        for venv in (".venv-htr", ".venv-rfdetr"):
+            for pem in glob.glob(str(REPO / venv / pat)):
+                try:
+                    ctx.load_verify_locations(pem)
+                    return ctx
+                except (OSError, ssl.SSLError):
+                    pass
+    return ctx
+
+
+def https_setup() -> None:
+    """Every urllib.request.urlopen of the program checks certificates by https_context(). Cheap: call before a download."""
+    urllib.request.install_opener(urllib.request.build_opener(urllib.request.HTTPSHandler(context=https_context())))
