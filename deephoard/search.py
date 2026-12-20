@@ -228,6 +228,7 @@ class FastSearch:
             self.crnn = CRNN(num_classes=ck["model_state_dict"]["fc.weight"].shape[0])
             self.crnn.load_state_dict(ck["model_state_dict"])
             self.crnn = self.crnn.to(DEVICE).eval()
+        self.scan_index = None
         self.crnn_batch = crnn_batch
         self.kw_chunk = kw_chunk
         w = json.loads(WEIGHTS.read_text(encoding="utf-8"))
@@ -362,7 +363,7 @@ class FastSearch:
         if not arrs:
             return {}
         t0 = sync()
-        Z, lens = self.crnn_pass(arrs)
+        Z, lens = self.scan_index.crnn(arrs, self.crnn_pass) if self.scan_index else self.crnn_pass(arrs)
         if DEVICE == "mps":  # the keyword Viterbi is many tiny steps: ~2.5x faster on the CPU than on MPS
             Z = Z.cpu()
         t1 = sync()
@@ -615,6 +616,8 @@ def run_book(fs: FastSearch, key: str, pages_dir: Path, frames: dict, sns: list[
           "llr_calls": fs.N["llr_calls"], "llr_lines": fs.N["llr_lines"],
           "lines_per_s": round(fs.N["lines"] / max(wall, 1e-9), 1),
           "s_per_frame": round(wall / max(1, len(todo)), 3)}
+    if fs.scan_index:
+        tm["scan_index"] = dict(fs.scan_index.stats)
     if todo:
         print(f"[{key}] timing: CTC pass {tm['crnn_s']} s, keyword pass {tm['keyword_s']} s, LLR {tm['llr_s']} s "
               f"({tm['llr_calls']} calls on {tm['llr_lines']} lines), waiting for CPU crops {tm['wait_cpu_crops_s']} s, "
@@ -759,6 +762,7 @@ def main():
     ap.add_argument("--queries", type=Path, help="file with one surname per line (# comments)")
     ap.add_argument("--books", default="all", help="'all' or comma-separated book keys (film numbers) from books.json")
     ap.add_argument("--pages", type=Path, help="explicit folder of panel/frame images instead of books.json")
+    ap.add_argument("--scan-index", type=Path, help="reuse RF-DETR boxes and CRNN scores for Russian --pages across fresh --out folders")
     ap.add_argument("--boxes", type=Path, help="line boxes jsonl for --pages ({image, lines: [{bbox}]})")
     ap.add_argument("--name", default=None, help="display name (and run key) of the --pages film")
     ap.add_argument("--key", default=None, help="run key of the --pages film: the name of its run, panel and boxes files "
@@ -809,6 +813,12 @@ def main():
         check_kraken(lang)
     if not a.report_only and lang.code != "ru" and not (lang.verifier and lang.verifier.exists()):
         sys.exit(f"recogniser for --lang {lang.code} not found: {lang.verifier} (python tools/get_lang_models.py {lang.code})")
+    scan_index = None
+    if a.scan_index:
+        if lang.code != "ru" or not a.pages or not a.out or a.report_only or a.tag or OUT.exists():
+            ap.error("--scan-index requires Russian --pages, a fresh --out and no --report-only or --tag")
+        from .scan_index import ScanIndex
+        scan_index = ScanIndex(a.scan_index, CRNN_CKPT, a.crnn_batch, DEVICE)
     if a.pages:
         boxes = a.boxes
         if a.segmenter == "rfdetr":
@@ -837,7 +847,10 @@ def main():
             ck = config.rfdetr_ckpt()
             if ck:
                 cmd += ["--ckpt", str(ck)]
-            subprocess.run(cmd, check=True)
+            if scan_index:
+                scan_index.segment(cmd, a.pages, boxes, ck)
+            else:
+                subprocess.run(cmd, check=True)
         if boxes is None:
             ap.error("--pages needs --boxes (or --segmenter rfdetr)")
         books = [{"key": safe_name(a.key or a.name) if a.key or a.name else book_key(str(a.pages), str(boxes) if a.segmenter == "boxes" else None),
@@ -870,6 +883,7 @@ def main():
         fs = FastSearch(max_frac=a.max_frac, crnn_batch=a.crnn_batch, new_forms=a.new_forms and not a.no_new_forms, split=not a.no_split, profiles=profiles,
                         bind=not a.no_bind, alt_margin=a.alt_margin, order=a.order, alt_gen=a.alt_gen,
                         lang=lang, post_root=post_root)
+        fs.scan_index = scan_index
         for b in books:
             fs.post_dir = b.get("post_dir")
             frames = frames_from_boxes(b["boxes"])

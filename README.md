@@ -253,6 +253,13 @@ cd DeepHoard
 .venv-htr/bin/python -X utf8 -m deephoard.search --q Иванов --pages /шлях/до/сканів --segmenter rfdetr --name моя_книга
 ```
 
+Щоб шукати інші прізвища в тих самих сканах (`--lang ru`), додайте до наведеної команди
+`--scan-index output/index --out output/first`. Для наступного пошуку залиште той самий
+`--scan-index`, змініть `--q` і вкажіть нову теку, наприклад `--out output/second`.
+Індекс зберігає розмітку RF-DETR і оцінки CRNN. Перевірка e10 виконується щоразу.
+Використовуйте власну локальну теку для індексу. Він може займати багато місця й містити
+дані рукописів. Після пошуку його можна видалити. Параметри `--tag` і `--report-only` не підтримуються.
+
 У Windows: `start.bat --install` і `.venv-htr\Scripts\python.exe`. Без відеокарти NVIDIA чи процесора Apple
 пошук із командного рядка сам не стартує: спершу задайте змінну `DEEPHOARD_DEVICE=cpu` (повільно; у Windows: `set DEEPHOARD_DEVICE=cpu`, на Mac і Linux: `export DEEPHOARD_DEVICE=cpu`). Те саме в Docker, без встановлення на комп'ютер:
 

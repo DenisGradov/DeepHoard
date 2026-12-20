@@ -261,6 +261,13 @@ cd DeepHoard
 .venv-htr/bin/python -X utf8 -m deephoard.search --q Иванов --pages /path/to/scans --segmenter rfdetr --name my_book
 ```
 
+To search for other surnames in the same scans (`--lang ru`), add
+`--scan-index output/index --out output/first` to the command above. On the next run keep the
+same `--scan-index`, change `--q` and give a fresh directory, e.g. `--out output/second`.
+The index reuses RF-DETR boxes and CRNN scores. The e10 verifier still runs for each query.
+Use a trusted local directory. The index can be large and contain manuscript data.
+You can delete it after use. This option does not support `--tag` or `--report-only`.
+
 On Windows: `start.bat --install` and `.venv-htr\Scripts\python.exe`. Without an NVIDIA card or an Apple chip the
 command-line search does not start by itself: set the variable `DEEPHOARD_DEVICE=cpu` first (slow; in Windows: `set DEEPHOARD_DEVICE=cpu`, on Mac and Linux: `export DEEPHOARD_DEVICE=cpu`). The same in Docker, with nothing installed on
 the computer:
