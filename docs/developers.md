@@ -73,6 +73,8 @@ The search is resumable per frame and surname: a stopped run continues where it 
 
 - An NVIDIA GPU with CUDA. The search refuses to start with less than about 4.5 GB of free video memory and caps
   its own share (`--max-frac`, default 0.45). The models in memory take about 8-12 GB during a scan.
+  On CUDA one step of the keyword Viterbi is recorded as a CUDA graph and replayed for every frame of the line;
+  `DEEPHOARD_NO_CUDA_GRAPH=1` turns this off (step by step, as before, slower).
 - Apple Silicon (M1 or later) works too, through PyTorch's MPS backend (Intel Macs do not: PyTorch is no longer built for them): the device is a setting,
   `DEEPHOARD_DEVICE=gpu|cuda|mps|cpu` (see `deephoard/config.py`). The default `gpu` takes CUDA, else MPS, and stops
   with a message when there is neither: the CPU is used only when asked for (`DEEPHOARD_DEVICE=cpu`, slow).

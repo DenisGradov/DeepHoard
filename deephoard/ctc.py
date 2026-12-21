@@ -8,11 +8,9 @@ foldings of the other languages, deephoard/langs.py).
 """
 from __future__ import annotations
 
-import os
-
 import torch
 
-from . import langs
+from . import config, langs
 
 NEG = -1e4
 FOLD = langs.FOLD_RU  # the Russian folding; the active language's is used (langs.activate)
@@ -106,7 +104,7 @@ def run_steps(step, T, dev, tt):
     A frame step is ~35 tiny GPU operations: launching them, not computing them, is what takes the time (1.3 ms a
     frame whatever the number of lines). On CUDA the step is recorded once as a graph and replayed for the other
     frames: the same kernels on the same numbers, one launch a frame. Elsewhere, or if recording fails, step by step."""
-    if T > 1 and torch.device(dev).type == "cuda" and not os.environ.get("DEEPHOARD_NO_CUDA_GRAPH"):
+    if T > 1 and torch.device(dev).type == "cuda" and config.CUDA_GRAPH:
         side = torch.cuda.Stream()
         side.wait_stream(torch.cuda.current_stream())
         with torch.cuda.stream(side):
