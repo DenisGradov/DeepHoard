@@ -2014,14 +2014,14 @@ class Jobs:
             cur &= {q.lower() for q in surnames()}
         thr5 = float(s.get("threshold_5pct", w["threshold_5pct"]))
         thr2 = float(w["threshold_2pct"])
-        marks = load_marks()
         yes_by_q: dict[str, set[str]] = {}
         pref = f"{jid}|"
-        for mk_k, mk_v in marks.items():
-            if mk_k.startswith(pref) and mk_v.get("status") == "yes":
-                parts = mk_k.split("|", 2)
-                if len(parts) == 3:
-                    yes_by_q.setdefault(parts[1], set()).add(parts[2])
+        with LOCK:                                   # summary runs outside the lock; set_mark changes the dict under it
+            yes_keys = [k for k, v in load_marks().items() if k.startswith(pref) and v.get("status") == "yes"]
+        for mk_k in yes_keys:
+            parts = mk_k.split("|", 2)
+            if len(parts) == 3:
+                yes_by_q.setdefault(parts[1], set()).add(parts[2])
         for r in s.get("queries", []):
             if r["query"].lower() not in cur:        # a surname taken off the list since
                 continue
