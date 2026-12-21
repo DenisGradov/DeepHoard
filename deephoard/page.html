@@ -791,6 +791,7 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     k_pdf: ['PDF', 'PDF', 'PDF'],
     k_wiki: ['Вікісховище', 'Wikimedia Commons', 'Wikimedia'],
     k_fs: ['FamilySearch', 'FamilySearch', 'FamilySearch'],
+    dl_closed: ['Пропущено закриті кадри: {0}. FamilySearch відкриває їх не всім.', 'Closed frames skipped: {0}. FamilySearch does not open them to everyone.', 'Gesloten opnamen overgeslagen: {0}. FamilySearch stelt ze niet voor iedereen open.'],
     s_queued: ['у черзі', 'in the queue', 'in de wachtrij'],
     s_noq: ['чекає на прізвища', 'waiting for surnames', 'wacht op achternamen'],
     s_stopped: ['зупинено на {0}%', 'stopped at {0}%', 'gestopt op {0}%'],
@@ -1446,6 +1447,7 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     var h = '<div class="row' + (movable ? '' : ' fixed') + '"' + (movable ? ' draggable="true"' : '') + ' data-row="' + x.id + '">' + (movable ? '<span class="grip" aria-hidden="true">⋮⋮</span>' : '') +
       '<span class="st ' + st + '"></span><div class="t"><b>' + esc(x.name) + '</b><span class="muted small">' + T('k_' + x.kind) + ' · ' + esc(statusText(x) + offText(x)) + '</span>' +
       (lv && d ? '<div class="bar" style="margin-top:8px"><i style="width:' + pct.toFixed(1) + '%"></i></div>' : '') + '</div><div class="acts">' + a + '</div></div>';
+    if (x.closed) h += '<div class="small muted" style="margin-top:4px">' + esc(T('dl_closed', x.closed)) + '</div>';
     if (x.status === 'error') h += '<div class="err small" style="margin-top:4px">' + (x.phase === 'download' ? esc(errText(x.error)) : (x.hint === 'vram' || x.hint === 'ram' ? esc(T('e_' + x.hint)) + '<details>' : T('e_search') + '<button class="link" data-open="contact">' + T('e_write') + '</button>.<details>') + '<summary>' + T('details') + '</summary><pre>' + esc(x.error) + '</pre></details>') + '</div>';
     return h;
   }
