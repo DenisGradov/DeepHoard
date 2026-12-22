@@ -319,7 +319,8 @@ class FastSearch:
                 oom = True
             if oom:  # out of the except block, so the failed tensors are already freed
                 torch.cuda.empty_cache()
-                self.crnn_cols = len(ch) * W // 2
+                # min: a wider chunk built before the cap was set must not raise it back to a size known to fail
+                self.crnn_cols = min(self.crnn_cols or len(ch) * W, len(ch) * W // 2)
                 h = len(ch) // 2
                 chunks[:0] = [ch[:h], ch[h:]]
                 continue
