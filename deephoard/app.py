@@ -1492,6 +1492,25 @@ def marks_rev(jid: str) -> int:
     return _MARKS_REV.get(jid, 0)
 
 
+_YES: dict[str, dict[str, set[str]]] | None = None   # confirmed finds: job -> surname -> page images; None = make again
+
+
+def yes_marks(jid: str) -> dict[str, set[str]]:
+    """The confirmed finds of one book, by surname in lower case: one pass over all marks after a change, not one per
+    book. A copy: the caller may use it outside the lock."""
+    global _YES
+    with LOCK:
+        if _YES is None:
+            idx: dict[str, dict[str, set[str]]] = {}
+            for k, v in load_marks().items():
+                if isinstance(v, dict) and v.get("status") == "yes":
+                    parts = k.split("|", 2)
+                    if len(parts) == 3:
+                        idx.setdefault(parts[0], {}).setdefault(parts[1], set()).add(parts[2])
+            _YES = idx
+        return {q: set(s) for q, s in _YES.get(jid, {}).items()}
+
+
 def load_marks() -> dict:
     global _MARKS
     if _MARKS is None:
@@ -1512,6 +1531,7 @@ def get_mark(jid: str, q: str, image: str) -> dict:
 
 
 def set_mark(jid: str, q: str, image: str, status: str | None = None, note: str | None = None) -> dict:
+    global _YES
     if not jid or not q or not image:
         raise ValueError("Недостатньо даних для збереження статусу.")
     if jid not in JOBS.jobs:
@@ -1533,12 +1553,14 @@ def set_mark(jid: str, q: str, image: str, status: str | None = None, note: str 
         else:
             marks.pop(k, None)
         _MARKS_REV[jid] = marks_rev(jid) + 1
+        _YES = None
         write_private(MARKS_FILE, json.dumps(marks, ensure_ascii=False))
     return res
 
 
 def drop_marks(jid: str) -> None:
     """Forget the marks of a deleted book."""
+    global _YES
     with LOCK:
         marks = load_marks()
         gone = [k for k in marks if k.startswith(f"{jid}|")]
@@ -1546,6 +1568,7 @@ def drop_marks(jid: str) -> None:
             for k in gone:
                 del marks[k]
             _MARKS_REV[jid] = marks_rev(jid) + 1
+            _YES = None
             write_private(MARKS_FILE, json.dumps(marks, ensure_ascii=False))
 
 
@@ -2014,14 +2037,7 @@ class Jobs:
             cur &= {q.lower() for q in surnames()}
         thr5 = float(s.get("threshold_5pct", w["threshold_5pct"]))
         thr2 = float(w["threshold_2pct"])
-        yes_by_q: dict[str, set[str]] = {}
-        pref = f"{jid}|"
-        with LOCK:                                   # summary runs outside the lock; set_mark changes the dict under it
-            yes_keys = [k for k, v in load_marks().items() if k.startswith(pref) and v.get("status") == "yes"]
-        for mk_k in yes_keys:
-            parts = mk_k.split("|", 2)
-            if len(parts) == 3:
-                yes_by_q.setdefault(parts[1], set()).add(parts[2])
+        yes_by_q = yes_marks(jid)                    # summary runs outside the lock: a copy made under it
         for r in s.get("queries", []):
             if r["query"].lower() not in cur:        # a surname taken off the list since
                 continue
@@ -2674,19 +2690,14 @@ def export_all() -> Path:
     rows = []
     with LOCK:
         jobs = sorted(JOBS.jobs.values(), key=lambda j: j.get("order", 0))
-        yes: dict[tuple[str, str], set[str]] = {}     # confirmed finds go in whatever their score
-        for k, v in load_marks().items():
-            if isinstance(v, dict) and v.get("status") == "yes":
-                jid, q, img = (k.split("|", 2) + ["", ""])[:3]
-                yes.setdefault((jid, q), set()).add(img)
     for j in jobs:
         try:
             sm = JOBS.summary(j["id"], active_only=False)
         except (OSError, ValueError, KeyError, TypeError):
             continue
-        (root, pages), d = page_files(j), JOBS.dir(j)
+        (root, pages), d, yes = page_files(j), JOBS.dir(j), yes_marks(j["id"])  # confirmed finds go in whatever their score
         for q in sm["queries"]:
-            y = yes.get((j["id"], q["q"].lower()), set())
+            y = yes.get(q["q"].lower(), set())
             try:                                      # the lines are best first: read until the lower threshold
                 with (d / f"{safe_name(q['q'])}.jsonl").open(encoding="utf-8") as f:
                     for k, line in enumerate(f):
