@@ -51,17 +51,23 @@ def gpu_free_mib() -> tuple[int, int]:
         return f >> 20, t >> 20
 
 
+SMALL_CARD_MIB = 5500  # a smaller card gets the low-memory settings (segment_rfdetr.py has the same number)
+
+
 def guard(max_frac: float = 0.6, need_mib: int = 6000) -> float:
     """Refuse to start when the GPU has too little free memory; cap this process's share of it."""
     if DEVICE != "cuda":  # nvidia-smi and the memory fraction are CUDA-only; MPS/CPU share system memory
         print(f"device {DEVICE}: no GPU memory guard", flush=True)
         return 1.0
     free, total = gpu_free_mib()
-    if free < need_mib + 1500:
-        sys.exit(f"GPU free {free} MiB < {need_mib + 1500}: not starting")
+    spare = 1500
+    if total < SMALL_CARD_MIB:  # a 4 GB card never has 4.5 GB free; the search was measured to work within 1.9 GB
+        spare, need_mib = 500, min(need_mib, 2500)
+    if free < need_mib + spare:
+        sys.exit(f"GPU free {free} MiB < {need_mib + spare}: not starting")
     # a small card (6-8 GB): the usual share would leave less than the search needs (about 3.3 GB measured), so the
     # share grows until it covers 3.6 GB, never past what is free
-    frac = min(max(max_frac, min(0.75, 3600 / total)), (free - 1500) / total)
+    frac = min(max(max_frac, min(0.75, 3600 / total)), (free - spare) / total)
     torch.cuda.set_per_process_memory_fraction(frac)
     print(f"gpu free {free}/{total} MiB, fraction {frac:.2f}", flush=True)
     return frac

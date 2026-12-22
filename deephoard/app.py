@@ -247,9 +247,10 @@ def hardware() -> dict:
 
 
 # Measured with the process capped (December 2026): line detection (RF-DETR 2XL) needs about 3.4 GB of card memory and
-# the surname search about 2.6-3.3 GB, one after the other. A 6 GB card holds that; a 4 GB one does not, and the
-# search then runs on the processor by itself.
-MIN_VRAM_MIB = 5500
+# the surname search about 2.6-3.3 GB, one after the other. A 6 GB card holds that. On a 4 GB card line detection runs in
+# half precision (2.0 GB); when the memory still runs out, the book goes on with the processor (Jobs.run_one). A smaller
+# card is not tried.
+MIN_VRAM_MIB = 3900
 MIN_RAM_GB = 7.5          # "8 GB" machines report a little less
 
 
@@ -1828,6 +1829,18 @@ class Jobs:
                 proc = popen(self.command(j, ran), stdout=lf, stderr=subprocess.STDOUT, cwd=str(REPO), env=env)
                 self.hold(j, proc)
                 code = proc.wait()
+                if code and not env.get("DEEPHOARD_DEVICE") and memory_hint(self.tail(j, 40)) == "vram":
+                    # the card is too full: both stages go on from the last finished page, now with the processor
+                    self.go_on(j)
+                    lf.write("not enough card memory: going on with the processor\n")
+                    lf.flush()
+                    self.spf.clear()
+                    self.samples.clear()
+                    self.dev = "cpu"
+                    proc = popen(self.command(j, ran), stdout=lf, stderr=subprocess.STDOUT, cwd=str(REPO),
+                                 env={**env, "DEEPHOARD_DEVICE": "cpu"})
+                    self.hold(j, proc)
+                    code = proc.wait()
             except (OSError, RuntimeError) as e:
                 code = -1
                 lf.write(f"cannot run: {e}\n")
