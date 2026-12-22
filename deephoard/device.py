@@ -5,6 +5,7 @@ message, and the CPU is used only when asked for (DEEPHOARD_DEVICE=cpu).
 """
 from __future__ import annotations
 
+import platform
 import sys
 
 import torch
@@ -29,6 +30,23 @@ def pick(want: str, cuda: bool, mps: bool) -> str:
 
 
 DEVICE = pick(config.DEVICE, torch.cuda.is_available(), torch.backends.mps.is_available())
+
+
+def mkldnn_bf16() -> bool:
+    return bool(torch.backends.mkldnn.is_available() and torch.ops.mkldnn._is_mkldnn_bf16_supported())
+
+
+def cpu_has_bf16() -> bool:
+    """The processor has bfloat16 instructions of its own. Without them PyTorch still runs bfloat16, but far slower
+    than float32. On x86 mkldnn's own check is not enough: it also says yes to AVX-512 processors that only emulate it."""
+    if platform.machine().lower() in ("amd64", "x86_64"):
+        return torch.cpu._is_avx512_bf16_supported() or torch.cpu._is_amx_tile_supported()
+    return mkldnn_bf16()
+
+
+def model_dtype(device: str) -> torch.dtype:
+    """Number format of the large recogniser: bfloat16, or float32 on a processor without bfloat16 instructions."""
+    return torch.float32 if device == "cpu" and not cpu_has_bf16() else torch.bfloat16
 
 
 def synchronize() -> None:
