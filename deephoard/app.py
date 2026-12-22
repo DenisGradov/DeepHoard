@@ -2072,24 +2072,22 @@ class Jobs:
         d = self.dir(j)
         safe = safe_name(q)
         f = d / f"{safe}.jsonl"
+        limit = max(0, limit)
         try:
             st = f.stat()
         except OSError:
             return []
-        try:
+        try:                                                # one look at the folder, not one per line; the count is
+            crops = set(os.listdir(d / f"{safe}_crops"))    # in the state: a folder time can stay the same on FAT disks
             cm = (d / f"{safe}_crops").stat().st_mtime_ns
         except OSError:
-            cm = 0
-        state, ck = (st.st_mtime_ns, st.st_size, cm), (jid, safe)
+            crops, cm = set(), 0
+        state, ck = (st.st_mtime_ns, st.st_size, cm, len(crops)), (jid, safe)
         with self.rlock:
             hit = self.rcache.pop(ck, None)
             if hit and hit[0] == state and (hit[1] >= limit or hit[2]):
                 self.rcache[ck] = hit                        # used again: to the end of the line for eviction
                 return hit[3][:limit]
-        try:
-            crops = set(os.listdir(d / f"{safe}_crops"))    # one look at the folder, not one per line
-        except OSError:
-            crops = set()
         out, whole = [], True
         try:
             with f.open(encoding="utf-8") as fh:
@@ -2710,7 +2708,7 @@ def export_all() -> Path:
                                 break
                             continue
                         name = str(r["image"] or "")
-                        bad = "/" in name or "\\" in name or ".." in name
+                        bad = "/" in name or "\\" in name
                         page = "" if bad else pages.get(name.lower() if WIN else name, "")
                         page = os.path.join(root, page) if page else ""
                         lvl = "упевнено" if (ok or r["score"] >= sm["thr2"]) else "можливо"
