@@ -80,6 +80,8 @@ button,input{font:inherit;color:inherit}
 .btn.danger{color:var(--bad)}
 .btn.ico{min-height:40px;width:40px;padding:0}
 .btn:disabled{opacity:.4;cursor:not-allowed}
+.btn.wait:disabled{opacity:.75;cursor:progress}
+.btn.wait::before{content:'';display:inline-block;width:11px;height:11px;margin-right:7px;vertical-align:-1px;border-radius:50%;border:2px solid var(--accent-soft);border-top-color:var(--accent);animation:spin 1s linear infinite}
 .link{background:none;border:0;padding:0;color:var(--accent);text-decoration:underline;cursor:pointer;font-weight:600}
 
 /* side menu */
@@ -1988,7 +1990,12 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
   };
   document.addEventListener('click', function (e) {
     var o = e.target.closest('[data-open]'), v = e.target.closest('[data-v]');
-    if (o) api('/api/open', { what: o.dataset.open }).then(function (d) { if (d.url) $('seLink').textContent = d.url; }).catch(function () {});
+    if (o && !o.disabled) {
+      var wait = o.classList.contains('btn');          // the table of finds takes seconds: one click, a spinner until it is ready
+      if (wait) { o.disabled = true; o.classList.add('wait'); }
+      var done = function () { if (wait) { o.disabled = false; o.classList.remove('wait'); } };
+      api('/api/open', { what: o.dataset.open }).then(function (d) { done(); if (d.url) $('seLink').textContent = d.url; }).catch(done);
+    }
     if (v && S && !v.disabled) {
       var f = forced(), sid = v.dataset.v === 'latin' ? 'latin' : '';
       if ((v.dataset.v === 'home' || sid) && !f && (S.active_search || '') !== sid) {

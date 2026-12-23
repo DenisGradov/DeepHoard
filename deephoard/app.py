@@ -1486,7 +1486,30 @@ def rename_search(sid: str, title: str) -> dict:
 # The person's own verdict on a find (confirmed / false) and a short note, kept apart from the run files so that a
 # re-read of the book does not lose them. Key: job | surname | page image.
 _MARKS: dict | None = None
-_MARKS_REV = 0                       # grows with every change: the cached counts of finds depend on it
+_MARKS_REV: dict[str, int] = {}      # per book, grows with every change of its marks: its cached finds depend on it
+
+
+def marks_rev(jid: str) -> int:
+    return _MARKS_REV.get(jid, 0)
+
+
+_YES: dict[str, dict[str, set[str]]] | None = None   # confirmed finds: job -> surname -> page images; None = make again
+
+
+def yes_marks(jid: str) -> dict[str, set[str]]:
+    """The confirmed finds of one book, by surname in lower case: one pass over all marks after a change, not one per
+    book. A copy: the caller may use it outside the lock."""
+    global _YES
+    with LOCK:
+        if _YES is None:
+            idx: dict[str, dict[str, set[str]]] = {}
+            for k, v in load_marks().items():
+                if isinstance(v, dict) and v.get("status") == "yes":
+                    parts = k.split("|", 2)
+                    if len(parts) == 3:
+                        idx.setdefault(parts[0], {}).setdefault(parts[1], set()).add(parts[2])
+            _YES = idx
+        return {q: set(s) for q, s in _YES.get(jid, {}).items()}
 
 
 def load_marks() -> dict:
@@ -1509,7 +1532,7 @@ def get_mark(jid: str, q: str, image: str) -> dict:
 
 
 def set_mark(jid: str, q: str, image: str, status: str | None = None, note: str | None = None) -> dict:
-    global _MARKS_REV
+    global _YES
     if not jid or not q or not image:
         raise ValueError("Недостатньо даних для збереження статусу.")
     if jid not in JOBS.jobs:
@@ -1530,21 +1553,23 @@ def set_mark(jid: str, q: str, image: str, status: str | None = None, note: str 
             marks[k] = res
         else:
             marks.pop(k, None)
-        _MARKS_REV += 1
+        _MARKS_REV[jid] = marks_rev(jid) + 1
+        _YES = None
         write_private(MARKS_FILE, json.dumps(marks, ensure_ascii=False))
     return res
 
 
 def drop_marks(jid: str) -> None:
     """Forget the marks of a deleted book."""
-    global _MARKS_REV
+    global _YES
     with LOCK:
         marks = load_marks()
         gone = [k for k in marks if k.startswith(f"{jid}|")]
         if gone:
             for k in gone:
                 del marks[k]
-            _MARKS_REV += 1
+            _MARKS_REV[jid] = marks_rev(jid) + 1
+            _YES = None
             write_private(MARKS_FILE, json.dumps(marks, ensure_ascii=False))
 
 
@@ -1632,6 +1657,8 @@ class Jobs:
         for k, j in enumerate(sorted(self.jobs.values(), key=lambda j: j.get("created", 0))):
             j.setdefault("order", k + 1)
         self.fcache: dict[str, tuple[float, dict]] = {}
+        self.rcache: dict[tuple[str, str], tuple] = {}  # (job, surname file) -> (file state, lines read, whole, lines)
+        self.rlock = threading.Lock()
         self.wake = threading.Event()
         threading.Thread(target=self.loop, daemon=True).start()
 
@@ -1742,6 +1769,9 @@ class Jobs:
                 del self.jobs[jid]
                 self.cache.pop(jid, None)
                 self.fcache.pop(jid, None)
+                with self.rlock:
+                    for k in [k for k in self.rcache if k[0] == jid]:
+                        del self.rcache[k]
                 drop_marks(jid)
                 d = (JOBS_DIR / jid).resolve()
                 if d.parent == JOBS_DIR.resolve():
@@ -1978,7 +2008,7 @@ class Jobs:
         except OSError:
             return {"sure": 0, "all": 0, "by": {}}
         hit = self.fcache.get(j["id"])
-        key = (mt, tuple(j["queries"]), _MARKS_REV)
+        key = (mt, tuple(j["queries"]), marks_rev(j["id"]))
         if hit and hit[0] == key:
             return hit[1]
         try:
@@ -2020,14 +2050,7 @@ class Jobs:
             cur &= {q.lower() for q in surnames()}
         thr5 = float(s.get("threshold_5pct", w["threshold_5pct"]))
         thr2 = float(w["threshold_2pct"])
-        marks = load_marks()
-        yes_by_q: dict[str, set[str]] = {}
-        pref = f"{jid}|"
-        for mk_k, mk_v in marks.items():
-            if mk_k.startswith(pref) and mk_v.get("status") == "yes":
-                parts = mk_k.split("|", 2)
-                if len(parts) == 3:
-                    yes_by_q.setdefault(parts[1], set()).add(parts[2])
+        yes_by_q = yes_marks(jid)                    # summary runs outside the lock: a copy made under it
         for r in s.get("queries", []):
             if r["query"].lower() not in cur:        # a surname taken off the list since
                 continue
@@ -2053,25 +2076,60 @@ class Jobs:
         return {"id": jid, "name": j["name"], "queries": qs, "thr5": thr5,
                 "thr2": thr2, "note": s.get("note", "")}
 
-    def rows(self, jid: str, q: str, limit: int = 600) -> list[dict]:
-        d = self.dir(self.jobs[jid])
+    ROWS_KEPT = 100_000                  # lines kept in memory, about 55 MB; the ones used longest ago go first
+
+    def lines(self, jid: str, q: str, limit: int) -> list[tuple]:
+        """The first `limit` lines of one surname in one book, read once and kept while its file and crops stay the same.
+        The person's marks are not in here: rows() adds them, so a mark never makes a book be read again."""
+        j = self.jobs[jid]
+        d = self.dir(j)
         safe = safe_name(q)
-        out = []
+        f = d / f"{safe}.jsonl"
+        limit = max(0, limit)
         try:
-            with (d / f"{safe}.jsonl").open(encoding="utf-8") as f:
-                for k, line in enumerate(f):
+            st = f.stat()
+        except OSError:
+            return []
+        try:                                                # one look at the folder, not one per line; the count is
+            crops = set(os.listdir(d / f"{safe}_crops"))    # in the state: a folder time can stay the same on FAT disks
+            cm = (d / f"{safe}_crops").stat().st_mtime_ns
+        except OSError:
+            crops, cm = set(), 0
+        state, ck = (st.st_mtime_ns, st.st_size, cm, len(crops)), (jid, safe)
+        with self.rlock:
+            hit = self.rcache.pop(ck, None)
+            if hit and hit[0] == state and (hit[1] >= limit or hit[2]):
+                self.rcache[ck] = hit                        # used again: to the end of the line for eviction
+                return hit[3][:limit]
+        out, whole = [], True
+        try:
+            with f.open(encoding="utf-8") as fh:
+                for k, line in enumerate(fh):
                     if k >= limit:
+                        whole = False
                         break
                     r = json.loads(line)
-                    mk = get_mark(jid, q, r["image"] or r["frame"])
-                    out.append({"rank": k + 1, "score": r["score"], "frame": r["frame"], "image": r["image"],
-                                "origin": bool(origin(self.jobs[jid], r["frame"])),
-                                "text": r.get("text", ""), "mark": r.get("mark") or [0, 0], "form": r.get("form", ""),
-                                "split": r.get("top") == "split", "trap": bool((r.get("trap") or {}).get("demoted")),
-                                "mark_st": mk.get("status", ""), "note": mk.get("note", ""),
-                                "crop": f"{safe}_crops/{k:03d}.jpg" if (d / f"{safe}_crops" / f"{k:03d}.jpg").exists() else ""})
+                    c = f"{k:03d}.jpg"
+                    out.append((r["score"], r["frame"], r["image"], bool(origin(j, r["frame"])), r.get("text", ""),
+                                tuple(r.get("mark") or (0, 0)), r.get("form", ""), r.get("top") == "split",
+                                bool((r.get("trap") or {}).get("demoted")), f"{safe}_crops/{c}" if c in crops else ""))
         except (OSError, ValueError):
-            pass
+            return out                                       # a file being written: not kept
+        with self.rlock:
+            self.rcache[ck] = (state, limit, whole, out)
+            total = sum(len(v[3]) for v in self.rcache.values())
+            while total > self.ROWS_KEPT and len(self.rcache) > 1:
+                old = next(iter(self.rcache))
+                total -= len(self.rcache.pop(old)[3])
+        return out
+
+    def rows(self, jid: str, q: str, limit: int = 600) -> list[dict]:
+        out = []
+        for k, (sc, frame, image, org, text, mark, form, split, trap, crop) in enumerate(self.lines(jid, q, limit)):
+            mk = get_mark(jid, q, image or frame)
+            out.append({"rank": k + 1, "score": sc, "frame": frame, "image": image, "origin": org,
+                        "text": text, "mark": list(mark), "form": form, "split": split, "trap": trap,
+                        "mark_st": mk.get("status", ""), "note": mk.get("note", ""), "crop": crop})
         return out
 
     def image(self, jid: str, kind: str, name: str) -> Path | None:
@@ -2494,6 +2552,10 @@ def queue_state(active_only: bool = False) -> list[dict]:
     """Books being downloaded and books being searched, in the order they will run.
     active_only=True: only the books belonging to the currently selected search."""
     with LOCK:
+        jobs = list(JOBS.jobs.values())
+    for j in jobs:                                    # the counts of finds read files: outside the lock, entry() then
+        JOBS.finds(j)                                 # takes them from the cache
+    with LOCK:
         has_job = {j.get("book") for j in JOBS.jobs.values()}
         act_b = active_book_ids() if active_only else None
         out = [JOBS.entry(j) for j in JOBS.jobs.values()
@@ -2555,14 +2617,13 @@ def found(qs: list[str] | None = None, book_ids: set[str] | None = None) -> dict
     out = {q: [0, 0] for q in (surnames() if qs is None else qs)}
     low = {q.lower(): q for q in out}
     bset = active_book_ids() if book_ids is None else book_ids
-    with LOCK:
-        for j in JOBS.jobs.values():
-            if j["id"] not in bset and not (j.get("book") and j["book"] in bset):
-                continue
-            for k, (a, b) in JOBS.finds(j)["by"].items():
-                if k in low:
-                    out[low[k]][0] += a
-                    out[low[k]][1] += b
+    with LOCK:                                        # only the list under the lock: the counts read files
+        jobs = [j for j in JOBS.jobs.values() if j["id"] in bset or (j.get("book") and j["book"] in bset)]
+    for j in jobs:
+        for k, (a, b) in JOBS.finds(j)["by"].items():
+            if k in low:
+                out[low[k]][0] += a
+                out[low[k]][1] += b
     return out
 
 
@@ -2572,11 +2633,11 @@ def searches_state() -> list[dict]:
     if not ss:
         return []
     res = []
+    sfs = [found(s["queries"], set(s["books"] or [])) for s in ss]  # before the lock: they read files
     with LOCK:
         has_job = {j.get("book") for j in JOBS.jobs.values()}
-        for s in ss:
+        for s, sf in zip(ss, sfs):
             sb = set(s["books"] or [])
-            sf = found(s["queries"], sb)
             paused = any((j["id"] in sb or (j.get("book") and j["book"] in sb)) and j.get("paused_by_switch") and j["status"] in ("stopped", "stopping")
                          for j in JOBS.jobs.values()) or any(b["id"] not in has_job and b["id"] in sb and b.get("paused_by_switch") and b["status"] in ("stopped", "stopping")
                                                               for b in BOOKS.items.values())
@@ -2622,6 +2683,19 @@ def cell(v) -> str:
     return "'" + v if v[:1] in ("=", "+", "-", "@", "\t", "\r") else v
 
 
+def page_files(j: dict) -> tuple[str, dict[str, str]]:
+    """The folder of a book's page images, resolved, and their names (the key in lower case on Windows): one look at
+    the folder instead of two resolve() and an is_file() for every line of the table. The full path, as JOBS.image()
+    gives it, is os.path.join(folder, name)."""
+    base = Path(j["pages"]) if j.get("cut") else JOBS.dir(j) / "panels" / KEY
+    try:
+        root = str(base.resolve())
+        names = [e.name for e in os.scandir(base) if e.is_file()]
+    except OSError:
+        return "", {}
+    return root, {(n.lower() if WIN else n): n for n in names if os.path.splitext(n)[1].lower() in IMG}
+
+
 def export_all() -> Path:
     """All finds above the lower threshold as one table (opens in Excel); rewritten after every finished book."""
     rows = []
@@ -2632,14 +2706,29 @@ def export_all() -> Path:
             sm = JOBS.summary(j["id"], active_only=False)
         except (OSError, ValueError, KeyError, TypeError):
             continue
+        (root, pages), d, yes = page_files(j), JOBS.dir(j), yes_marks(j["id"])  # confirmed finds go in whatever their score
         for q in sm["queries"]:
-            for r in JOBS.rows(j["id"], q["q"], 1000):
-                if r["score"] < sm["thr5"] and r.get("mark_st") != "yes":
-                    continue
-                page = JOBS.image(j["id"], "panel", r["image"])
-                lvl = "упевнено" if (r.get("mark_st") == "yes" or r["score"] >= sm["thr2"]) else "можливо"
-                rows.append([cell(j["name"]), cell(q["q"]), lvl, f"{r['score']:.3f}",
-                             cell(r["frame"]), cell(r["text"]), str(page or "")])
+            y = yes.get(q["q"].lower(), set())
+            try:                                      # the lines are best first: read until the lower threshold
+                with (d / f"{safe_name(q['q'])}.jsonl").open(encoding="utf-8") as f:
+                    for k, line in enumerate(f):
+                        if k >= 1000:
+                            break
+                        r = json.loads(line)
+                        ok = (r["image"] or r["frame"]) in y
+                        if r["score"] < sm["thr5"] and not ok:
+                            if not y:
+                                break
+                            continue
+                        name = str(r["image"] or "")
+                        bad = "/" in name or "\\" in name
+                        page = "" if bad else pages.get(name.lower() if WIN else name, "")
+                        page = os.path.join(root, page) if page else ""
+                        lvl = "упевнено" if (ok or r["score"] >= sm["thr2"]) else "можливо"
+                        rows.append([cell(j["name"]), cell(q["q"]), lvl, f"{r['score']:.3f}",
+                                     cell(r["frame"]), cell(r.get("text", "")), page])
+            except (OSError, ValueError):
+                pass
     try:
         with _WRITE:
             OUT.mkdir(parents=True, exist_ok=True)
