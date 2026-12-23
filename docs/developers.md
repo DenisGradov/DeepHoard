@@ -75,6 +75,8 @@ The search is resumable per frame and surname: a stopped run continues where it 
   its own share (`--max-frac`, default 0.45). The models in memory take about 8-12 GB during a scan.
   A card with less than 5.5 GB needs 3 GB free: line detection then runs in half precision. If the memory still runs
   out, the program starts the book once more on the CPU, from the last saved page (`tools/check_small_card.py`).
+  On CUDA one step of the keyword Viterbi is recorded as a CUDA graph and replayed for every frame of the line;
+  `DEEPHOARD_NO_CUDA_GRAPH=1` turns this off (step by step, as before, slower).
 - Apple Silicon (M1 or later) works too, through PyTorch's MPS backend (Intel Macs do not: PyTorch is no longer built for them): the device is a setting,
   `DEEPHOARD_DEVICE=gpu|cuda|mps|cpu` (see `deephoard/config.py`). The default `gpu` takes CUDA, else MPS, and stops
   with a message when there is neither: the CPU is used only when asked for (`DEEPHOARD_DEVICE=cpu`, slow).
