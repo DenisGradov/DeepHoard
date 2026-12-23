@@ -76,6 +76,8 @@ The search is resumable per frame and surname: a stopped run continues where it 
 - Apple Silicon (M1 or later) works too, through PyTorch's MPS backend (Intel Macs do not: PyTorch is no longer built for them): the device is a setting,
   `DEEPHOARD_DEVICE=gpu|cuda|mps|cpu` (see `deephoard/config.py`). The default `gpu` takes CUDA, else MPS, and stops
   with a message when there is neither: the CPU is used only when asked for (`DEEPHOARD_DEVICE=cpu`, slow).
+  On a CPU without bfloat16 instructions the e10 recogniser runs in float32 (about 5 times faster there, 1.2 GB more RAM);
+  `python -m tools.check_model_dtype --time` shows the choice and times both formats.
   Install the plain PyPI torch wheels (no CUDA index). There is no free-memory guard and `--max-frac` is ignored on MPS: the models share system
   memory, so 16 GB of RAM or more is advised. On MPS the keyword Viterbi runs on the CPU (faster there: many tiny
   steps). Measured on an M1 Pro without the e10 recogniser: line detection about 0.55 s per half-page, CTC reader

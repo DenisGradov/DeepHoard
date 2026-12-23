@@ -210,7 +210,7 @@ class FastSearch:
         self.post_dir = None  # the current book's Kraken posteriors (set by main before run_book)
         self.prm = BP.load_params() if bind else None
         self._lps = None
-        from .engine import Engine  # e10 with bf16 weights; sets the per-process GPU memory fraction
+        from .engine import Engine  # e10 (number format: device.model_dtype); sets the per-process GPU memory fraction
         self.eng = Engine(model_path=self.lang.verifier, max_frac=max_frac, dec_batch=192, need_mib=3000)
         self.new_forms, self.split = new_forms, split
         self.profiles = profiles or {}  # sn -> profile dict
