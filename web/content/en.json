@@ -158,7 +158,7 @@
     "req_h3": "What the computer needs",
     "req": [
       "12 GB of free disk space and an internet connection for the first start.",
-      "Best: an NVIDIA graphics card (8 GB of memory or more; 6 GB is enough too) or a Mac with an Apple chip and 16 GB of memory. A page is read in about a second.",
+      "Best: an NVIDIA graphics card (8 GB of memory or more; 4 GB can be enough too) or a Mac with an Apple chip and 16 GB of memory. A page is read in about a second.",
       "Without them the program works too, on the processor, but slowly: 10-20 seconds per page. It needs 8 GB of RAM or more."
     ],
     "more": "The full instructions, updating and working on a rented server: <a href=\"{repo}/blob/main/README.en.md#install\">the README on GitHub</a>."

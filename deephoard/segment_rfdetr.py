@@ -23,6 +23,8 @@ from pathlib import Path
 
 HF_REPO = "models--Kansallisarkisto--rfdetr-textline-textregion-detection-2xl"
 
+SMALL_CARD_MIB = 5500  # a smaller card gets the low-memory settings (engine.py has the same number)
+
 
 def default_ckpt() -> str | None:
     if os.environ.get("DEEPHOARD_RFDETR_CKPT"):
@@ -73,7 +75,12 @@ def main():
     if dev == "cuda":
         free_b, total_b = torch.cuda.mem_get_info()
         mem = a.mem if a.mem is not None else min(0.85, max(0.35, 3700 / (total_b >> 20)))
-        if a.mem is None and (free_b >> 20) < 3500:
+        # a 4 GB card: half precision (2.0 GB instead of 3.4). The free memory is not checked here: on Windows this
+        # figure is far too low on such a card (2.7 GB on an empty one). Too little memory ends in "out of memory",
+        # and the program then goes on with the processor
+        small = (total_b >> 20) < SMALL_CARD_MIB
+        a.fp16 = a.fp16 or small
+        if a.mem is None and not small and (free_b >> 20) < 3500:
             sys.exit(f"GPU free {free_b >> 20} MiB < 3500: not starting (line detection needs about 3.4 GB of card memory; "
                      "close the programs that use the card, or set DEEPHOARD_DEVICE=cpu)")
         torch.cuda.set_per_process_memory_fraction(mem)
