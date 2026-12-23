@@ -230,6 +230,7 @@ class FastSearch:
             self.crnn = self.crnn.to(DEVICE).eval()
         self.scan_index = None
         self.crnn_batch = crnn_batch
+        self.crnn_cols = 0  # cap on lines x width of a CRNN chunk, set the first time the card runs out of memory
         self.kw_chunk = kw_chunk
         w = json.loads(WEIGHTS.read_text(encoding="utf-8"))
         self.coef = np.array(w["coef"], float)
@@ -290,17 +291,39 @@ class FastSearch:
             return Z.to(DEVICE), lens
         order = sorted(range(L), key=lambda i: arrs[i].shape[1])
         res = [None] * L
-        for b in range(0, L, self.crnn_batch):
-            ch = order[b:b + self.crnn_batch]
+        # A chunk holds at most crnn_batch lines. Long lines (printed books, wide spreads) can still run the card out
+        # of memory: the chunk is then halved, and from then on chunks are also capped by lines x width (crnn_cols).
+        chunks, cur = [], []
+        for i in order:
+            full = len(cur) >= self.crnn_batch or (self.crnn_cols and (len(cur) + 1) * arrs[i].shape[1] > self.crnn_cols)
+            if cur and full:
+                chunks.append(cur); cur = []
+            cur.append(i)
+        if cur:
+            chunks.append(cur)
+        while chunks:
+            ch = chunks.pop(0)
             W = max(arrs[i].shape[1] for i in ch)
-            if self.crnn_batch == 1:
-                lp = self.crnn(torch.from_numpy(arrs[ch[0]][None, None].copy()).to(DEVICE))
-                res[ch[0]] = lp[:, 0] - lp[:, 0].max(-1).values[:, None]
+            oom = False
+            try:
+                if len(ch) == 1:
+                    outs = self.crnn(torch.from_numpy(arrs[ch[0]][None, None].copy()).to(DEVICE))[:, 0][None]
+                else:
+                    x = np.zeros((len(ch), 1, 128, W), np.float32)
+                    for j, i in enumerate(ch):
+                        x[j, 0, :, :arrs[i].shape[1]] = arrs[i]
+                    outs = V.crnn_exact(self.crnn, torch.from_numpy(x).to(DEVICE), [arrs[i].shape[1] for i in ch])  # masked: = batch 1
+            except RuntimeError as e:  # torch.OutOfMemoryError on CUDA, a RuntimeError "... out of memory" on MPS
+                if len(ch) == 1 or "out of memory" not in str(e):
+                    raise
+                oom = True
+            if oom:  # out of the except block, so the failed tensors are already freed
+                torch.cuda.empty_cache()
+                # min: a wider chunk built before the cap was set must not raise it back to a size known to fail
+                self.crnn_cols = min(self.crnn_cols or len(ch) * W, len(ch) * W // 2)
+                h = len(ch) // 2
+                chunks[:0] = [ch[:h], ch[h:]]
                 continue
-            x = np.zeros((len(ch), 1, 128, W), np.float32)
-            for j, i in enumerate(ch):
-                x[j, 0, :, :arrs[i].shape[1]] = arrs[i]
-            outs = V.crnn_exact(self.crnn, torch.from_numpy(x).to(DEVICE), [arrs[i].shape[1] for i in ch])  # masked: = batch 1
             for j, i in enumerate(ch):
                 l = outs[j]
                 res[i] = l - l.max(-1).values[:, None]
