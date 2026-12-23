@@ -111,17 +111,17 @@ def main():
     tg = tc = 0.0
     n_lines = 0
     a.out.parent.mkdir(parents=True, exist_ok=True)
-    with a.out.open("a", encoding="utf-8") as fh:
-        for k, im in enumerate(ims, 1):
-            sync()
-            t1 = time.time()
-            lm, lc, rm, rc, shape = predict_masks(model, str(a.pages / im), max_size=a.max_size, confidence_threshold=a.conf)
-            sync()
+    # The model part (GPU) of one page and the polygon part (CPU) of the page before it run at the same time: the
+    # masks are plain numpy arrays, a second thread turns them into lines while the card works on the next page.
+    # Pages are written in the same order and with the same lines as one at a time.
+    from concurrent.futures import ThreadPoolExecutor
+    t_start = time.time()
+    with a.out.open("a", encoding="utf-8") as fh, ThreadPoolExecutor(1) as post_pool:
+        def post(k, im, masks):
+            nonlocal tc, n_lines
             t2 = time.time()
-            lp, lconf, lbox, *_ = masks_to_polygons(lm, lc, rm, rc, shape)
-            t3 = time.time()
-            tg += t2 - t1
-            tc += t3 - t2
+            lp, lconf, lbox, *_ = masks_to_polygons(*masks)
+            tc += time.time() - t2
             lines = []
             for bb, c in zip(lbox, lconf):
                 x0, y0, x1, y1 = (int(round(float(v))) for v in bb)
@@ -131,9 +131,24 @@ def main():
             fh.write(json.dumps({"image": im, "lines": lines}) + "\n")
             if k % 20 == 0:
                 fh.flush()
-                print(f"{k}/{len(ims)} gpu {tg / k:.3f} s/img cpu {tc / k:.3f} s/img lines/img {n_lines / k:.1f}", flush=True)
+                print(f"{k}/{len(ims)} gpu {tg / k:.3f} s/img cpu {tc / k:.3f} s/img "
+                      f"wall {(time.time() - t_start) / k:.3f} s/img lines/img {n_lines / k:.1f}", flush=True)
+
+        pending = None
+        for k, im in enumerate(ims, 1):
+            sync()
+            t1 = time.time()
+            masks = predict_masks(model, str(a.pages / im), max_size=a.max_size, confidence_threshold=a.conf)
+            sync()
+            tg += time.time() - t1
+            if pending is not None:
+                pending.result()        # the page before is written; an error there stops the run here
+            pending = post_pool.submit(post, k, im, masks)
+        if pending is not None:
+            pending.result()
     n = max(1, len(ims))
     stat = {"images": len(ims), "gpu_s_per_image": round(tg / n, 3), "cpu_post_s_per_image": round(tc / n, 3),
+            "wall_s_per_image": round((time.time() - t_start) / n, 3),
             "lines_per_image": round(n_lines / n, 1), "max_size": a.max_size, "fp16": a.fp16, "load_s": round(t_load, 1)}
     print(json.dumps(stat), flush=True)
     a.out.with_suffix(".stat.json").write_text(json.dumps(stat, indent=1), encoding="utf-8")
