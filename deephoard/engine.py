@@ -25,8 +25,6 @@ from transformers.modeling_outputs import BaseModelOutput  # noqa: E402
 from . import config
 from .device import DEVICE, model_dtype, synchronize
 
-DTYPE = model_dtype(DEVICE)
-
 
 class Proc(TrOCRProcessor):
     def __init__(self, image_processor, tokenizer):
@@ -97,7 +95,16 @@ class Engine:
         except Exception:
             self.proc = TrOCRProcessor.from_pretrained(str(model_path))
         self.tok = self.proc.tokenizer
-        self.model = VisionEncoderDecoderModel.from_pretrained(str(model_path), torch_dtype=DTYPE).to(DEVICE).eval()
+        self.dtype = model_dtype(DEVICE)
+        try:
+            self.model = VisionEncoderDecoderModel.from_pretrained(str(model_path), torch_dtype=self.dtype).to(DEVICE).eval()
+        except (MemoryError, OSError, RuntimeError) as e:
+            if self.dtype != torch.float32:
+                raise
+            # float32 takes 1.2 GB more memory than bfloat16: on a full computer go on slowly rather than not at all
+            print(f"float32 model did not load ({type(e).__name__}: {str(e)[:120]}): using bfloat16, slower", flush=True)
+            self.dtype = torch.bfloat16
+            self.model = VisionEncoderDecoderModel.from_pretrained(str(model_path), torch_dtype=self.dtype).to(DEVICE).eval()
         size = self.proc.image_processor.size
         self.tw, self.th = size["width"], size["height"]
         enc = self.model.encoder
@@ -117,7 +124,7 @@ class Engine:
         self.n_dec = 0
 
     def pixel(self, ims):
-        return self.proc(images=ims, return_tensors="pt").pixel_values.to(dtype=DTYPE, device=DEVICE)
+        return self.proc(images=ims, return_tensors="pt").pixel_values.to(dtype=self.dtype, device=DEVICE)
 
     @torch.no_grad()
     def encode(self, ims: list[Image.Image]) -> torch.Tensor:
@@ -126,7 +133,7 @@ class Engine:
         outs = []
         for i in range(0, len(ims), self.enc_batch):
             px = self.pixel(ims[i:i + self.enc_batch])
-            with torch.autocast(DEVICE, dtype=torch.bfloat16, enabled=DTYPE == torch.bfloat16):
+            with torch.autocast(DEVICE, dtype=torch.bfloat16, enabled=self.dtype == torch.bfloat16):
                 outs.append(self.model.encoder(pixel_values=px).last_hidden_state)
         synchronize()
         self.t_enc += time.time() - t0
@@ -168,7 +175,7 @@ class Engine:
             # only positions that carry a surname token are needed
             lines_idx = torch.tensor([items[i][0] for i in idx], device=DEVICE)
             hs = enc.index_select(0, lines_idx)
-            with torch.autocast(DEVICE, dtype=torch.bfloat16, enabled=DTYPE == torch.bfloat16):
+            with torch.autocast(DEVICE, dtype=torch.bfloat16, enabled=self.dtype == torch.bfloat16):
                 logits = self.model(encoder_outputs=BaseModelOutput(last_hidden_state=hs), decoder_input_ids=dec_in.to(DEVICE)).logits
             selc = sel.to(DEVICE)
             lg = logits[selc].float()  # n_sel x V

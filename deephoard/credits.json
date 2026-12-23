@@ -26,9 +26,19 @@
    "nick": "petro-kiuppier",
    "url": "https://github.com/petro-kiuppier",
    "what": [
-    "Знайшов і виправив збій завантаження з FamilySearch (помилка 302 на кожному кадрі).",
-    "Found and fixed the FamilySearch download failure (error 302 on every frame).",
-    "Vond en verhielp de storing bij het downloaden van FamilySearch (fout 302 bij elk beeld)."
+    "Знайшов і виправив збій завантаження з FamilySearch (помилка 302 на кожному кадрі). Швидший пошук на відеокарті, швидкі «Усі знахідки» і таблиця знахідок, захист від браку відеопам'яті та місця на диску.",
+    "Found and fixed the FamilySearch download failure (error 302 on every frame). A faster search on the graphics card, fast All finds and table of finds, protection from running out of card memory and disk space.",
+    "Vond en verhielp de storing bij het downloaden van FamilySearch (fout 302 bij elk beeld). Sneller zoeken op de videokaart, snelle Alle vondsten en vondstentabel, bescherming tegen te weinig videogeheugen en schijfruimte."
+   ]
+  },
+  {
+   "name": "Vladyslav Zakharchenko",
+   "nick": "vzakh",
+   "url": "https://github.com/vzakh",
+   "what": [
+    "Робота на відеокартах NVIDIA з 4 ГБ пам'яті, швидший пошук на процесорі.",
+    "NVIDIA cards with 4 GB of memory, a faster search on the processor.",
+    "NVIDIA-kaarten met 4 GB geheugen, sneller zoeken op de processor."
    ]
   },
   {

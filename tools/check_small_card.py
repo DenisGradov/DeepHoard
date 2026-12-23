@@ -28,12 +28,14 @@ SEARCH = [
     (5500, 4500, 0.55), (6144, 6000, 0.59), (8192, 8000, 0.45), (8192, 4500, 0.37),
 ]
 OOM = "torch.OutOfMemoryError: CUDA out of memory."
-# last line of the failed run (None: no failure), chosen device, DEEPHOARD_DEVICE, Stop pressed -> job status, runs
+# last line of the failed run (None: no failure), chosen device, DEEPHOARD_DEVICE, Stop pressed, card MiB -> job status, runs
 ENDS = [
-    (None, "gpu", "", False, "done", 1), (OOM, "gpu", "", False, "done", 2),
-    ("GPU free 2100 MiB < 3000: not starting", "gpu", "", False, "done", 2),
-    ("ValueError", "gpu", "", False, "error", 1), (OOM, "cpu", "", False, "error", 1),
-    (OOM, "gpu", "cuda", False, "error", 1), (OOM, "gpu", "", True, "stopped", 1),
+    (None, "gpu", "", False, 4096, "done", 1), (OOM, "gpu", "", False, 4096, "done", 2),
+    ("GPU free 2100 MiB < 3000: not starting", "gpu", "", False, 4096, "done", 2),
+    ("ValueError", "gpu", "", False, 4096, "error", 1), (OOM, "cpu", "", False, 4096, "error", 1),
+    (OOM, "gpu", "cuda", False, 4096, "error", 1), (OOM, "gpu", "", True, 4096, "stopped", 1),
+    # a larger card: other programs hold the memory, the person is told (no silent switch to the processor)
+    (OOM, "gpu", "", False, 8192, "error", 1), (OOM, "gpu", "", False, 5500, "error", 1), (OOM, "gpu", "", False, 0, "error", 1),
 ]
 
 
@@ -96,7 +98,7 @@ def check_ends(app, root):
     with patch.object(app.Jobs, "loop", lambda self: None):
         jobs = app.JOBS = app.Jobs()
     hold = app.Jobs.hold
-    for n, (fail, device, env, stop, status, runs) in enumerate(ENDS):
+    for n, (fail, device, env, stop, mib, status, runs) in enumerate(ENDS):
         setenv(env)
         app.SETTINGS.set("device", device)
         j = {"id": f"job{n}", "name": "test", "pages": str(pages), "queries": ["Иванов"], "status": "queued", "total": 1}
@@ -111,13 +113,15 @@ def check_ends(app, root):
                 job["status"] = "stopping"
 
         jobs.jobs = {j["id"]: j}
-        with patch.object(app, "_HW", {"kind": "cuda", "name": "test", "vram_mib": 4096}), \
+        jobs.dir(j).mkdir(parents=True, exist_ok=True)      # an older run that ran out of card memory must not count
+        (jobs.dir(j) / "log.txt").write_text(f"{OOM}\n", encoding="utf-8")
+        with patch.object(app, "_HW", {"kind": "cuda", "name": "test", "vram_mib": mib}), \
                 patch.object(app, "wanted", lambda job: list(job["queries"])), patch.object(app, "export_all"), \
                 patch.object(jobs, "command", lambda job, q, code=code: [sys.executable, "-c", code]), \
                 patch.object(jobs, "hold", held):
             jobs.run_one(j)
         log = (jobs.dir(j) / "log.txt").read_text(encoding="utf-8")
-        assert (j["status"], log.count("RUN")) == (status, runs), (fail, device, env, stop, j["status"], log)
+        assert (j["status"], log.count("RUN")) == (status, runs), (fail, device, env, stop, mib, j["status"], log)
 
 
 def main():
@@ -129,7 +133,7 @@ def main():
         app.DEVICE.info = {"cuda": True, "mps": False, "name": "test"}
         ckpt = root / "checkpoint.pth"
         ckpt.write_bytes(b"")
-        assert engine.SMALL_CARD_MIB == segment_rfdetr.SMALL_CARD_MIB
+        assert engine.SMALL_CARD_MIB == segment_rfdetr.SMALL_CARD_MIB == app.SMALL_CARD_MIB
         check_devices(app)
         check_detection(segment_rfdetr, ckpt)
         check_search(engine)

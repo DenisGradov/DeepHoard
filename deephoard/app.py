@@ -251,6 +251,7 @@ def hardware() -> dict:
 # half precision (2.0 GB); when the memory still runs out, the book goes on with the processor (Jobs.run_one). A smaller
 # card is not tried.
 MIN_VRAM_MIB = 3900
+SMALL_CARD_MIB = 5500    # below this the program may finish a book on the processor by itself (engine.py has the same number)
 MIN_RAM_GB = 7.5          # "8 GB" machines report a little less
 
 
@@ -278,6 +279,12 @@ def ram_gb() -> tuple[float, float]:
         return total, free
     except (ValueError, OSError, AttributeError):
         return 0.0, 0.0
+
+
+def small_card() -> bool:
+    """An NVIDIA card known to have less memory than SMALL_CARD_MIB."""
+    hw = hardware()
+    return hw["kind"] == "cuda" and 0 < hw["vram_mib"] < SMALL_CARD_MIB
 
 
 def memory_hint(text: str) -> str:
@@ -1842,6 +1849,8 @@ class Jobs:
             self.running = j["id"]
             self.save()
         with (d / "log.txt").open("a", encoding="utf-8") as lf:
+            lf.flush()
+            log0 = (d / "log.txt").stat().st_size         # this run's part of the log starts here
             lf.write(f"\n==== {time.strftime('%Y-%m-%d %H:%M:%S')} start: {len(j['queries'])} surnames, {j['pages']}\n")
             lf.flush()
             try:
@@ -1859,8 +1868,10 @@ class Jobs:
                 proc = popen(self.command(j, ran), stdout=lf, stderr=subprocess.STDOUT, cwd=str(REPO), env=env)
                 self.hold(j, proc)
                 code = proc.wait()
-                if code and not env.get("DEEPHOARD_DEVICE") and memory_hint(self.tail(j, 40)) == "vram":
-                    # the card is too full: both stages go on from the last finished page, now with the processor
+                if code and not env.get("DEEPHOARD_DEVICE") and small_card() and memory_hint(self.log_from(j, log0)) == "vram":
+                    # a small card is too full: both stages go on from the last finished page, now with the processor.
+                    # On a larger card another program holds the memory: the person is told to close it (hint "vram"),
+                    # a silent switch would make the book many times slower
                     self.go_on(j)
                     lf.write("not enough card memory: going on with the processor\n")
                     lf.flush()
@@ -1924,6 +1935,16 @@ class Jobs:
                         self.proc, self.running = None, None
                     time.sleep(5)
                 self.wake.set()
+
+    def log_from(self, j: dict, start: int) -> str:
+        """The end of the job's log, nothing before byte `start` (an older run may have failed for another reason)."""
+        try:
+            with (self.dir(j) / "log.txt").open("rb") as f:
+                f.seek(0, 2)
+                f.seek(max(start, f.tell() - 6000))
+                return f.read().decode("utf-8", "replace")
+        except OSError:
+            return ""
 
     def tail(self, j: dict, n: int = 3) -> str:
         try:

@@ -163,7 +163,7 @@ To stop: Ctrl+C in the terminal. To start again: the second command. The models 
 - Best: an NVIDIA graphics card (8 GB of memory or more; 4 GB can be enough too) or a Mac with an Apple chip and 16 GB of memory. A page is
   read in about a second.
 - Without them the program works too, on the processor, but slowly: 10-20 seconds per page. If the graphics card has less than
-  4 GB of memory, or its memory runs out, the program sees that by itself and searches on the processor. It needs 8 GB of RAM or
+  4 GB of memory, or a 4 GB card runs out of it, the program sees that by itself and searches on the processor. It needs 8 GB of RAM or
   more.
 
 ## How to use it
@@ -320,7 +320,11 @@ send that text.
 - Kostiantyn Shchypanov ([sh_kostya_v](https://www.threads.com/@sh_kostya_v)): the saved searches in the left
   menu, marks and notes on finds, paging through sheets, names for searches (ideas and code); the ideas of New
   search and of the Check folders button.
-- [petro-kiuppier](https://github.com/petro-kiuppier): found and fixed the FamilySearch download failure (error 302).
+- [petro-kiuppier](https://github.com/petro-kiuppier): found and fixed the FamilySearch download failure (error 302);
+  a faster search on the graphics card, fast All finds and table of finds, protection from running out of card memory and
+  disk space.
+- Vladyslav Zakharchenko ([vzakh](https://github.com/vzakh)): NVIDIA cards with 4 GB of memory, a faster search on the
+  processor.
 - Dariia Vozna ([dariia_vozna](https://www.threads.com/@dariia_vozna)): the patch that the surnames for a single
   book grew from.
 - [kshchuk](https://github.com/kshchuk): search in Polish and Latin books (the idea and the code).
