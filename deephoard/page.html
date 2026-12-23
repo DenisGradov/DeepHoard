@@ -213,7 +213,7 @@ ol.todo p{color:var(--ink-2);font-size:15.5px;margin-top:4px}
 .stage{display:grid;grid-template-columns:190px 1fr 120px;gap:14px;align-items:center;padding:6px 0;font-size:15.5px}
 @media (max-width:720px){.stage{grid-template-columns:1fr 90px}.stage .bar{grid-column:1/-1;order:3}}
 .stage.now{font-weight:700}
-.stage .spn{display:inline-block;width:13px;height:13px;margin-right:8px;vertical-align:-1px;border-radius:50%;border:2px solid var(--accent-soft);border-top-color:var(--accent);animation:spin 1s linear infinite}
+.stage .spn,.fi-load .spn{display:inline-block;width:13px;height:13px;margin-right:8px;vertical-align:-1px;border-radius:50%;border:2px solid var(--accent-soft);border-top-color:var(--accent);animation:spin 1s linear infinite}
 .stage.now .bar:not(.any) i{background-image:linear-gradient(90deg,transparent,rgba(255,255,255,.38),transparent);background-size:70px 100%;background-repeat:no-repeat;animation:shine 1.6s linear infinite}
 @keyframes shine{0%{background-position:-70px 0}100%{background-position:calc(100% + 70px) 0}}
 .stage .r{text-align:right;color:var(--ink-3);font-weight:400}
@@ -912,6 +912,7 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     fi_none: ['Упевнених збігів для цього прізвища в книзі немає.', 'There are no sure matches for this surname in the book.', 'Er zijn in het boek geen zekere overeenkomsten voor deze achternaam.'],
     fi_weak: [' Можна глянути слабкі збіги: поставте позначку вище.', ' You can look at the weak matches: tick the box above.', ' U kunt de zwakke overeenkomsten bekijken: zet het vinkje hierboven aan.'],
     fi_err: ['Не вдалося відкрити знахідки', 'The finds could not be opened', 'De vondsten konden niet worden geopend'],
+    fi_loading: ['Відкриваємо знахідки…', 'Opening the finds…', 'Bezig met het openen van de vondsten…'],
     vw_page: ['Сторінка {0}', 'Page {0}', 'Pagina {0}'],
     zoom: ['Збільшити', 'Zoom in', 'Inzoomen'],
     unzoom: ['Зменшити', 'Zoom out', 'Uitzoomen'],
@@ -1673,10 +1674,18 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     $('fiTabs').innerHTML = RES.sum.queries.map(function (x) {
       return '<button data-q="' + esc(x.q) + '" class="' + (x.q === q ? 'on' : '') + '">' + esc(x.q) + '<small class="num">' + x.n2 + '</small></button>';
     }).join('');
-    $('fiCards').innerHTML = '';
-    if (q) api((RES.sum.id ? '/api/results?job=' + RES.sum.id + '&q=' : '/api/finds?q=') + encodeURIComponent(q)).then(function (d) { RES.rows = d.rows; cards(); });
-    else cards();
+    var my = ++FI_REQ;                                // a reply to an older click must not replace this list
+    RES.rows = []; RES.err = ''; RES.loading = !!q;
+    cards();
+    if (q) api((RES.sum.id ? '/api/results?job=' + RES.sum.id + '&q=' : '/api/finds?q=') + encodeURIComponent(q)).then(function (d) {
+      if (my !== FI_REQ) return;
+      RES.rows = d.rows; RES.loading = false; cards();
+    }).catch(function (e) {
+      if (my !== FI_REQ) return;
+      RES.loading = false; RES.err = e.message; cards();
+    });
   }
+  var FI_REQ = 0;
   var FI_FILT = 'all';
   function fiFiltHtml() {
     var opts = [['all', 'fi_f_all'], ['act', 'fi_f_act'], ['yes', 'fi_f_yes'], ['new', 'fi_f_new']];
@@ -1692,6 +1701,8 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
   function cards() {
     var s = RES.sum, all = $('fiAll').checked;
     $('fiFilt').innerHTML = fiFiltHtml();
+    if (RES.loading) { $('fiCards').innerHTML = '<div class="empty fi-load" role="status"><span class="spn"></span>' + T('fi_loading') + '</div>'; return; }
+    if (RES.err) { $('fiCards').innerHTML = '<div class="empty"><h2>' + T('fi_err') + '</h2><p class="lead">' + esc(RES.err) + '</p></div>'; return; }
     var rows = RES.rows.filter(function (r) {
       var st = r.mark_st || '';
       if (!(all || r.score >= s.thr5 || st === 'yes')) return false;
