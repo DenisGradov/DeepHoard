@@ -1,6 +1,6 @@
-"""Compute device. DEEPHOARD_DEVICE (config.DEVICE): gpu (default) / cuda / mps / cpu.
+"""Compute device. DEEPHOARD_DEVICE (config.DEVICE): gpu (default) / cuda / mps / xpu / cpu.
 
-gpu = CUDA, else Apple MPS. There is no silent fall-back to the CPU: without a usable GPU the run stops with a
+gpu = CUDA, else Apple MPS, else Intel Arc (xpu). There is no silent fall-back to the CPU: without a usable GPU the run stops with a
 message, and the CPU is used only when asked for (DEEPHOARD_DEVICE=cpu).
 """
 from __future__ import annotations
@@ -12,10 +12,10 @@ import torch
 
 from . import config
 
-CHOICES = ("gpu", "cuda", "mps", "cpu")
+CHOICES = ("gpu", "cuda", "mps", "xpu", "cpu")
 
 
-def pick(want: str, cuda: bool, mps: bool) -> str:
+def pick(want: str, cuda: bool, mps: bool, xpu: bool = False) -> str:
     """The device for a setting, given what this machine has. Exits when the setting cannot be met."""
     if want not in CHOICES:
         sys.exit(f"DEEPHOARD_DEVICE={want!r}: expected one of {', '.join(CHOICES)}")
@@ -25,7 +25,10 @@ def pick(want: str, cuda: bool, mps: bool) -> str:
         return "cuda"
     if want in ("gpu", "mps") and mps:
         return "mps"
-    sys.exit(f"DEEPHOARD_DEVICE={want}: not available here (CUDA {'yes' if cuda else 'no'}, MPS {'yes' if mps else 'no'}). "
+    if want in ("gpu", "xpu") and xpu:
+        return "xpu"
+    sys.exit(f"DEEPHOARD_DEVICE={want}: not available here (CUDA {'yes' if cuda else 'no'}, MPS {'yes' if mps else 'no'}, "
+             f"XPU {'yes' if xpu else 'no'}). "
              "Check the torch build and the driver, or set DEEPHOARD_DEVICE=cpu to run on the CPU (slow).")
 
 
@@ -48,7 +51,7 @@ if _CUDA and config.DEVICE in ("gpu", "cuda") and cuda_too_old():
     sys.exit("DEEPHOARD_DEVICE={}: ".format(config.DEVICE) + ("the NVIDIA card is older than this PyTorch build supports "
              "(compute capability {}.{}, the build starts at {}.{}): set DEEPHOARD_DEVICE=cpu to run on the CPU (slow)"
              ).format(*cuda_too_old()))
-DEVICE = pick(config.DEVICE, _CUDA, torch.backends.mps.is_available())
+DEVICE = pick(config.DEVICE, _CUDA, torch.backends.mps.is_available(), torch.xpu.is_available())
 
 
 def mkldnn_bf16() -> bool:
@@ -73,6 +76,8 @@ def synchronize() -> None:
         torch.cuda.synchronize()
     elif DEVICE == "mps":
         torch.mps.synchronize()
+    elif DEVICE == "xpu":
+        torch.xpu.synchronize()
 
 
 def empty_cache() -> None:
@@ -80,3 +85,5 @@ def empty_cache() -> None:
         torch.cuda.empty_cache()
     elif DEVICE == "mps":
         torch.mps.empty_cache()
+    elif DEVICE == "xpu":
+        torch.xpu.empty_cache()

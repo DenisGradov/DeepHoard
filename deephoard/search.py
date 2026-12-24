@@ -63,7 +63,7 @@ from . import power as SP
 from . import v3core as V
 from .crnn_model import CRNN
 from .ctc import viterbi_lines
-from .device import DEVICE, synchronize
+from .device import DEVICE, empty_cache, synchronize
 from .textnorm import frame_of, nrm
 
 PKG = Path(__file__).resolve().parent
@@ -318,7 +318,7 @@ class FastSearch:
                     raise
                 oom = True
             if oom:  # out of the except block, so the failed tensors are already freed
-                torch.cuda.empty_cache()
+                empty_cache()
                 # min: a wider chunk built before the cap was set must not raise it back to a size known to fail
                 self.crnn_cols = min(self.crnn_cols or len(ch) * W, len(ch) * W // 2)
                 h = len(ch) // 2

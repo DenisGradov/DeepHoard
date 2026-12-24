@@ -59,9 +59,9 @@ def main():
     # same rule as deephoard/device.py (this script imports nothing from the package): gpu = CUDA, else MPS; the CPU
     # only when asked for
     want = (os.environ.get("DEEPHOARD_DEVICE") or "gpu").strip().lower()
-    cuda, mps = torch.cuda.is_available(), torch.backends.mps.is_available()
-    if want not in ("gpu", "cuda", "mps", "cpu"):
-        sys.exit(f"DEEPHOARD_DEVICE={want!r}: expected one of gpu, cuda, mps, cpu")
+    cuda, mps, xpu = torch.cuda.is_available(), torch.backends.mps.is_available(), torch.xpu.is_available()
+    if want not in ("gpu", "cuda", "mps", "xpu", "cpu"):
+        sys.exit(f"DEEPHOARD_DEVICE={want!r}: expected one of gpu, cuda, mps, xpu, cpu")
     if cuda and want in ("gpu", "cuda"):
         # a card older than this torch build has code for (device.cuda_too_old): is_available() is True, and loading
         # the model then fails with "no kernel image is available for execution on the device"
@@ -80,10 +80,13 @@ def main():
         dev = "cuda"
     elif want in ("gpu", "mps") and mps:
         dev = "mps"
+    elif want in ("gpu", "xpu") and xpu:
+        dev = "xpu"
     else:
-        sys.exit(f"DEEPHOARD_DEVICE={want}: not available here (CUDA {'yes' if cuda else 'no'}, MPS {'yes' if mps else 'no'}). "
+        sys.exit(f"DEEPHOARD_DEVICE={want}: not available here (CUDA {'yes' if cuda else 'no'}, MPS {'yes' if mps else 'no'}, "
+                 f"XPU {'yes' if xpu else 'no'}). "
                  "Check the torch build and the driver, or set DEEPHOARD_DEVICE=cpu to run on the CPU (slow).")
-    sync = torch.cuda.synchronize if dev == "cuda" else torch.mps.synchronize if dev == "mps" else (lambda: None)
+    sync = torch.cuda.synchronize if dev == "cuda" else torch.mps.synchronize if dev == "mps" else torch.xpu.synchronize if dev == "xpu" else (lambda: None)
     if dev == "cuda":
         free_b, total_b = torch.cuda.mem_get_info()
         mem = a.mem if a.mem is not None else min(0.85, max(0.35, 3700 / (total_b >> 20)))
