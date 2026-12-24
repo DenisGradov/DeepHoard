@@ -1,20 +1,25 @@
-"""Offline checks of the device choice with Intel Arc (deephoard/device.py, deephoard/segment_rfdetr.py). No card and no
-models needed. Run from the checkout with python -m tools.check_intel_arc.
+"""Offline checks for Intel Arc: the device choice (deephoard/device.py, deephoard/segment_rfdetr.py), which torch is
+installed and what happens when the Arc version does not work (deephoard/app.py). No card, models or internet needed.
+Run from the checkout with python -m tools.check_intel_arc.
 """
 import contextlib
 import io
 import os
 import sys
 import tempfile
+import time
 import types
 from pathlib import Path
 from unittest.mock import patch
 
 os.environ["DEEPHOARD_DEVICE"] = "cpu"
+os.environ["DEEPHOARD_OUT"] = tempfile.mkdtemp(prefix="deephoard-check-")      # app.py keeps its settings there
+for name in ("DEEPHOARD_PYTHON", "DEEPHOARD_RFDETR_PYTHON", "DEEPHOARD_TORCH_INDEX"):
+    os.environ.pop(name, None)
 
 import torch  # noqa: E402  (after the device is set)
 
-from deephoard import device, segment_rfdetr  # noqa: E402
+from deephoard import app, device, segment_rfdetr  # noqa: E402
 
 # DEEPHOARD_DEVICE, CUDA, MPS, XPU usable -> device (None: stops with a message)
 DEVICES = [
@@ -28,6 +33,24 @@ DEVICES = [
 FORMATS = [
     ("xpu", False, torch.bfloat16), ("xpu", True, torch.bfloat16), ("cuda", False, torch.bfloat16),
     ("mps", False, torch.bfloat16), ("cpu", False, torch.float32), ("cpu", True, torch.bfloat16),
+]
+NAMES = {
+    "Intel(R) Arc(TM) 140V GPU (16GB)": True, "Intel(R) Arc(TM) Graphics": True, "INTEL ARC A770": True,
+    "Intel(R) Iris(R) Xe Graphics": False, "Intel(R) UHD Graphics 620": False, "NVIDIA GeForce RTX 3050 Ti Laptop GPU": False,
+    "AMD Radeon(TM) Graphics": False, "Intel(R) Search Adapter": False, "": False,
+}
+# NVIDIA, Arc, Smart App Control on, its test failed before -> torch of a new installation
+BUILDS = [
+    (True, False, False, False, "cuda"), (True, True, False, False, "cuda"), (False, False, False, False, "normal"),
+    (False, False, True, False, "normal"), (False, True, False, False, "arc"), (False, True, True, False, "normal"),
+    (False, True, False, True, "normal"),
+]
+# Arc, installed torch, sees the card, Smart App Control on, failed before -> what the settings show
+OFFERS = [
+    (False, "normal", False, False, False, "none"), (True, "arc", True, False, False, "none"),
+    (True, "normal", False, False, False, "button"), (True, "normal", False, True, False, "blocked"),
+    (True, "normal", False, False, True, "retry"), (True, "arc", False, False, False, "broken"),
+    (True, "arc", False, True, False, "broken"),
 ]
 
 
@@ -72,8 +95,108 @@ def check():
     for dev, has, want in FORMATS:
         with patch.object(device, "cpu_has_bf16", return_value=has):
             assert device.model_dtype(dev) is want, (dev, has)
+    for name, want in NAMES.items():
+        assert app.is_arc(name) is want, name
+    for *case, want in BUILDS:
+        assert app.torch_build(*case) == want, case
+    for *case, want in OFFERS:
+        assert app.arc_offer(*case) == want, case
+
+
+def install(root, swap="", old="", arc="Intel(R) Arc(TM) 140V GPU", nvidia=False, download=True, works=True, locked=False):
+    """Runs Installer.work with a pretended uv in an empty folder. old: the build that is already installed.
+    -> (build in each environment, the indexes that were asked, the installer)"""
+    asked = []
+    for venv, _req in app.Installer.ENVS:
+        if old:
+            app.venv_python(root / venv).parent.mkdir(parents=True)
+            app.venv_python(root / venv).touch()
+            (root / venv / ".installed").touch()
+            (root / venv / "build").write_text(old)
+
+    def make_env(self, uv, venv, req, index):
+        asked.append(index)
+        if index == app.XPU_INDEX and not download:
+            raise RuntimeError("no internet")
+        py = app.venv_python(root / venv)
+        py.parent.mkdir(parents=True, exist_ok=True)
+        py.touch()
+        (root / venv / ".installed").touch()
+        (root / venv / "build").write_text("arc" if index == app.XPU_INDEX else index or "normal")
+
+    def test_arc(self, py):
+        if not works:
+            raise app.ArcFailed("blocked")
+    rename = Path.rename
+
+    def locked_rename(self, to):
+        if locked and self.name == ".venv-rfdetr-new":
+            raise PermissionError("in use")
+        return rename(self, to)
+    app.SETTINGS.set("arc_failed", False)
+    inst = app.Installer()
+    inst.swap = swap
+    with patch.object(app, "REPO", root), patch.object(app, "arc_name", return_value=arc), \
+            patch.object(app, "sac_on", return_value=False), patch.object(app, "has_nvidia", return_value=nvidia), \
+            patch.object(app, "WIN", True), patch.object(app.config, "RFDETR_PYTHON", app.venv_python(root / ".venv-rfdetr")), \
+            patch.object(app, "main_python", return_value=app.venv_python(root / ".venv-htr")), \
+            patch.object(app.Installer, "uv", return_value="uv"), patch.object(app.Installer, "make_env", make_env), \
+            patch.object(app.Installer, "test_arc", test_arc), patch.object(app.Installer, "models"), \
+            patch.object(app.Installer, "e10"), patch.object(app.DEVICE, "probe_async"), patch.object(Path, "rename", locked_rename), \
+            patch("sys.platform", "win32"):
+        inst.work()
+    left = sorted(p.name for p in root.iterdir() if p.name.endswith(("-new", "-old")))
+    assert not left, left
+    return [(root / v / "build").read_text() if (root / v / "build").exists() else "" for v, _ in app.Installer.ENVS], asked, inst
+
+
+def check_install():
+    X, C = app.XPU_INDEX, app.CUDA_INDEX
+    cases = [
+        # what, arguments, builds afterwards, indexes asked, told, remembered as failed
+        ("new, Arc", {}, "arc", [X, X], "", False),
+        ("new, Arc, test fails", {"works": False}, "normal", [X, "", ""], "arc_failed", True),
+        ("new, Arc, download fails", {"download": False}, "normal", [X, "", ""], "arc_failed", False),
+        ("new, no card: as before", {"arc": ""}, "normal", ["", ""], "", False),
+        ("new, NVIDIA: as before", {"arc": "", "nvidia": True}, C, [C, C], "", False),
+        ("new, NVIDIA next to Arc: as before", {"nvidia": True}, C, [C, C], "", False),
+        ("installed, Arc, button not pressed", {"old": "normal"}, "normal", [], "", False),
+        ("button", {"old": "normal", "swap": "arc"}, "arc", [X, X], "", False),
+        ("button, test fails", {"old": "normal", "swap": "arc", "works": False}, "normal", [X], "arc_failed", True),
+        ("button, download fails", {"old": "normal", "swap": "arc", "download": False}, "normal", [X], "arc_failed", False),
+        ("button, a file is in use", {"old": "normal", "swap": "arc", "locked": True}, "normal", [X, X], "arc_failed", False),
+        ("back to the normal version", {"old": "arc", "swap": "normal"}, "normal", ["", ""], "", False),
+    ]
+    for what, args, build, asked, told, failed in cases:
+        with tempfile.TemporaryDirectory() as d:
+            got, idx, inst = install(Path(d), **args)
+        assert inst.status == "done" and not inst.swap, (what, inst.status, inst.error)
+        assert got == [build, build], (what, got)
+        assert idx == asked, (what, idx)
+        assert inst.notice == told and app.SETTINGS.get("arc_failed") is failed, (what, inst.notice)
+    return len(cases)
+
+
+def check_arc_test():
+    """The test of an installed Arc version, with a real process: passes, fails, cannot start, never ends."""
+    child = "import subprocess, sys; subprocess.run([sys.executable, '-c', 'import time; time.sleep(60)'])"
+    cases = [(sys.executable, "print('Arc test passed: x')", ""), (sys.executable, "assert False, 'no card'", "exit code 1"),
+             ("no-such-python", "", "no-such-python"), (sys.executable, child, "no answer in 3 s")]
+    for py, code, want in cases:
+        with patch.object(app.Installer, "ARC_TEST", code), patch.object(app.Installer, "ARC_TEST_S", 3):
+            began, said = time.time(), ""
+            try:
+                app.Installer().test_arc(Path(py))
+            except app.ArcFailed as e:
+                said = str(e)
+            assert time.time() - began < 25, "the test did not end"
+            assert (want in said or py == "no-such-python") if want else not said, (code, said)
+            assert not want or said, code
 
 
 if __name__ == "__main__":
     check()
-    print(f"ok: {len(DEVICES)} device rules in both steps, {len(FORMATS)} formats")
+    n = check_install()
+    check_arc_test()
+    print(f"ok: {len(DEVICES)} device rules in both steps, {len(FORMATS)} formats, {len(NAMES)} names, {len(BUILDS)} builds, "
+          f"{len(OFFERS)} offers, {n} installations")
