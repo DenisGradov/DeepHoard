@@ -29,7 +29,26 @@ def pick(want: str, cuda: bool, mps: bool) -> str:
              "Check the torch build and the driver, or set DEEPHOARD_DEVICE=cpu to run on the CPU (slow).")
 
 
-DEVICE = pick(config.DEVICE, torch.cuda.is_available(), torch.backends.mps.is_available())
+def cuda_too_old() -> tuple | None:
+    """(card major, minor, oldest supported major, minor) when the NVIDIA card is older than this torch build has code
+    for; None when it is fine or cannot be told. torch.cuda.is_available() is True for such a card, and the first step
+    on it fails with "no kernel image is available for execution on the device"."""
+    try:
+        archs = [int(a[3:]) for a in torch.cuda.get_arch_list() if a.startswith("sm_") and a[3:].isdigit()]
+        cc = torch.cuda.get_device_capability(0)
+    except Exception:  # noqa: BLE001
+        return None
+    if archs and cc[0] * 10 + cc[1] < min(archs):
+        return cc[0], cc[1], min(archs) // 10, min(archs) % 10
+    return None
+
+
+_CUDA = torch.cuda.is_available()
+if _CUDA and config.DEVICE in ("gpu", "cuda") and cuda_too_old():
+    sys.exit("DEEPHOARD_DEVICE={}: ".format(config.DEVICE) + ("the NVIDIA card is older than this PyTorch build supports "
+             "(compute capability {}.{}, the build starts at {}.{}): set DEEPHOARD_DEVICE=cpu to run on the CPU (slow)"
+             ).format(*cuda_too_old()))
+DEVICE = pick(config.DEVICE, _CUDA, torch.backends.mps.is_available())
 
 
 def mkldnn_bf16() -> bool:

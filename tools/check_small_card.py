@@ -32,6 +32,9 @@ OOM = "torch.OutOfMemoryError: CUDA out of memory."
 ENDS = [
     (None, "gpu", "", False, 4096, "done", 1), (OOM, "gpu", "", False, 4096, "done", 2),
     ("GPU free 2100 MiB < 3000: not starting", "gpu", "", False, 4096, "done", 2),
+    # the card memory ran out inside the driver libraries: other words than torch's own
+    ("RuntimeError: CUDA error: out of memory", "gpu", "", False, 4096, "done", 2),
+    ("RuntimeError: cuDNN error: CUDNN_STATUS_ALLOC_FAILED", "gpu", "", False, 4096, "done", 2),
     ("ValueError", "gpu", "", False, 4096, "error", 1), (OOM, "cpu", "", False, 4096, "error", 1),
     (OOM, "gpu", "cuda", False, 4096, "error", 1), (OOM, "gpu", "", True, 4096, "stopped", 1),
     # a larger card: other programs hold the memory, the person is told (no silent switch to the processor)

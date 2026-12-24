@@ -6,6 +6,18 @@ The program shows when a new version is out and installs it only when you press 
 <!-- The program reads this file: the points under "## <version>" are shown in the update offer (the first four),
      Ukrainian first, the ones after "### English" in English. Keep each point one short line. -->
 
+## 2.5.1
+
+- Виправлено: на комп'ютерах зі старою відеокартою NVIDIA (наприклад, Quadro M2200) нові книги зупинялися з помилкою. Тепер програма шукає на процесорі, як до версії 2.5.
+- Коли програма не може знайти рядки на сторінках, у помилці тепер видно причину.
+- На картах із 4 ГБ пам'яті книга дочитується на процесорі ще у двох випадках, коли відеокарті бракує пам'яті.
+
+### English
+
+- Fixed: on computers with an old NVIDIA card (for example, a Quadro M2200) new books stopped with an error. The program now searches on the processor, as it did before version 2.5.
+- When the program cannot find the lines on the pages, the error now shows the reason.
+- On cards with 4 GB of memory, a book is finished on the processor in two more cases of the card running out of memory.
+
 ## 2.5
 
 - Пошук швидший: рядки знаходяться паралельно з роботою відеокарти, перевірка прізвищ на картах NVIDIA йде швидше. Знахідки ті самі.

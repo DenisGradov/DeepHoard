@@ -870,10 +870,15 @@ def main():
             ck = config.rfdetr_ckpt()
             if ck:
                 cmd += ["--ckpt", str(ck)]
-            if scan_index:
-                scan_index.segment(cmd, a.pages, boxes, ck)
-            else:
-                subprocess.run(cmd, check=True)
+            # line detection has already written its reason: our own traceback after it would push that reason out of
+            # the last lines of the log, which the program shows as the error
+            try:
+                if scan_index:
+                    scan_index.segment(cmd, a.pages, boxes, ck)
+                else:
+                    subprocess.run(cmd, check=True)
+            except subprocess.CalledProcessError as e:
+                sys.exit(e.returncode or 1)
         if boxes is None:
             ap.error("--pages needs --boxes (or --segmenter rfdetr)")
         books = [{"key": safe_name(a.key or a.name) if a.key or a.name else book_key(str(a.pages), str(boxes) if a.segmenter == "boxes" else None),

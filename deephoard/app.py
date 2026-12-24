@@ -290,7 +290,9 @@ def small_card() -> bool:
 def memory_hint(text: str) -> str:
     """What a failed search ran out of, read from the end of its log: "vram", "ram" or ""."""
     t = text.lower()
-    if "cuda out of memory" in t or "outofmemoryerror" in t or re.search(r"gpu free \d+ mib < \d+", t):
+    # the card's memory can also run out inside the driver's libraries, with other words than torch's own
+    if (any(x in t for x in ("cuda out of memory", "outofmemoryerror", "cuda error: out of memory", "alloc_failed"))
+            or re.search(r"gpu free \d+ mib < \d+", t)):
         return "vram"
     if any(x in t for x in ("memoryerror", "not enough memory", "unable to allocate", "cannot allocate memory",
                             "paging file is too small")):
@@ -709,9 +711,18 @@ class Device:
         self.busy = False
 
     def probe(self) -> None:
+        # old: an NVIDIA card older than this torch build has code for (a Quadro M2200 of 2017 with torch 2.11: torch
+        # says the card is there, and the first step on it fails with "no kernel image is available"). Not used.
         code = ("import json, torch\n"
-                "c = torch.cuda.is_available(); m = torch.backends.mps.is_available()\n"
-                "print(json.dumps({'cuda': c, 'mps': m, 'name': torch.cuda.get_device_name(0) if c else '',\n"
+                "c = torch.cuda.is_available(); m = torch.backends.mps.is_available(); old = False\n"
+                "name = torch.cuda.get_device_name(0) if c else ''\n"
+                "try:\n"
+                "    a = [int(x[3:]) for x in torch.cuda.get_arch_list() if x.startswith('sm_') and x[3:].isdigit()] if c else []\n"
+                "    cc = torch.cuda.get_device_capability(0) if a else (0, 0)\n"
+                "    old = bool(a) and cc[0] * 10 + cc[1] < min(a)\n"
+                "except Exception:\n"
+                "    pass\n"
+                "print(json.dumps({'cuda': c and not old, 'mps': m, 'name': name, 'old': old,\n"
                 "                  'build': torch.version.cuda or ''}))\n")
         try:
             out = subprocess.run([str(main_python()), "-c", code], capture_output=True, text=True, timeout=300)
@@ -747,11 +758,12 @@ class Device:
         cpu = not gpu or SETTINGS.get("device") == "cpu" or forced or low_vram
         # an NVIDIA card that torch does not use: a CPU build of torch (installed when there was no card or driver; it
         # can be replaced from the page), or a CUDA build that cannot reach the card (the driver)
-        lost = k == "cpu" and bool(hw["kind"]) and not forced
+        old = bool((self.info or {}).get("old"))       # a card too old for this torch: nothing to repair or reinstall
+        lost = k == "cpu" and bool(hw["kind"]) and not forced and not old
         own = not (os.environ.get("DEEPHOARD_PYTHON") or os.environ.get("DEEPHOARD_TORCH_INDEX") is not None)
         cpu_torch = bool(lost and hw["kind"] == "cuda" and "error" not in self.info and not self.info.get("build") and own)
         return {"gpu": gpu, "name": name, "choice": "cpu" if cpu else "gpu", "probed": bool(self.info),
-                "broken": bool(lost and not cpu_torch), "cpu_torch": cpu_torch,
+                "broken": bool(lost and not cpu_torch), "cpu_torch": cpu_torch, "old_card": old,
                 "vram_gb": round(vram / 1024, 1), "low_vram": low_vram, "ram_gb": round(total, 1), "ram_free_gb": round(free, 1),
                 "low_ram": bool(total and total < MIN_RAM_GB)}
 

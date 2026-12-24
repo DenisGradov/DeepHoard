@@ -62,6 +62,18 @@ def main():
     cuda, mps = torch.cuda.is_available(), torch.backends.mps.is_available()
     if want not in ("gpu", "cuda", "mps", "cpu"):
         sys.exit(f"DEEPHOARD_DEVICE={want!r}: expected one of gpu, cuda, mps, cpu")
+    if cuda and want in ("gpu", "cuda"):
+        # a card older than this torch build has code for (device.cuda_too_old): is_available() is True, and loading
+        # the model then fails with "no kernel image is available for execution on the device"
+        try:
+            archs = [int(x[3:]) for x in torch.cuda.get_arch_list() if x.startswith("sm_") and x[3:].isdigit()]
+            cc = torch.cuda.get_device_capability(0)
+        except Exception:  # noqa: BLE001
+            archs, cc = [], (0, 0)
+        if archs and cc[0] * 10 + cc[1] < min(archs):
+            sys.exit(f"DEEPHOARD_DEVICE={want}: the NVIDIA card is older than this PyTorch build supports (compute capability "
+                     f"{cc[0]}.{cc[1]}, the build starts at {min(archs) // 10}.{min(archs) % 10}): set DEEPHOARD_DEVICE=cpu "
+                     "to run on the CPU (slow)")
     if want == "cpu":
         dev = "cpu"
     elif want in ("gpu", "cuda") and cuda:
