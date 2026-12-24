@@ -34,8 +34,8 @@ environment.
     DEEPHOARD_WEIGHTS_PL    logistic weights and thresholds for pl        default <repo>/data/weights_pl.json
     DEEPHOARD_DEVICE        compute device: gpu / cuda / mps / xpu / cpu           default gpu (CUDA, else Apple MPS, else
                             Intel Arc = xpu; never the CPU unless asked for: see deephoard/device.py)
-    DEEPHOARD_NO_CUDA_GRAPH 1 = the keyword Viterbi steps one by one on CUDA  default: one step recorded as a CUDA
-                            instead of replaying a recorded CUDA graph        graph and replayed (deephoard/ctc.py)
+    DEEPHOARD_NO_CUDA_GRAPH 1 = the keyword Viterbi steps one by one on CUDA  default: one step recorded as a graph
+                            and Intel Arc instead of replaying a graph        and replayed (deephoard/ctc.py)
 """
 from __future__ import annotations
 

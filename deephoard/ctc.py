@@ -102,17 +102,20 @@ def emissions(Zp, idx, dev):
 def run_steps(step, T, dev, tt):
     """Run step() T times; step works in place on fixed tensors and moves the frame counter tt (on dev) by one.
     A frame step is ~35 tiny GPU operations: launching them, not computing them, is what takes the time (1.3 ms a
-    frame whatever the number of lines). On CUDA the step is recorded once as a graph and replayed for the other
-    frames: the same kernels on the same numbers, one launch a frame. Elsewhere, or if recording fails, step by step."""
-    if T > 1 and torch.device(dev).type == "cuda" and config.CUDA_GRAPH:
-        side = torch.cuda.Stream()
-        side.wait_stream(torch.cuda.current_stream())
-        with torch.cuda.stream(side):
+    frame whatever the number of lines). On CUDA and Intel Arc the step is recorded once as a graph and replayed for the
+    other frames: the same kernels on the same numbers, one launch a frame. Elsewhere, or if recording fails, step by
+    step."""
+    kind = torch.device(dev).type
+    if T > 1 and kind in ("cuda", "xpu") and config.CUDA_GRAPH:
+        card = torch.cuda if kind == "cuda" else torch.xpu
+        side = card.Stream()
+        side.wait_stream(card.current_stream())
+        with card.stream(side):
             step()                                             # frame 0, also the warm-up the recording needs
-        torch.cuda.current_stream().wait_stream(side)
+        card.current_stream().wait_stream(side)
         try:
-            graph = torch.cuda.CUDAGraph()
-            with torch.cuda.graph(graph):
+            graph = torch.cuda.CUDAGraph() if kind == "cuda" else torch.xpu.XPUGraph()
+            with card.graph(graph):
                 step()                                         # recorded, not run
         except RuntimeError:
             graph = None

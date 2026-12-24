@@ -75,6 +75,8 @@ DEMOTE = 10.0
 CRNN_CKPT = config.CRNN_CKPT
 NEG = -1e4
 FL = -60.0
+XPU_COLS = 256  # Intel Arc: the width of a CTC-reader chunk is rounded up to this, and a chunk is filled up to crnn_batch
+#                 lines. The added columns and lines are masked: the output stays the same, to the last bit
 NOTE = ("These are candidates to check on the image, not established facts. The model gets surnames wrong: on three "
         "test films at the \"5 % false alarms\" threshold it finds about three quarters of the surnames of the FamilySearch index, "
         "and each find below the threshold is more often false than true. Read the crop, not the machine text under it.")
@@ -304,23 +306,31 @@ class FastSearch:
         while chunks:
             ch = chunks.pop(0)
             W = max(arrs[i].shape[1] for i in ch)
+            rows = len(ch)
+            if DEVICE == "xpu":  # few different shapes: Intel's driver builds its programs anew for each one (XPU_COLS)
+                W = -(-W // XPU_COLS) * XPU_COLS
+                rows = rows if self.crnn_cols else max(rows, self.crnn_batch)
             oom = False
             try:
-                if len(ch) == 1:
+                if rows == 1 and DEVICE != "xpu":
                     outs = self.crnn(torch.from_numpy(arrs[ch[0]][None, None].copy()).to(DEVICE))[:, 0][None]
                 else:
-                    x = np.zeros((len(ch), 1, 128, W), np.float32)
+                    x = np.zeros((rows, 1, 128, W), np.float32)
                     for j, i in enumerate(ch):
                         x[j, 0, :, :arrs[i].shape[1]] = arrs[i]
-                    outs = V.crnn_exact(self.crnn, torch.from_numpy(x).to(DEVICE), [arrs[i].shape[1] for i in ch])  # masked: = batch 1
+                    outs = V.crnn_exact(self.crnn, torch.from_numpy(x).to(DEVICE),
+                                        [arrs[i].shape[1] for i in ch] + [16] * (rows - len(ch)))  # masked: = batch 1
             except RuntimeError as e:  # torch.OutOfMemoryError on CUDA, a RuntimeError "... out of memory" on MPS
-                if len(ch) == 1 or "out of memory" not in str(e):
+                if rows == 1 or "out of memory" not in str(e):
                     raise
                 oom = True
             if oom:  # out of the except block, so the failed tensors are already freed
                 empty_cache()
                 # min: a wider chunk built before the cap was set must not raise it back to a size known to fail
-                self.crnn_cols = min(self.crnn_cols or len(ch) * W, len(ch) * W // 2)
+                self.crnn_cols = min(self.crnn_cols or rows * W, rows * W // 2)
+                if len(ch) == 1:  # Arc only: one line in a filled-up chunk; with crnn_cols set it is not filled up again
+                    chunks.insert(0, ch)
+                    continue
                 h = len(ch) // 2
                 chunks[:0] = [ch[:h], ch[h:]]
                 continue
