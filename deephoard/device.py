@@ -1,7 +1,7 @@
 """Compute device. DEEPHOARD_DEVICE (config.DEVICE): gpu (default) / cuda / mps / xpu / cpu.
 
-gpu = CUDA, else Apple MPS, else Intel Arc (xpu). There is no silent fall-back to the CPU: without a usable GPU the run stops with a
-message, and the CPU is used only when asked for (DEEPHOARD_DEVICE=cpu).
+gpu = CUDA, else Apple MPS, else Intel Arc (xpu). There is no silent fall-back to the CPU: without a usable GPU the run
+stops with a message, and the CPU is used only when asked for (DEEPHOARD_DEVICE=cpu).
 """
 from __future__ import annotations
 
