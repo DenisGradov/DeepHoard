@@ -24,7 +24,12 @@ Search in Polish and Latin records (`--lang pl`): [languages.md](languages.md).
    single-line candidates and is verified on a stitched image.
 5. **Page score.** A logistic over five features (CTC score of the best span, LLR of the recogniser, CTC score of
    that span, margin to the second-best line, surname length) gives the page score. Two thresholds are shipped:
-   the score at which 5 % and 2 % of negative pairs fire on the test films.
+   the score at which 5 % and 2 % of negative pairs fire on the test films. Up to four other lines of the frame
+   whose CTC score is at least -12 are verified and scored the same way (their margin is taken to the best line that
+   is not a find) and kept as finds of their own: `more` in the run file, rows with `nth` and `mid` in
+   `<surname>.jsonl`. A surname split over a line end can be one more find too. On a frame with four or more such
+   lines only the ones at the 2 % threshold are kept: a word that every record repeats (the village, the priest)
+   looks like that. `--no-more` switches all of this off. Russian books only.
 6. **(v4) Record binding.** For films whose FamilySearch index is available on disk, the index records of each
    frame are bound to bands of lines: anchors are the stems of the given names, patronymics and surnames of the
    record and its date; a dynamic programme places the records in date order down the page. For a surname that a

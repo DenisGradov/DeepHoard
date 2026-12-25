@@ -6,6 +6,20 @@ The program shows when a new version is out and installs it only when you press 
 <!-- The program reads this file: the points under "## <version>" are shown in the update offer (the first four),
      Ukrainian first, the ones after "### English" in English. Keep each point one short line. -->
 
+## 2.6
+
+- На одній сторінці програма тепер показує до п'яти знахідок одного прізвища, а не одну.
+- Кожну з них можна підтвердити або позначити хибною окремо.
+- Прочитані книги лишаються як були: нові знахідки з'являться в книгах, які програма прочитає після оновлення.
+- На вкладці «Польські й латинські» поки без змін.
+
+### English
+
+- On one page the program now shows up to five finds of one surname, not one.
+- Each of them can be confirmed or marked false separately.
+- Books already read stay as they were: the new finds appear in books the program reads after the update.
+- The Polish and Latin tab is unchanged for now.
+
 ## 2.5.1
 
 - Виправлено: на комп'ютерах зі старою відеокартою NVIDIA (наприклад, Quadro M2200) нові книги зупинялися з помилкою. Тепер програма шукає на процесорі, як до версії 2.5.

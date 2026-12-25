@@ -2096,7 +2096,7 @@ class Jobs:
                     with (d / f"{safe_name(r['query'])}.jsonl").open(encoding="utf-8") as f:
                         for line in f:
                             row = json.loads(line)
-                            img_k = row.get("image") or row.get("frame") or ""
+                            img_k = row.get("mid") or row.get("image") or row.get("frame") or ""
                             if img_k in y_imgs:
                                 sc = float(row.get("score", 0.0))
                                 if sc < thr2:
@@ -2145,7 +2145,8 @@ class Jobs:
                     c = f"{k:03d}.jpg"
                     out.append((r["score"], r["frame"], r["image"], bool(origin(j, r["frame"])), r.get("text", ""),
                                 tuple(r.get("mark") or (0, 0)), r.get("form", ""), r.get("top") == "split",
-                                bool((r.get("trap") or {}).get("demoted")), f"{safe}_crops/{c}" if c in crops else ""))
+                                bool((r.get("trap") or {}).get("demoted")), f"{safe}_crops/{c}" if c in crops else "",
+                                r.get("mid") or r["image"] or r["frame"]))   # "mid": one more find of the same page
         except (OSError, ValueError):
             return out                                       # a file being written: not kept
         with self.rlock:
@@ -2158,9 +2159,9 @@ class Jobs:
 
     def rows(self, jid: str, q: str, limit: int = 600) -> list[dict]:
         out = []
-        for k, (sc, frame, image, org, text, mark, form, split, trap, crop) in enumerate(self.lines(jid, q, limit)):
-            mk = get_mark(jid, q, image or frame)
-            out.append({"rank": k + 1, "score": sc, "frame": frame, "image": image, "origin": org,
+        for k, (sc, frame, image, org, text, mark, form, split, trap, crop, key) in enumerate(self.lines(jid, q, limit)):
+            mk = get_mark(jid, q, key)
+            out.append({"rank": k + 1, "score": sc, "frame": frame, "image": image, "key": key, "origin": org,
                         "text": text, "mark": list(mark), "form": form, "split": split, "trap": trap,
                         "mark_st": mk.get("status", ""), "note": mk.get("note", ""), "crop": crop})
         return out
@@ -2748,7 +2749,7 @@ def export_all() -> Path:
                         if k >= 1000:
                             break
                         r = json.loads(line)
-                        ok = (r["image"] or r["frame"]) in y
+                        ok = (r.get("mid") or r["image"] or r["frame"]) in y
                         if r["score"] < sm["thr5"] and not ok:
                             if not y:
                                 break

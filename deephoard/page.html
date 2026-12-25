@@ -1714,7 +1714,7 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
       return true;
     });
     $('fiCards').innerHTML = rows.map(function (r) {
-      var st = r.mark_st || '', imgKey = r.image || r.frame;
+      var st = r.mark_st || '', imgKey = r.key || r.image || r.frame;
       var t = r.text, m = r.mark, k = (st === 'yes' || r.score >= s.thr2) ? 'sure' : r.score >= s.thr5 ? 'cand' : 'low', job = r.job || s.id;
       return '<div class="find ' + k + (st ? ' mk-' + st : '') + '" data-job="' + job + '" data-key="' + esc(imgKey) + '"><div class="h"><span class="lvl ' + k + '">' + T('lv_' + k) + '</span><span class="muted small">' + esc(r.book ? T('fi_book', r.book, r.frame) : T('fi_page', r.frame)) + (r.split ? T('fi_split') : '') + (r.trap ? T('fi_trap') : '') + '</span><span class="sp"></span>' +
         '<button class="mk-btn yes' + (st === 'yes' ? ' on' : '') + '" data-mk="yes">✓ ' + T(st === 'yes' ? 'mk_yes_on' : 'mk_yes') + '</button>' +
@@ -1731,7 +1731,7 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
   $('fiAll').onchange = cards;
   $('fiBack').onclick = function () { show('home'); renderHome(); };
   function findRow(job, key) {
-    return RES && RES.rows.filter(function (r) { return (r.job || RES.sum.id) === job && (r.image || r.frame) === key; })[0];
+    return RES && RES.rows.filter(function (r) { return (r.job || RES.sum.id) === job && (r.key || r.image || r.frame) === key; })[0];
   }
   var VW = { job: '', img: '', prev: '', next: '' };
   function openViewer(job, img, frameLabel) {

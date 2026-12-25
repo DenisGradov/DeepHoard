@@ -227,7 +227,9 @@ particular place of a particular line.
    together.
 5. **The page score.** A logistic regression over five features (the fast reader's score, the large model's score,
    the margin over the second-best line, the length of the surname) gives one number. Two thresholds are shipped:
-   "sure" is the score at which 2 % of false pairs fire on the tests, "maybe" is 5 %.
+   "sure" is the score at which 2 % of false pairs fire on the tests, "maybe" is 5 %. Other lines of the same page
+   where the fast reader also sees the surname (up to four) are scored by the large model in the same way, and each
+   becomes a find of its own.
 
 ### Test results
 

@@ -24,6 +24,13 @@ How a page (= film frame, both half-pages) is scored for a surname (v3 part):
      (data/weights_v3.json, fitted once on one test film);
   5. optional per-query profile profiles/<query>.json: extra spellings (variants), known false alarms (traps,
      scored at the candidate span; a candidate that a trap fits better is demoted), own threshold   --no-profile
+  6. more finds of the same frame (Russian books): up to MORE_N other lines whose CTC score is at least MORE_CTC
+     and that do not cover the same written word are scored the same way (their margin is taken to the best line
+     that is not a find) and kept in the frame's result as "more"; in <query>.jsonl each is a row of its own with
+     "nth" (2, 3, ...) and "mid", the key of its mark. The first find of a frame is scored exactly as before.
+     A surname split over a line end can be one more find too. On a frame with MORE_MANY or more such lines only the
+     ones at the 2 % threshold are kept: a word that every record repeats looks like that.
+                                                                                                    --no-more
 v4 part, only for films with a FamilySearch index on disk (fs_index.by_frame(<9-digit film number>)):
   * every frame's index records are bound to bands of lines (bind_core.py; reading order per film 'spread' or
     'page after page', decided on the first 20 indexed frames)                                       --no-bind
@@ -75,6 +82,11 @@ DEMOTE = 10.0
 CRNN_CKPT = config.CRNN_CKPT
 NEG = -1e4
 FL = -60.0
+MORE_N = 4        # other finds of one surname on one frame, besides the best line
+MORE_CTC = -12.0  # the small reader's score a line needs to be looked at as one more find
+MORE_TOP = 12     # lines per surname the keyword pass hands over for that
+MORE_MANY = 4     # this many such lines on one frame: most likely a word every record repeats (the village, the
+                  # priest), so there only the other finds at the 2 % threshold are kept
 NOTE = ("These are candidates to check on the image, not established facts. The model gets surnames wrong: on three "
         "test films at the \"5 % false alarms\" threshold it finds about three quarters of the surnames of the FamilySearch index, "
         "and each find below the threshold is more often false than true. Read the crop, not the machine text under it.")
@@ -200,9 +212,11 @@ class FastSearch:
     def __init__(self, max_frac: float = 0.45, crnn_batch: int = 32, kw_chunk: int = 1536,
                  new_forms: bool = False, split: bool = True, profiles: dict | None = None,
                  bind: bool = True, alt_margin: float = 2.0, order: str = "auto", alt_gen: str = "old",
-                 lang: "langs.Lang | None" = None, post_root: Path | None = None):
+                 lang: "langs.Lang | None" = None, post_root: Path | None = None, more: bool = True):
         self.lang = lang or langs.ACTIVE
         self.kraken = self.lang.reader == "kraken"
+        self.more = more and not self.kraken  # measured on Russian books only
+        self._more: dict[str, list] = {}
         if not self.kraken and not CRNN_CKPT.exists():
             sys.exit(f"CTC reader not found: {CRNN_CKPT} (set DEEPHOARD_CRNN or put best_model.pt there)")
         bind = bind and self.lang.bind
@@ -366,12 +380,54 @@ class FastSearch:
                     for i in torch.nonzero(upd).flatten().tolist():
                         b[3][i] = f
         out = {}
+        self._more = {}
         for sn, (sc, ta, tb, fs) in best.items():
-            k = min(2, L)
+            k = min(MORE_TOP if self.more else 2, L)
             v, li = sc.topk(k)
             i = int(li[0])
             out[sn] = (float(v[0]), i, int(ta[i]), int(tb[i]), fs[i], float(v[1]) if k > 1 else FL)
+            if self.more and k > 1 and float(v[1]) >= MORE_CTC:  # the other lines, best first
+                self._more[sn] = [(float(v[n]), int(li[n]), int(ta[int(li[n])]), int(tb[int(li[n])]), fs[int(li[n])])
+                                  for n in range(1, k)]
         return out
+
+    def more_lines(self, sn, used, meta):
+        """The other lines of the frame worth showing as finds of sn -> ([(score, line, t0, t1, form)], background,
+        how many such lines there are).
+        used: the lines of the first find. A line that covers the same written word as a find already taken (the
+        segmenter sometimes boxes one line twice) is dropped. background = the best line that is not a find."""
+        def span(l_, a_=None, b_=None):
+            m = meta[l_]
+            if a_ is None:
+                return m["image"], m["bbox"][1], m["bbox"][3], m["bbox"][0], m["bbox"][2]
+            return (m["image"], m["bbox"][1], m["bbox"][3], m["bbox"][0] - 8 + a_ * 8 * m["sx"],
+                    m["bbox"][0] - 8 + (b_ + 1) * 8 * m["sx"])
+
+        def same(p, q):
+            if p[0] != q[0]:
+                return False
+            oy = min(p[2], q[2]) - max(p[1], q[1])
+            return oy > 0.5 * min(p[2] - p[1], q[2] - q[1]) and min(p[4], q[4]) > max(p[3], q[3])
+        taken = [span(u, *ab) for u, ab in used]
+        keep, bg, n = [], None, 0
+        cs = self._more.get(sn, [])
+        for c in cs:
+            v_, l_, a_, b_, _f = c
+            sp = span(l_, a_, b_)
+            if any(same(sp, t) for t in taken):
+                continue
+            if v_ < MORE_CTC:
+                bg = v_ if bg is None else bg
+                break
+            n += 1
+            taken.append(sp)
+            if len(keep) < MORE_N:
+                keep.append(c)
+            elif bg is None:
+                bg = v_
+        if bg is None:  # every line handed over is a find or a double: the next one is not better than the last
+            bg = cs[-1][0] if len(cs) == MORE_TOP - 1 else FL
+        return keep, bg, n
 
     def _pre(self, row, ta, word):
         pre = self.greedy(row, t1=ta - 1).rstrip() if ta > 0 else ""
@@ -409,6 +465,30 @@ class FastSearch:
             if tf:
                 _k, qc, l_, a_, b_ = top[sn]
                 traps[sn] = V.trap_ctc(Z[l_, :lens[l_]], a_, b_, tf, self.c2i, self.C, Z.device)
+        extras, bgs, xtraps, many = {}, {}, {}, {}  # sn -> other finds of the frame, the background score, their trap scores
+        for sn in self._more:
+            if top[sn][0] == "single":
+                used = [(top[sn][2], (top[sn][3], top[sn][4]))]
+            else:
+                used = [(splits[sn][1], ()), (splits[sn][2], ())]
+            keep, bg, n_lines = self.more_lines(sn, used, meta)
+            many[sn] = n_lines
+            if keep:
+                extras[sn], bgs[sn] = keep, bg
+                tf = self._traps.get(sn)
+                if tf:
+                    xtraps[sn] = [V.trap_ctc(Z[l_, :lens[l_]], a_, b_, tf, self.c2i, self.C, Z.device)
+                                  for _v, l_, a_, b_, _f in keep]
+        xsplit = {}  # sn -> a surname split over a line end that is one more find (the first find is on other lines)
+        if self.more:
+            for sn, sp in splits.items():
+                if top[sn][0] != "single" or sp[0] < MORE_CTC or len(extras.get(sn, [])) >= MORE_N:
+                    continue
+                if {sp[1], sp[2]} & ({top[sn][2]} | {c[1] for c in extras.get(sn, [])}):
+                    continue
+                xsplit[sn] = sp
+                bgs.setdefault(sn, spans[sn][5])
+                many[sn] = many.get(sn, 0) + 1
         t2 = sync()
         ids = Z.argmax(-1).cpu().tolist()
         self._lps = [Z[i, :lens[i]].float().cpu() for i in range(len(lens))] if keep_lp else None
@@ -452,6 +532,30 @@ class FastSearch:
                 tw_ = tw_[:1].upper() + tw_[1:] if " " not in tw_ else tw_
                 items.append((ctx[0], ctx[1] + tw_, len(ctx[1]), len(ctx[1]) + len(tw_)))
                 owner.append((sn, "trap"))
+            for n, (_v, l_, a_, _b, f_) in enumerate(extras.get(sn, [])):
+                sf = f_[:1].upper() + f_[1:]
+                pre = self._pre(ids[l_][:lens[l_]], a_, sf)
+                items.append((lid(l_), pre + sf, len(pre), len(pre) + len(sf)))
+                owner.append((sn, ("m", n)))
+                if sn in xtraps and xtraps[sn][n][1]:
+                    tw_ = xtraps[sn][n][1]
+                    tw_ = tw_[:1].upper() + tw_[1:] if " " not in tw_ else tw_
+                    items.append((lid(l_), pre + tw_, len(pre), len(pre) + len(tw_)))
+                    owner.append((sn, ("mt", n)))
+            if sn in xsplit:
+                _v, i, j, a_, b_, fs, k = xsplit[sn]
+                sf = fs[:1].upper() + fs[1:]
+                pre = self._pre(ids[i][:lens[i]], a_, sf)
+                if self.split_llr == "stitch":
+                    m_j = meta[j]
+                    extra.append((i, j, m_j["bbox"][0] - 8 + (b_ + 1) * 8 * m_j["sx"]))
+                    items.append((("x", len(extra) - 1), pre + sf, len(pre), len(pre) + len(sf)))
+                    owner.append((sn, "ms"))
+                else:
+                    items.append((lid(i), pre + sf[:k] + "-", len(pre), len(pre) + k))
+                    owner.append((sn, "ms"))
+                    items.append((lid(j), fs[k:], 0, len(fs) - k))
+                    owner.append((sn, "ms"))
         keys = sorted(need, key=need.get)
         from .engine import crop as e10_crop
         ims = [e10_crop(pages[meta[li]["image"]], meta[li]["bbox"], self.eng.tw, self.eng.th) for li in keys]
@@ -470,7 +574,49 @@ class FastSearch:
             if var == "q":
                 got[sn]["q"] += val
             else:
-                got[sn]["trap"] = val
+                got[sn][var] = (got[sn].get(var) or 0.0) + val
+
+        def with_trap(sn, base, q_ctc, l, tr, tr_llr):
+            """-> (score, trap dict or None): the profile's known false word against the find."""
+            if tr is None or tr_llr is None:
+                return base, None
+            d_ctc = tr[0] - q_ctc
+            d_llr = max(FL, tr_llr) - l
+            mode = self.profiles.get(sn, {}).get("trap_mode", "demote")
+            score = base
+            if mode == "feature" and self.trap_w:
+                score = base + self.trap_w["d_ctc"] * float(np.clip(d_ctc, -30, 30)) + self.trap_w["d_llr"] * float(np.clip(d_llr, -30, 30))
+                dem = score < base
+            elif d_ctc > 0 and d_llr > 0:
+                score, dem = base - DEMOTE, True
+            else:
+                dem = False
+            return score, {"word": tr[1], "ctc": round(tr[0], 3), "llr": round(tr_llr, 3),
+                           "d_ctc": round(d_ctc, 3), "d_llr": round(d_llr, 3), "demoted": dem}
+
+        def single_row(li, ta, tb, f):
+            row = ids[li][:lens[li]]
+            m = meta[li]
+            text_pre = self.greedy(row, t1=ta - 1) if ta > 0 else ""
+            text_span = self.greedy(row, t0=ta, t1=tb)
+            x0 = m["bbox"][0] - 8 + ta * 8 * m["sx"]
+            x1 = m["bbox"][0] - 8 + (tb + 1) * 8 * m["sx"]
+            return {"form": f, "image": m["image"], "bbox": m["bbox"], "span_x": [round(x0), round(x1)],
+                    "text": self.greedy(row), "mark": [len(text_pre), len(text_pre) + len(text_span)]}
+
+        def split_row(sp):
+            _v, i, j, a_, b_, fs, k = sp
+            mi, mj = meta[i], meta[j]
+            ri, rj = ids[i][:lens[i]], ids[j][:lens[j]]
+            text_pre = self.greedy(ri, t1=a_ - 1) if a_ > 0 else ""
+            ti = self.greedy(ri)
+            tj = self.greedy(rj)
+            hj = self.greedy(rj, t1=b_)
+            x0 = mi["bbox"][0] - 8 + a_ * 8 * mi["sx"]
+            bb = [min(mi["bbox"][0], mj["bbox"][0]), mi["bbox"][1], max(mi["bbox"][2], mj["bbox"][2]), mj["bbox"][3]]
+            return {"form": f"{fs[:k]}-|{fs[k:]}", "image": mi["image"], "bbox": bb, "span_x": [round(x0), mi["bbox"][2]],
+                    "text": ti + " | " + tj, "mark": [len(text_pre), len(ti) + 3 + len(hj)],
+                    "split": {"bbox_i": mi["bbox"], "bbox_j": mj["bbox"], "k": k}}
         res = {}
         for sn, (v, li, ta, tb, f, v2) in spans.items():
             kind = top[sn][0]
@@ -485,50 +631,47 @@ class FastSearch:
             if self.split_flag:
                 x.append(1.0 if kind == "split" else 0.0)
             base = float(np.array(x) @ self.coef + self.intercept)
-            score = base
-            trap = None
-            if sn in traps and got[sn]["trap"] is not None:
-                q_ctc = x[0]
-                d_ctc = traps[sn][0] - q_ctc
-                d_llr = max(FL, got[sn]["trap"]) - l
-                mode = self.profiles.get(sn, {}).get("trap_mode", "demote")
-                if mode == "feature" and self.trap_w:
-                    score = base + self.trap_w["d_ctc"] * float(np.clip(d_ctc, -30, 30)) + self.trap_w["d_llr"] * float(np.clip(d_llr, -30, 30))
-                    dem = score < base
-                elif d_ctc > 0 and d_llr > 0:
-                    score, dem = base - DEMOTE, True
-                else:
-                    dem = False
-                trap = {"word": traps[sn][1], "ctc": round(traps[sn][0], 3), "llr": round(got[sn]["trap"], 3),
-                        "d_ctc": round(d_ctc, 3), "d_llr": round(d_llr, 3), "demoted": dem}
+            score, trap = with_trap(sn, base, x[0], l, traps.get(sn), got[sn]["trap"])
             if kind == "single":
-                row = ids[li][:lens[li]]
-                m = meta[li]
-                text_pre = self.greedy(row, t1=ta - 1) if ta > 0 else ""
-                text_span = self.greedy(row, t0=ta, t1=tb)
-                text_all = self.greedy(row)
-                x0 = m["bbox"][0] - 8 + ta * 8 * m["sx"]
-                x1 = m["bbox"][0] - 8 + (tb + 1) * 8 * m["sx"]
-                r = {"form": f, "image": m["image"], "bbox": m["bbox"], "span_x": [round(x0), round(x1)],
-                     "text": text_all, "mark": [len(text_pre), len(text_pre) + len(text_span)], "_li": li}
+                r = single_row(li, ta, tb, f)
+                r["_li"] = li
             else:
-                _v, i, j, a_, b_, fs, k = sp
-                mi, mj = meta[i], meta[j]
-                ri, rj = ids[i][:lens[i]], ids[j][:lens[j]]
-                text_pre = self.greedy(ri, t1=a_ - 1) if a_ > 0 else ""
-                ti = self.greedy(ri)
-                tj = self.greedy(rj)
-                hj = self.greedy(rj, t1=b_)
-                x0 = mi["bbox"][0] - 8 + a_ * 8 * mi["sx"]
-                bb = [min(mi["bbox"][0], mj["bbox"][0]), mi["bbox"][1], max(mi["bbox"][2], mj["bbox"][2]), mj["bbox"][3]]
-                r = {"form": f"{fs[:k]}-|{fs[k:]}", "image": mi["image"], "bbox": bb, "span_x": [round(x0), mi["bbox"][2]],
-                     "text": ti + " | " + tj, "mark": [len(text_pre), len(ti) + 3 + len(hj)],
-                     "split": {"bbox_i": mi["bbox"], "bbox_j": mj["bbox"], "k": k}, "_li": i}
+                r = split_row(sp)
+                r["_li"] = sp[1]
             r.update({"score": round(score, 4), "score_base": round(base, 4), "crnn": round(x[0], 3), "crnn2": round(c2, 3),
                       "crnn_single": round(v, 3), "crnn_split": None if sp is None else round(sp[0], 3), "llr": round(v_llr, 3),
                       "top": kind})
             if trap:
                 r["trap"] = trap
+            if sn in extras or sn in xsplit:
+                bg = max(FL, bgs[sn])
+                r["crnn_bg"] = round(bg, 3)
+                r["more"] = []
+                if sn in xsplit:
+                    c_, l2 = max(FL, xsplit[sn][0]), max(FL, got[sn].get("ms", FL))
+                    x = [c_, l2, c_, min(c_ - bg, 30.0), float(len(sn))]
+                    if self.split_flag:
+                        x.append(1.0)
+                    base = float(np.array(x) @ self.coef + self.intercept)
+                    e = split_row(xsplit[sn])
+                    e.update({"score": round(base, 4), "score_base": round(base, 4), "crnn": round(c_, 3), "crnn2": round(bg, 3),
+                              "crnn_single": None, "crnn_split": round(c_, 3), "llr": round(l2, 3), "top": "split"})
+                    r["more"].append(e)
+                for n, (v_, l_, a_, b_, f_) in enumerate(extras.get(sn, [])):
+                    c_, l2 = max(FL, v_), max(FL, got[sn].get(("m", n), FL))
+                    x = [c_, l2, c_, min(c_ - bg, 30.0), float(len(sn))]
+                    if self.split_flag:
+                        x.append(0.0)
+                    base = float(np.array(x) @ self.coef + self.intercept)
+                    score, trap = with_trap(sn, base, c_, l2, xtraps[sn][n] if sn in xtraps else None, got[sn].get(("mt", n)))
+                    e = single_row(l_, a_, b_, f_)
+                    e.update({"score": round(score, 4), "score_base": round(base, 4), "crnn": round(c_, 3), "crnn2": round(bg, 3),
+                              "crnn_single": round(v_, 3), "crnn_split": None, "llr": round(l2, 3), "top": "single"})
+                    if trap:
+                        e["trap"] = trap
+                    r["more"].append(e)
+                if many.get(sn, 0) >= MORE_MANY:
+                    r["more"] = [e for e in r["more"] if e["score"] >= self.thr2]
             res[sn] = r
         self.T["crnn"] += t1 - t0
         self.T["keyword"] += t2 - t1
@@ -539,6 +682,7 @@ class FastSearch:
         self.N["llr_calls"] += len(items)
         self.N["llr_lines"] += len(ims)
         self.N["frames"] += 1
+        self.N["more"] += sum(len(v) for v in extras.values()) + len(xsplit)
         return res
 
 
@@ -636,7 +780,7 @@ def run_book(fs: FastSearch, key: str, pages_dir: Path, frames: dict, sns: list[
           "crnn_s": round(fs.T["crnn"], 1), "keyword_s": round(fs.T["keyword"], 1),
           "llr_s": round(fs.T["llr_enc"] + fs.T["llr_dec"] + fs.T["crop_e10"], 1),
           "llr_enc_s": round(fs.T["llr_enc"], 1), "llr_dec_s": round(fs.T["llr_dec"], 1),
-          "llr_calls": fs.N["llr_calls"], "llr_lines": fs.N["llr_lines"],
+          "llr_calls": fs.N["llr_calls"], "llr_lines": fs.N["llr_lines"], "more_finds": fs.N["more"],
           "lines_per_s": round(fs.N["lines"] / max(wall, 1e-9), 1),
           "s_per_frame": round(wall / max(1, len(todo)), 3)}
     if fs.scan_index:
@@ -674,7 +818,11 @@ def write_query(q: str, sn: str, books: list[dict], runs: dict, thr5: float, thr
     for b in books:
         for fr, d in runs[b["key"]].items():
             if sn in d:
-                rows.append({"book": b["key"], "book_name": b["name"], "frame": fr, **d[sn]})
+                first = {k: v for k, v in d[sn].items() if k != "more"}
+                rows.append({"book": b["key"], "book_name": b["name"], "frame": fr, **first})
+                for n, e in enumerate(d[sn].get("more") or [], 2):  # the other finds of the frame: rows of their own
+                    rows.append({"book": b["key"], "book_name": b["name"], "frame": fr, **e, "nth": n,
+                                 "mid": f"{e['image']}#{e['bbox'][0]},{e['bbox'][1]}"})
     for r in rows:
         r["score_v3"] = r["score"]
         r["score"] = r.get("score_v4", r["score"])
@@ -713,7 +861,7 @@ def write_query(q: str, sn: str, books: list[dict], runs: dict, thr5: float, thr
         flag = "above the 5 % threshold" if r["score"] >= thr5 else "below the threshold"
         uri = p.resolve().as_uri()
         cards.append(f'<div class="c{" lo" if r["score"] < thr5 else ""}"><div class="m"><b>{k + 1}. {r["score"]:.2f}</b> ({flag}) · '
-                     f'{html.escape(r["book_name"])} · frame {html.escape(r["frame"])} · '
+                     f'{html.escape(r["book_name"])} · frame {html.escape(r["frame"])}{" (find " + str(r["nth"]) + " of this frame)" if r.get("nth") else ""} · '
                      f'<a href="{html.escape(uri)}">{html.escape(r["image"])}</a> · line {r["bbox"]}</div>'
                      f'<img loading="lazy" src="{safe}_crops/{k:03d}.jpg">'
                      f'<div class="t">machine reading (small model): {marked}</div>'
@@ -725,7 +873,7 @@ def write_query(q: str, sn: str, books: list[dict], runs: dict, thr5: float, thr
     per_book = defaultdict(lambda: [0, 0, 0])
     for r in rows:
         pb = per_book[r["book"]]
-        pb[0] += 1
+        pb[0] += not r.get("nth")
         pb[1] += r["score"] >= thr5
         pb[2] += r["score"] >= thr2
     names = {b["key"]: b["name"] for b in books}
@@ -738,9 +886,10 @@ def write_query(q: str, sn: str, books: list[dict], runs: dict, thr5: float, thr
 .t{{font:16px Georgia,serif}}mark{{background:#ffe08a}}p,ul{{max-width:900px}}.warn{{background:#fff3cd;padding:8px 12px;border-radius:6px}}</style>
 <h1>Quick search: {html.escape(q)}</h1>
 <p class="warn"><b>{NOTE}</b></p>
-<p>One card = one film frame (both halves of the spread): the best line of the frame for this surname. The red box is where the small model
-sees the surname. The number is the frame score; threshold "5 % false alarms" = {thr5:.2f}, "2 % false alarms" = {thr2:.2f} ({THR_SRC}).
-Showing the best {min(top, len(rows))} of {len(rows)} frames. The link opens the image file of the half-spread.</p>
+<p>One card = one line with the surname. The best line of a film frame (both halves of the spread) comes first; other lines of the
+same frame that look like the surname are cards of their own, marked "find 2 of this frame" and so on. The red box is where the small model
+sees the surname. The number is the score of the line; threshold "5 % false alarms" = {thr5:.2f}, "2 % false alarms" = {thr2:.2f} ({THR_SRC}).
+Showing the best {min(top, len(rows))} of {len(rows)} lines. The link opens the image file of the half-spread.</p>
 <ul>{summary}</ul>
 {"".join(cards)}</html>"""
     (OUT / f"{safe}.html").write_text(page, encoding="utf-8")
@@ -803,6 +952,7 @@ def main():
     ap.add_argument("--no-split", action="store_true", help="no search for surnames split across a line end")
     ap.add_argument("--no-profile", action="store_true", help="ignore profiles/<query>.json")
     ap.add_argument("--no-bind", action="store_true", help="v3 behaviour even for films with an FS index")
+    ap.add_argument("--no-more", action="store_true", help="one find per frame and surname, as in version 2.4")
     ap.add_argument("--alt-margin", type=float, default=2.0, help="margin of the in-record alternative forms (2 = default; "
                     "3 = conservative: no loss at 2 %% false alarms on an independent film)")
     ap.add_argument("--order", choices=("auto", "spread", "seq"), default="auto", help="reading order of the film for the binding")
@@ -902,7 +1052,7 @@ def main():
     for sn, pr in profiles.items():
         print(f"profile {sn}: variants {pr['variants']}, traps {len(pr['traps'])}, threshold {pr['threshold']}, mode {pr['trap_mode']}", flush=True)
     (OUT / "options.json").write_text(json.dumps({"new_forms": a.new_forms and not a.no_new_forms, "split": not a.no_split,
-                                                  "bind": not a.no_bind, "alt_margin": a.alt_margin, "order": a.order, "alt_gen": a.alt_gen,
+                                                  "bind": not a.no_bind, "more": not a.no_more, "alt_margin": a.alt_margin, "order": a.order, "alt_gen": a.alt_gen,
                                                   "profiles": profiles, "weights": WEIGHTS.name, "lang": lang.code},
                                                  ensure_ascii=False, indent=1), encoding="utf-8")
     timings = []
@@ -910,7 +1060,7 @@ def main():
     if not a.report_only:
         fs = FastSearch(max_frac=a.max_frac, crnn_batch=a.crnn_batch, new_forms=a.new_forms and not a.no_new_forms, split=not a.no_split, profiles=profiles,
                         bind=not a.no_bind, alt_margin=a.alt_margin, order=a.order, alt_gen=a.alt_gen,
-                        lang=lang, post_root=post_root)
+                        lang=lang, post_root=post_root, more=not a.no_more)
         fs.scan_index = scan_index
         for b in books:
             fs.post_dir = b.get("post_dir")
