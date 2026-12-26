@@ -37,7 +37,7 @@ PROFILES = config.PROFILES
 def nrm_word(w: str) -> str:
     if langs.ACTIVE.code != "ru":
         return langs.ACTIVE.nrm(w)
-    w = w.lower().replace("ё", "е").replace("ѣ", "е").replace("і", "и").replace("ї", "и").replace("ѳ", "ф").replace("ѵ", "и")
+    w = w.lower().replace("ё", "е").replace("є", "е").replace("ґ", "г").replace("ѣ", "е").replace("і", "и").replace("ї", "и").replace("ѳ", "ф").replace("ѵ", "и")
     w = re.sub(r"[^а-я]", "", w)
     return w[:-1] if w.endswith("ъ") else w
 

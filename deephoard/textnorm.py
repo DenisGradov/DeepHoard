@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-MODERN = str.maketrans({"ѣ": "е", "і": "и", "ѳ": "ф", "ѵ": "и", "ё": "е"})
+MODERN = str.maketrans({"ѣ": "е", "і": "и", "ѳ": "ф", "ѵ": "и", "ё": "е", "є": "е", "ґ": "г"})
 WORD = re.compile(r"[^\W\d_]+", re.UNICODE)
 VOW = set("аеиоуыэюя")
 

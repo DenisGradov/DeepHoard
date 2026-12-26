@@ -4,7 +4,7 @@
 // (the order decides ties in the keyword pass).
 
 const VOW = new Set('аеиоуыэюя');
-const MODERN = { 'ѣ': 'е', 'і': 'и', 'ѳ': 'ф', 'ѵ': 'и', 'ё': 'е' };
+const MODERN = { 'ѣ': 'е', 'і': 'и', 'ѳ': 'ф', 'ѵ': 'и', 'ё': 'е', 'є': 'е', 'ґ': 'г' };
 
 // Python sorts str by code point; JS sort() compares UTF-16 units, which differs only above U+FFFF.
 export function pySorted(arr) {
@@ -30,7 +30,7 @@ export function nrm(w) {
 
 // v3core.nrm_word: as nrm, plus ї, and everything outside а-я dropped.
 export function nrmWord(w) {
-  w = lower(w).replace(/ё/g, 'е').replace(/ѣ/g, 'е').replace(/і/g, 'и').replace(/ї/g, 'и').replace(/ѳ/g, 'ф').replace(/ѵ/g, 'и');
+  w = lower(w).replace(/ё/g, 'е').replace(/є/g, 'е').replace(/ґ/g, 'г').replace(/ѣ/g, 'е').replace(/і/g, 'и').replace(/ї/g, 'и').replace(/ѳ/g, 'ф').replace(/ѵ/g, 'и');
   w = w.replace(/[^а-я]/g, '');
   return w.endsWith('ъ') ? w.slice(0, -1) : w;
 }
