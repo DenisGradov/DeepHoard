@@ -412,7 +412,7 @@ def logs_text() -> str:
     dev = DEVICE.state()
     out = [f"DeepHoard, {time.strftime('%Y-%m-%d %H:%M:%S')}",
            f"system: {platform.system()} {platform.release()} {platform.machine()}, Python {platform.python_version()}",
-           f"folder: {REPO} ({free})", f"device: {dev['gpu'] or 'cpu'} {dev['name']}, used: {dev['choice']}, card memory {dev['vram_gb']} GB, "
+           f"folder: {REPO} ({free})", f"device: {dev['gpu'] or 'cpu'} {dev['name']}, used: {dev['choice']}, faster: {dev['best']}, card memory {dev['vram_gb']} GB, "
            f"RAM {dev['ram_gb']} GB ({dev['ram_free_gb']} free)",
            f"install: {INSTALL.status}, have: {INSTALL.have()}"]
     for title, text in (("install", file_tail(INSTALL_LOG, 150)), ("program", file_tail(REPO / "app.log", 80))):
@@ -720,8 +720,9 @@ class Installer:
                                    "на Intel його запускають через Docker: див. README.")
             uv = ""
             build = self.swap                    # "" = the usual way
-            if not build and not self.retorch and not (have["main"] and have["rf"]) and own_torch() and torch_build(
-                    has_nvidia(), bool(arc_name()), sac_on(), bool(SETTINGS.get("arc_failed"))) == "arc":
+            # a new installation, or new packages for the Arc version. The usual version changes to it only by the button
+            if not build and not self.retorch and not (have["main"] and have["rf"]) and own_torch() and not self.usual_here() \
+                    and torch_build(has_nvidia(), bool(arc_name()), sac_on(), bool(SETTINGS.get("arc_failed"))) == "arc":
                 build = "arc"
             if build:
                 have = self.replace_envs(build, have)
@@ -754,11 +755,19 @@ class Installer:
             self.status = "error"
             self.say(f"ПОМИЛКА: {e}")
 
+    def usual_here(self) -> bool:
+        """An environment with the usual torch is on disk (also one whose packages an update has changed)."""
+        return any(venv_python(REPO / v).exists() and not (REPO / v / ".arc").exists() for v, _req in self.ENVS)
+
     def replace_envs(self, build: str, have: dict) -> dict:
         """Both environments with another build of torch, made beside the usual ones; -> what is on disk afterwards.
         When the Arc build does not work, for any reason, the usual ones stay (or are made by the caller) and the
-        person is told."""
+        person is told. When new packages for an Arc version that is here cannot be had, it stays and the install stops
+        with the error; when they fail the test, the usual version takes its place."""
+        update = build == "arc" and not self.swap and (REPO / self.ENVS[0][0] / ".arc").exists()
         try:
+            if update and shutil.disk_usage(REPO).free < ARC_FREE_GB * 1e9:
+                raise RuntimeError(f"Звільніть місце на диску: потрібно {ARC_FREE_GB} ГБ.")
             self.step["uv"] = "run"
             uv = self.uv()
             self.step["uv"] = "done"
@@ -767,16 +776,19 @@ class Installer:
                 self.beside(uv, n, build)
                 self.step[key] = "done"
             self.take_over()
-            SETTINGS.set("arc_failed", False)
+            if build == "arc":
+                SETTINGS.set("arc_failed", False)
         except (RuntimeError, OSError) as e:
             self.drop_new()
-            if build != "arc":
+            if build != "arc" or update and not isinstance(e, ArcFailed):
                 raise
             self.say(f"версія для Intel Arc не запрацювала, лишається звичайна: {e}")
             if isinstance(e, ArcFailed):         # a broken download may be tried again by itself, a failed test may not
                 SETTINGS.set("arc_failed", True)
             self.notice = "arc_failed"
             self.step = {k: "wait" for k, _ in self.STEPS}
+            if update:
+                return self.replace_envs("normal", have)
         return {**have, **{k: v for k, v in self.have().items() if k in ("main", "rf")}}
 
     def start(self, torch: bool | str = False) -> None:
@@ -893,12 +905,23 @@ class Installer:
                 "elapsed": int(time.time() - self.started) if self.status == "running" else 0}
 
 
+def faster(speed: dict) -> str:
+    """What the search should run on by a speed test: "gpu" / "cpu", '' without a result. Close to a draw the card
+    wins: it leaves the processor to the person."""
+    if not speed.get("gpu") or not speed.get("cpu"):
+        return ""
+    return "cpu" if speed["cpu"] < 0.8 * speed["gpu"] else "gpu"
+
+
 class Device:
     """What torch of the main environment sees: asked once in the background (importing torch takes seconds)."""
 
     def __init__(self):
         self.info: dict | None = None
         self.busy = False
+        self.testing = False                 # the speed test is running: no search starts meanwhile
+        self.speed: dict = {}                # its result: {"card", "gpu", "cpu"}, seconds
+        self.proc: subprocess.Popen | None = None
 
     def probe(self) -> None:
         # old: an NVIDIA card older than this torch build has code for (a Quadro M2200 of 2017 with torch 2.11: torch
@@ -918,10 +941,47 @@ class Device:
                 "                  'build': torch.version.cuda or ''}))\n")
         try:
             out = subprocess.run([str(main_python()), "-c", code], capture_output=True, text=True, timeout=300)
-            self.info = json.loads(out.stdout.strip().splitlines()[-1])
+            info = json.loads(out.stdout.strip().splitlines()[-1])
         except Exception as e:  # noqa: BLE001
-            self.info = {"cuda": False, "mps": False, "name": "", "error": str(e)[:200]}
-        self.busy = False
+            info = {"cuda": False, "mps": False, "name": "", "error": str(e)[:200]}
+        self.testing = True                      # before info: the queue starts as soon as info is there
+        self.info = info
+        try:
+            self.speed = self.speed_test()
+        except Exception as e:  # noqa: BLE001  without a result the card is used, as before
+            INSTALL.say(f"перевірка швидкості не вдалася: {e}")
+        self.testing = self.busy = False
+
+    TEST_S = 120                             # seconds for the whole speed test, with the start of torch
+
+    def speed_test(self) -> dict:
+        """The card and the processor, timed on the same work (deephoard/speed_test.py). A card that won is not asked
+        again; one that lost is, at every start: another program may have kept it busy."""
+        st = self.state()
+        if not st["gpu"] or st["low_vram"] or os.environ.get("DEEPHOARD_DEVICE", "").strip():
+            return {}
+        card = f"{st['gpu']} {st['name']}"
+        old = SETTINGS.get("speed_test") or {}
+        if old.get("card") == card and faster(old) == "gpu":
+            return old
+        log = APP / "speed_test.log"             # a file, not a pipe: see Installer.test_arc
+        APP.mkdir(parents=True, exist_ok=True)
+        with log.open("w", encoding="utf-8") as f:
+            self.proc = proc = popen([str(main_python()), "-X", "utf8", "-m", "deephoard.speed_test", st["gpu"]],
+                                     stdout=f, stderr=subprocess.STDOUT, cwd=str(REPO))
+            try:
+                code = proc.wait(timeout=self.TEST_S)
+            except subprocess.TimeoutExpired:
+                kill_tree(proc)
+                proc.wait(timeout=30)
+                raise RuntimeError(f"no answer in {self.TEST_S} s") from None
+        lines = log.read_text(encoding="utf-8", errors="replace").strip().splitlines()
+        if code or not lines:
+            raise RuntimeError(lines[-1][:300] if lines else f"exit code {code}")
+        res = {"card": card, **json.loads(lines[-1])}
+        INSTALL.say(f"швидкість: {st['name']} {res['gpu']:.3f} с, процесор {res['cpu']:.3f} с")
+        SETTINGS.set("speed_test", res)
+        return res
 
     def probe_async(self) -> None:
         if self.busy or not main_python().exists():
@@ -957,14 +1017,17 @@ class Device:
         vram = hw.get("vram_mib", 0) if gpu == "cuda" else 0
         low_vram = bool(vram and vram < MIN_VRAM_MIB and env not in ("gpu", "cuda"))
         total, free = ram_gb()
-        cpu = not gpu or SETTINGS.get("device") == "cpu" or forced or low_vram
+        # best: what the speed test found faster; the person's own choice goes before it
+        best = "cpu" if not gpu or low_vram else faster(self.speed) or "gpu"
+        cpu = not gpu or (SETTINGS.get("device") or best) == "cpu" or forced or low_vram
         # an NVIDIA card that torch does not use: a CPU build of torch (installed when there was no card or driver; it
         # can be replaced from the page), or a CUDA build that cannot reach the card (the driver)
         old = bool((self.info or {}).get("old"))       # a card too old for this torch: nothing to repair or reinstall
         lost = k == "cpu" and hw["kind"] in ("cuda", "mps") and not forced and not old
         own = not (os.environ.get("DEEPHOARD_PYTHON") or os.environ.get("DEEPHOARD_TORCH_INDEX") is not None)
         cpu_torch = bool(lost and hw["kind"] == "cuda" and "error" not in self.info and not self.info.get("build") and own)
-        return {"gpu": gpu, "name": name, "choice": "cpu" if cpu else "gpu", "probed": bool(self.info),
+        return {"gpu": gpu, "name": name, "choice": "cpu" if cpu else "gpu", "best": best, "testing": self.testing,
+                "probed": bool(self.info),
                 "broken": bool(lost and not cpu_torch), "cpu_torch": cpu_torch, "old_card": old, "arc": arc,
                 "vram_gb": round(vram / 1024, 1), "low_vram": low_vram, "ram_gb": round(total, 1), "ram_free_gb": round(free, 1),
                 "low_ram": bool(total and total < MIN_RAM_GB)}
@@ -2134,6 +2197,8 @@ class Jobs:
                 continue
             if not DEVICE.info:
                 DEVICE.probe_async()
+                continue
+            if DEVICE.testing:
                 continue
             latin = LATIN_SETUP.ready()               # books of the Latin tab wait until its models are here
             with LOCK:
@@ -3970,7 +4035,8 @@ def relaunch(args: list[str]) -> None:
 
 
 def stop_all() -> None:
-    for p in (JOBS.proc if "JOBS" in globals() else None, BOOKS.proc if "BOOKS" in globals() else None, INSTALL.proc):
+    for p in (JOBS.proc if "JOBS" in globals() else None, BOOKS.proc if "BOOKS" in globals() else None, INSTALL.proc,
+              DEVICE.proc):
         if p is not None:
             kill_tree(p)
     if WINDOW is not None and WINDOW.poll() is None and getattr(WINDOW, "webkit", False):

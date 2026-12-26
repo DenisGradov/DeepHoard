@@ -210,6 +210,13 @@ def prepare(pages_dir: Path, panels: list[tuple[str, list]]):
 
 # ---------------------------------------------------------------- the pipeline
 
+def out_of_memory(e: Exception) -> bool:
+    """torch.OutOfMemoryError on CUDA, a RuntimeError "... out of memory" on MPS; Intel's driver has words of its own
+    (UR_RESULT_ERROR_OUT_OF_DEVICE_MEMORY)."""
+    t = str(e).lower()
+    return "out of memory" in t or "out_of_device_memory" in t
+
+
 class FastSearch:
     def __init__(self, max_frac: float = 0.45, crnn_batch: int = 32, kw_chunk: int = 1536,
                  new_forms: bool = False, split: bool = True, profiles: dict | None = None,
@@ -334,8 +341,8 @@ class FastSearch:
                         x[j, 0, :, :arrs[i].shape[1]] = arrs[i]
                     outs = V.crnn_exact(self.crnn, torch.from_numpy(x).to(DEVICE),
                                         [arrs[i].shape[1] for i in ch] + [16] * (rows - len(ch)))  # masked: = batch 1
-            except RuntimeError as e:  # torch.OutOfMemoryError on CUDA, a RuntimeError "... out of memory" on MPS
-                if rows == 1 or "out of memory" not in str(e):
+            except RuntimeError as e:
+                if rows == 1 or not out_of_memory(e):
                     raise
                 oom = True
             if oom:  # out of the except block, so the failed tensors are already freed

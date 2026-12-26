@@ -36,9 +36,9 @@
    "nick": "vzakh",
    "url": "https://github.com/vzakh",
    "what": [
-    "Робота на відеокартах NVIDIA з 4 ГБ пам'яті, швидший пошук на процесорі.",
-    "NVIDIA cards with 4 GB of memory, a faster search on the processor.",
-    "NVIDIA-kaarten met 4 GB geheugen, sneller zoeken op de processor."
+    "Робота на відеокартах NVIDIA з 4 ГБ пам'яті, швидший пошук на процесорі, пошук на відеокартах Intel Arc.",
+    "NVIDIA cards with 4 GB of memory, a faster search on the processor, the search on Intel Arc graphics cards.",
+    "NVIDIA-kaarten met 4 GB geheugen, sneller zoeken op de processor, zoeken op Intel Arc-videokaarten."
    ]
   },
   {

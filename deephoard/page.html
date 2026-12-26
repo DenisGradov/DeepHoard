@@ -734,6 +734,9 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     dev_fast: ['Швидко', 'Fast', 'Snel'],
     dev_cpu: ['Процесор', 'Processor', 'Processor'],
     dev_cpu_t: ['У 10-20 разів повільніше. Лише якщо з відеокартою щось не так.', '10-20 times slower. Only if something is wrong with the graphics card.', '10-20 keer langzamer. Alleen als er iets mis is met de videokaart.'],
+    dev_slow: ['На цьому комп\'ютері повільніше за процесор', 'Slower than the processor on this computer', 'Langzamer dan de processor op deze computer'],
+    dev_cpu_fast: ['На цьому комп\'ютері швидше за відеокарту', 'Faster than the graphics card on this computer', 'Sneller dan de videokaart op deze computer'],
+    dev_testing: ['Перевіряємо, на чому пошук буде швидшим. Зазвичай це менше хвилини.', 'Checking what the search will run faster on. This usually takes less than a minute.', 'We controleren waarmee het zoeken sneller gaat. Dit duurt meestal minder dan een minuut.'],
     dev_cpu_only: ['Працює на будь-якому комп\'ютері, але повільно.', 'Works on any computer, but slowly.', 'Werkt op elke computer, maar langzaam.'],
     dev_broken: ['Відеокарта є, але програма не може нею користуватися. Оновіть драйвер NVIDIA і перезапустіть програму.', 'There is a graphics card, but the program cannot use it. Update the NVIDIA driver and restart the program.', 'Er is een videokaart, maar het programma kan die niet gebruiken. Werk het NVIDIA-stuurprogramma bij en start het programma opnieuw.'],
     dev_cputorch: ['Відеокарта NVIDIA є, але встановлено версію для процесора: її ставили, коли карти чи драйвера ще не було. Поставте версію для відеокарти (близько 3 ГБ; знахідки не зміняться).', 'There is an NVIDIA graphics card, but the processor version is installed: it was put there when the card or its driver was not there yet. Install the graphics card version (about 3 GB; the finds stay as they are).', 'Er is een NVIDIA-videokaart, maar de versie voor de processor is geïnstalleerd: die is geplaatst toen de kaart of het stuurprogramma er nog niet was. Installeer de versie voor de videokaart (ongeveer 3 GB; de vondsten blijven zoals ze zijn).'],
@@ -995,7 +998,7 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     [/^Папку не знайдено: /, 'Folder not found: '], [/^У цій папці та в її підпапках немає сканів.*/, 'This folder and its subfolders hold no scans (jpg, png or PDF).'],
     [/^Спершу увійдіть у FamilySearch.*/, 'Sign in to FamilySearch first (step 1).'], [/^Вставте посилання\.$/, 'Paste a link.'], [/^Це не схоже на сесію FamilySearch.*/, 'This does not look like a FamilySearch session. Copy the whole value of the fssessionid row.'],
     [/^FamilySearch не прийняв цю сесію.*/, 'FamilySearch did not accept this session. Sign in on the site again and copy the value anew.'], [/^Спершу перевірте посилання на плівку\.$/, 'Check the film link first.'],
-    [/^Спершу зупиніть.*/, 'Stop it first.'], [/^Відеокарту NVIDIA не знайдено\.$/, 'No NVIDIA graphics card was found.'], [/^Відеокарту Intel Arc не знайдено\.$/, 'No Intel Arc graphics card was found.'], [/^Звільніть місце на диску: потрібно (\d+) ГБ\.$/, 'Free some disk space: $1 GB is needed.'], [/^Позначте хоча б один файл\.$/, 'Tick at least one file.'], [/^Для входу потрібен браузер.*/, 'Signing in needs the Chrome or Edge browser. Install one of them and try again.'],
+    [/^Спершу зупиніть.*/, 'Stop it first.'], [/^Відеокарту NVIDIA не знайдено\.$/, 'No NVIDIA graphics card was found.'], [/^Відеокарту Intel Arc не знайдено\.$/, 'No Intel Arc graphics card was found.'], [/^Звільніть місце на диску: потрібно (\d+) ГБ\.$/, 'Free some disk space: $1 GB is needed.'], [/^не вдалося замінити файли: /, 'The files could not be replaced: '], [/^Позначте хоча б один файл\.$/, 'Tick at least one file.'], [/^Для входу потрібен браузер.*/, 'Signing in needs the Chrome or Edge browser. Install one of them and try again.'],
     [/^Такої книги немає\.$/, 'No such book.'], [/^Недостатньо даних для збереження статусу\.$/, 'Not enough data to save the mark.'], [/^Невідомий статус\.$/, 'Unknown mark.'], [/^Ця копія зроблена через git.*/, 'This copy was made with git: update it with git pull.'], [/^Програма працює в Docker.*/, 'The program runs in Docker: update the image (docker pull).'],
     [/^У вас уже остання версія \((.*)\)\.$/, 'You already have the latest version ($1).'], [/^Оновлення вже триває\.$/, 'An update is already running.'], [/^Триває встановлення.*/, 'The installation is running. Wait until it ends.'],
     [/^В архіві немає номера версії\.$/, 'The update archive has no version number.'], [/^В архіві є файл з недозволеним ім'ям: /, 'The update archive holds a file with a name that is not allowed: '], [/^В архіві .*/, 'The update archive is not a DeepHoard archive.'],
@@ -1148,15 +1151,16 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
 
   // ------------------------------------------------------------ device
   function devHtml() {
-    var d = S.device, h = '';
+    var d = S.device, h = '', slow = d.best === 'cpu', rec = '<span class="badge">' + T('rec') + '</span>';
     if (d.gpu && d.low_vram) {
       // a card too small for the models: shown, not offered; the search runs on the processor by itself
       h += '<button class="choice" disabled><span class="dot"></span><span class="t"><b>' + esc(T('dev_card', d.name)) + '</b><span>' + esc(T('dev_lowvram_t', d.vram_gb)) + '</span></span></button>';
       h += '<button class="choice on" disabled><span class="dot"></span><span class="t"><b>' + T('dev_cpu') + '</b><span>' + esc(T('dev_cpu_only')) + '</span></span></button>';
       h += '<div class="warn small">' + esc(T('dev_lowvram', d.vram_gb)) + '</div>';
     } else if (d.gpu) {
-      h += '<button class="choice' + (d.choice === 'gpu' ? ' on' : '') + '" data-dev="gpu"><span class="dot"></span><span class="t"><b>' + esc(d.gpu === 'mps' ? T('dev_apple') : T('dev_card', d.name)) + '</b><span>' + T('dev_fast') + '</span></span><span class="badge">' + T('rec') + '</span></button>';
-      h += '<button class="choice' + (d.choice === 'cpu' ? ' on' : '') + '" data-dev="cpu"><span class="dot"></span><span class="t"><b>' + T('dev_cpu') + '</b><span>' + T('dev_cpu_t') + '</span></span></button>';
+      h += '<button class="choice' + (d.choice === 'gpu' ? ' on' : '') + '" data-dev="gpu"><span class="dot"></span><span class="t"><b>' + esc(d.gpu === 'mps' ? T('dev_apple') : T('dev_card', d.name)) + '</b><span>' + T(slow ? 'dev_slow' : 'dev_fast') + '</span></span>' + (slow ? '' : rec) + '</button>';
+      h += '<button class="choice' + (d.choice === 'cpu' ? ' on' : '') + '" data-dev="cpu"><span class="dot"></span><span class="t"><b>' + T('dev_cpu') + '</b><span>' + T(slow ? 'dev_cpu_fast' : 'dev_cpu_t') + '</span></span>' + (slow ? rec : '') + '</button>';
+      if (d.testing) h += '<div class="small">' + T('dev_testing') + '</div>';
     } else {
       h += '<button class="choice on" disabled><span class="dot"></span><span class="t"><b>' + T('dev_cpu') + '</b><span>' + esc(T('dev_cpu_only')) + '</span></span></button>';
       var arc = { button: ['dev_arc', 'arc', 'dev_arc_go'], retry: ['dev_arc_retry', 'arc', 'retry'], broken: ['dev_arc_broken', 'normal', 'dev_normal_go'], blocked: ['dev_arc_sac'] }[d.arc];

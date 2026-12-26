@@ -19,7 +19,7 @@ for name in ("DEEPHOARD_PYTHON", "DEEPHOARD_RFDETR_PYTHON", "DEEPHOARD_TORCH_IND
 
 import torch  # noqa: E402  (after the device is set)
 
-from deephoard import app, device, segment_rfdetr  # noqa: E402
+from deephoard import app, device, search, segment_rfdetr  # noqa: E402
 
 # DEEPHOARD_DEVICE, CUDA, MPS, XPU usable -> device (None: stops with a message)
 DEVICES = [
@@ -103,15 +103,19 @@ def check():
         assert app.arc_offer(*case) == want, case
 
 
-def install(root, swap="", old="", arc="Intel(R) Arc(TM) 140V GPU", nvidia=False, download=True, works=True, locked=False):
-    """Runs Installer.work with a pretended uv in an empty folder. old: the build that is already installed.
+def install(root, swap="", old="", arc="Intel(R) Arc(TM) 140V GPU", nvidia=False, download=True, works=True, locked=False, updated=False):
+    """Runs Installer.work with a pretended uv in an empty folder. old: the build that is already installed;
+    updated: an update of the program has changed its packages.
     -> (build in each environment, the indexes that were asked, the installer)"""
     asked = []
     for venv, _req in app.Installer.ENVS:
         if old:
             app.venv_python(root / venv).parent.mkdir(parents=True)
             app.venv_python(root / venv).touch()
-            (root / venv / ".installed").touch()
+            if not updated:
+                (root / venv / ".installed").touch()
+            if old == "arc":
+                (root / venv / ".arc").touch()
             (root / venv / "build").write_text(old)
 
     def make_env(self, uv, venv, req, index):
@@ -165,6 +169,9 @@ def check_install():
         ("button, test fails", {"old": "normal", "swap": "arc", "works": False}, "normal", [X], "arc_failed", True),
         ("button, download fails", {"old": "normal", "swap": "arc", "download": False}, "normal", [X], "arc_failed", False),
         ("button, a file is in use", {"old": "normal", "swap": "arc", "locked": True}, "normal", [X, X], "arc_failed", False),
+        ("update, normal version: stays", {"old": "normal", "updated": True}, "normal", ["", ""], "", False),
+        ("update, Arc version", {"old": "arc", "updated": True}, "arc", [X, X], "", False),
+        ("update, Arc version, test fails", {"old": "arc", "updated": True, "works": False}, "normal", [X, "", ""], "arc_failed", True),
         ("back to the normal version", {"old": "arc", "swap": "normal"}, "normal", ["", ""], "", False),
     ]
     for what, args, build, asked, told, failed in cases:
@@ -174,7 +181,30 @@ def check_install():
         assert got == [build, build], (what, got)
         assert idx == asked, (what, idx)
         assert inst.notice == told and app.SETTINGS.get("arc_failed") is failed, (what, inst.notice)
-    return len(cases)
+    with tempfile.TemporaryDirectory() as d:       # no internet: the Arc version that is here stays, the person tries again
+        got, _idx, inst = install(Path(d), old="arc", updated=True, download=False)
+    assert (got, inst.status, inst.notice) == (["arc", "arc"], "error", ""), (got, inst.status)
+    return len(cases) + 1
+
+
+def check_speed():
+    """The speed test recommends, the person's choice goes first."""
+    # seconds on the card, on the processor, choice in the settings -> recommended, used
+    for gpu, cpu, chosen, best, used in [
+            (0.1, 1.0, None, "gpu", "gpu"), (1.0, 0.5, None, "cpu", "cpu"), (1.0, 0.9, None, "gpu", "gpu"),
+            (0, 0, None, "gpu", "gpu"), (1.0, 0.5, "gpu", "cpu", "gpu"), (0.1, 1.0, "cpu", "gpu", "cpu")]:
+        app.SETTINGS.set("device", chosen)
+        dev = app.Device()
+        dev.info = {"cuda": False, "mps": False, "xpu": True, "name": "Intel(R) Arc(TM) Graphics"}
+        dev.speed = {"gpu": gpu, "cpu": cpu}
+        with patch.object(app, "_HW", {"kind": "xpu", "name": "Intel(R) Arc(TM) Graphics", "vram_mib": 0}), \
+                patch.dict(os.environ, DEEPHOARD_DEVICE=""):
+            st = dev.state()
+        assert (st["best"], st["choice"]) == (best, used), (gpu, cpu, chosen, st)
+    app.SETTINGS.set("device", None)
+    for text, want in (("CUDA out of memory.", True), ("level_zero backend failed with error: 39 (UR_RESULT_ERROR_OUT_OF_DEVICE_MEMORY)", True),
+                       ("shape mismatch", False)):
+        assert search.out_of_memory(RuntimeError(text)) is want, text
 
 
 def check_arc_test():
@@ -198,5 +228,6 @@ if __name__ == "__main__":
     check()
     n = check_install()
     check_arc_test()
+    check_speed()
     print(f"ok: {len(DEVICES)} device rules in both steps, {len(FORMATS)} formats, {len(NAMES)} names, {len(BUILDS)} builds, "
           f"{len(OFFERS)} offers, {n} installations")

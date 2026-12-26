@@ -83,14 +83,21 @@ The search is resumable per frame and surname: a stopped run continues where it 
   On CUDA one step of the keyword Viterbi is recorded as a CUDA graph and replayed for every frame of the line;
   `DEEPHOARD_NO_CUDA_GRAPH=1` turns this off (step by step, as before, slower).
 - Apple Silicon (M1 or later) works too, through PyTorch's MPS backend (Intel Macs do not: PyTorch is no longer built for them): the device is a setting,
-  `DEEPHOARD_DEVICE=gpu|cuda|mps|cpu` (see `deephoard/config.py`). The default `gpu` takes CUDA, else MPS, and stops
-  with a message when there is neither: the CPU is used only when asked for (`DEEPHOARD_DEVICE=cpu`, slow).
+  `DEEPHOARD_DEVICE=gpu|cuda|mps|xpu|cpu` (see `deephoard/config.py`). The default `gpu` takes CUDA, else MPS, else Intel Arc, and stops
+  with a message when there is none: the CPU is used only when asked for (`DEEPHOARD_DEVICE=cpu`, slow).
   On a CPU without bfloat16 instructions the e10 recogniser runs in float32 (about 5 times faster there, 1.2 GB more RAM);
   `python -m tools.check_model_dtype --time` shows the choice and times both formats.
   Install the plain PyPI torch wheels (no CUDA index). There is no free-memory guard and `--max-frac` is ignored on MPS: the models share system
   memory, so 16 GB of RAM or more is advised. On MPS the keyword Viterbi runs on the CPU (faster there: many tiny
   steps). Measured on an M1 Pro without the e10 recogniser: line detection about 0.55 s per half-page, CTC reader
   plus keyword pass about 1.6 s per frame for 4 surnames; e10 time comes on top.
+- Intel Arc on Windows works through PyTorch's `xpu` device and its own wheels (index `https://download.pytorch.org/whl/xpu`).
+  The program builds those environments beside the usual ones and tests them before they take over; `python -m
+  tools.check_intel_arc` checks these rules without a card. Measured on one card only (Arc 140V, Core Ultra 7 258V):
+  2.56 s per frame for 8 surnames against 42.3 s on the processor, before version 2.6.
+- With the program's window the device is recommended by a speed test after the install (`deephoard/speed_test.py`: two
+  encoder layers on made-up numbers, card against processor). The person's choice in the settings and
+  `DEEPHOARD_DEVICE` go before it. The command line does not run the test.
 - Python 3.12 (development was on Windows 11; the code runs on Windows, Linux and macOS alike).
 - Two virtual environments:
   - the main one (`requirements.txt`): torch 2.11.0, torchvision 0.26.0 (CUDA 12.8 builds), transformers 5.23.0,
@@ -143,7 +150,7 @@ reach it through an SSH tunnel. The page answers only to the window the program 
 folder), so another user of the same computer cannot use it. Tested on Windows 11, macOS (Apple Silicon) and Ubuntu 26.04. Inside:
 
 - **first run:** one button creates both environments (Python 3.12 is fetched by `uv`), installs torch for the
-  machine (CUDA wheels with an NVIDIA card, plain wheels on macOS, CPU wheels otherwise) and downloads the public
+  machine (CUDA wheels with an NVIDIA card, Intel's with an Arc on Windows, plain wheels on macOS, CPU wheels otherwise) and downloads the public
   models and the e10 recogniser: about 8 GB together. The e10 files are listed in `data/downloads.json` (made by
   `python -m deephoard.pack_model`, which also cuts the 2.4 GB file into parts under 2 GB that a GitHub release
   accepts); the app downloads the parts, joins them and checks the sha256;
