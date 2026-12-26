@@ -226,7 +226,7 @@ particular place of a particular line.
 1. **Lines.** A spread is cut into two pages; the lines are found by the RF-DETR model of the National Archives of
    Finland.
 2. **The fast reader.** Every line is read once by a small model (a CRNN with CTC, 11M parameters). A Viterbi pass
-   over its per-frame posteriors scores every case form of every surname on every line (е/ѣ, и/і/ї, ф/ѳ are
+   over its per-frame posteriors scores every case form of every surname on every line (е/ѣ/є, и/і/ї, г/ґ, ф/ѳ are
    treated as one) and points at the best span. This is cheap, so there can be many surnames.
 3. **Verification by the large model.** Only the best span is scored by "e10", a fine-tuned version of
    `Kansallisarkisto/cyrillic-large-handwritten` (DINOv2-large encoder, ruRoberta-large decoder): the log-likelihood

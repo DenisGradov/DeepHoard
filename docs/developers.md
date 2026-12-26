@@ -13,7 +13,7 @@ Search in Polish and Latin records (`--lang pl`): [languages.md](languages.md).
    any other segmenter can be given instead (`--boxes`).
 2. **Keyword pass with a small CTC reader.** Every line is read once by `achimrabus/crnn-ctc-russian`
    (CRNN, about 11 M parameters, zero-shot). A keyword Viterbi pass over its per-frame posteriors scores every case
-   form of every queried surname on every line (е/ѣ, и/і/ї, ф/ѳ folded, final ъ optional) and points at the best
+   form of every queried surname on every line (е/ѣ/є, и/і/ї, г/ґ, ф/ѳ folded, final ъ optional) and points at the best
    span. This pass is cheap, so many surnames can be searched at once.
 3. **Verification by a large recogniser.** Only the best span is scored by "e10", a fine-tune of
    `Kansallisarkisto/cyrillic-large-handwritten` (a TrOCR-style vision encoder-decoder; DINOv2-large encoder,

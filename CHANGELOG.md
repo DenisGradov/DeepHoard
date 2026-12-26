@@ -6,6 +6,16 @@ The program shows when a new version is out and installs it only when you press 
 <!-- The program reads this file: the points under "## <version>" are shown in the update offer (the first four),
      Ukrainian first, the ones after "### English" in English. Keep each point one short line. -->
 
+## 2.7.2
+
+- Виправлено: прізвища з літерою «ї» (наприклад, Їжак) шукалися лише з «ї». Тепер програма шукає і написання з «и» та «і».
+- Прочитані книги самі не перечитуються. Щоб знайти в них таке прізвище, додайте його ще раз з «и»: Ижак.
+
+### English
+
+- Fixed: surnames with the letter ї (for example, Їжак) were searched for only with ї. The program now also searches for the spellings with и and і.
+- Books already read are not read again by themselves. To find such a surname in them, add it once more with и: Ижак.
+
 ## 2.7.1
 
 - Виправлено: прізвища з літерами «є» та «ґ» (наприклад, Єрмак або Ґудзь) не знаходилися. Тепер програма шукає їх як «е» та «г».
