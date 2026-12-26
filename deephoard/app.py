@@ -68,6 +68,8 @@ IMG = (".jpg", ".jpeg", ".png")
 TORCH = ["torch==2.11.0", "torchvision==0.26.0"]
 CUDA_INDEX = "https://download.pytorch.org/whl/cu128"
 CPU_INDEX = "https://download.pytorch.org/whl/cpu"
+XPU_INDEX = "https://download.pytorch.org/whl/xpu"       # Intel Arc
+ARC_FREE_GB = 7                      # the Arc version is built beside the installed one, which stays until the test passed
 UV_PIP = "uv==0.13.13"                  # the uv of install.sh / install.ps1, when none came with the program
 WIN = os.name == "nt"
 
@@ -221,7 +223,7 @@ def mac_arm() -> bool:
 
 
 def hardware() -> dict:
-    """The fast device of this machine, known before torch is installed: {"kind": "cuda" / "mps" / "", "name",
+    """The fast device of this machine, known before torch is installed: {"kind": "cuda" / "mps" / "xpu" / "", "name",
     "vram_mib": memory of the NVIDIA card, 0 when not known}."""
     global _HW
     if _HW is None:
@@ -242,8 +244,62 @@ def hardware() -> dict:
                     vram = int(m.group(1)) if m else 0
             except (OSError, subprocess.TimeoutExpired):
                 pass
+            if not kind and arc_name():
+                kind, name = "xpu", arc_name()
         _HW = {"kind": kind, "name": name, "vram_mib": vram}
     return _HW
+
+
+def is_arc(name: str) -> bool:
+    """An Intel Arc by the name its driver gives ("Intel(R) Arc(TM) 140V GPU (16GB)"); Iris Xe and UHD are not."""
+    return bool(re.search(r"\bintel\b", name, re.I) and re.search(r"\barc\b", name, re.I))
+
+
+def arc_name() -> str:
+    """The Intel Arc of this Windows computer, '' when there is none. Read from the registry: no driver is woken."""
+    if not WIN:
+        return ""
+    import winreg
+    base = r"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}"   # display adapters
+    for i in range(20):
+        try:
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, f"{base}\\{i:04d}") as k:
+                name = str(winreg.QueryValueEx(k, "DriverDesc")[0])
+        except OSError:
+            continue
+        if is_arc(name):
+            return name
+    return ""
+
+
+def sac_on() -> bool:
+    """Smart App Control of Windows 11 is on: it blocks the Arc build of torch (c10_xpu.dll). Only a hint that saves
+    the download; whether the build works is decided by Installer.test_arc."""
+    if not WIN:
+        return False
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\CI\Policy") as k:
+            return winreg.QueryValueEx(k, "VerifiedAndReputablePolicyState")[0] == 1       # 0 off, 2 only watches
+    except OSError:
+        return False
+
+
+def torch_build(nvidia: bool, arc: bool, sac: bool, test_failed: bool) -> str:
+    """Which torch a new installation gets: "cuda" / "arc" / "normal" (what torch_index() gives without a card)."""
+    if nvidia:
+        return "cuda"
+    return "arc" if arc and not sac and not test_failed else "normal"
+
+
+def arc_offer(arc: bool, build: str, sees_card: bool, sac: bool, failed: bool) -> str:
+    """What the settings show about an Intel Arc: "none", "broken" (the Arc version is here and cannot use the card),
+    "blocked" (Smart App Control), "retry" (its test failed here before) or "button" (it can be installed)."""
+    if not arc or sees_card:
+        return "none"
+    if build == "arc":
+        return "broken"
+    return "blocked" if sac else "retry" if failed else "button"
 
 
 # Measured with the process capped (December 2026): line detection (RF-DETR 2XL) needs about 3.4 GB of card memory and
@@ -294,6 +350,8 @@ def memory_hint(text: str) -> str:
     if (any(x in t for x in ("cuda out of memory", "outofmemoryerror", "cuda error: out of memory", "alloc_failed"))
             or re.search(r"gpu free \d+ mib < \d+", t)):
         return "vram"
+    if "ur_result_error_out_of_device_memory" in t:      # Intel's driver, in its own words
+        return "vram"
     if any(x in t for x in ("memoryerror", "not enough memory", "unable to allocate", "cannot allocate memory",
                             "paging file is too small")):
         return "ram"
@@ -320,6 +378,16 @@ def torch_index() -> str:
     if has_nvidia():
         return CUDA_INDEX
     return CPU_INDEX if sys.platform.startswith("linux") else ""
+
+
+def own_torch() -> bool:
+    """The environments and the torch in them are the program's own, not chosen by hand."""
+    return not (os.environ.get("DEEPHOARD_PYTHON") or os.environ.get("DEEPHOARD_RFDETR_PYTHON")
+                or os.environ.get("DEEPHOARD_TORCH_INDEX") is not None)
+
+
+class ArcFailed(RuntimeError):
+    """The Arc build of torch was installed and does not work on this computer."""
 
 
 INSTALL_LOG = APP / "install.log"
@@ -455,6 +523,8 @@ class Installer:
         self.dl: dict | None = None          # the file being downloaded right now: {"done", "total"} in bytes
         self.proc: subprocess.Popen | None = None
         self.retorch = False                 # torch is being replaced by its CUDA build (start(torch=True))
+        self.swap = ""                       # "arc" / "normal": both environments are being replaced (start(torch=...))
+        self.notice = ""                     # "arc_failed": told once on the page (/api/install/seen)
 
     # what is on disk
     def have(self) -> dict:
@@ -539,6 +609,81 @@ class Installer:
         self.run([uv, "pip", "install", "-p", py, "-r", REPO / req])
         (d / ".installed").touch()
 
+    ENVS = ((".venv-htr", "requirements.txt"), (".venv-rfdetr", "requirements-rfdetr.txt"))
+    ARC_TEST_S = 180                         # seconds; the first start of torch on a slow disk takes up to a minute
+    ARC_TEST = ("import torch, torchvision\n"
+                "assert torch.xpu.is_available(), 'torch does not see the card'\n"
+                "a = 3 * torch.eye(64, device='xpu', dtype=torch.bfloat16)\n"
+                "assert float((a @ a).float().sum()) == 576, 'wrong result on the card'\n"
+                "one = torch.ones(1, 1, 8, 8, device='xpu')\n"
+                "assert float(torch.nn.functional.conv2d(one, one[:, :, :3, :3]).sum()) == 324, 'wrong result on the card'\n"
+                "print('Arc test passed:', torch.xpu.get_device_name(0))\n")
+
+    def test_arc(self, py: Path) -> None:
+        """The Arc build of torch loads, sees the card and calculates. In a process of its own: a blocked or missing
+        library ends that process, not the program."""
+        # A driver in trouble may also wait for ever. The python of an environment starts a second process on Windows:
+        # both are ended, and the answer goes to a file, because a pipe would be held open by the one left over.
+        log = APP / "arc_test.log"
+        APP.mkdir(parents=True, exist_ok=True)
+        code = None
+        try:
+            with log.open("w", encoding="utf-8") as f:
+                self.proc = proc = popen([str(py), "-X", "utf8", "-c", self.ARC_TEST], stdout=f, stderr=subprocess.STDOUT, cwd=str(REPO))
+                try:
+                    code = proc.wait(timeout=self.ARC_TEST_S)
+                except subprocess.TimeoutExpired:
+                    kill_tree(proc)
+                    proc.wait(timeout=30)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            raise ArcFailed(str(e)[:300]) from None
+        out = log.read_text(encoding="utf-8", errors="replace")
+        for line in out.splitlines()[-12:]:
+            self.say(line)
+        if code or "Arc test passed" not in out:
+            raise ArcFailed(f"exit code {code}" if code is not None else f"no answer in {self.ARC_TEST_S} s")
+
+    def beside(self, uv: str, n: int, build: str) -> None:
+        """Environment n of ENVS in a new folder beside the usual one, tested when it is the Arc build."""
+        venv, req = self.ENVS[n]
+        new = REPO / (venv + "-new")
+        if new.exists():
+            shutil.rmtree(new)
+        self.make_env(uv, new.name, req, XPU_INDEX if build == "arc" else torch_index())
+        if build == "arc":
+            self.test_arc(venv_python(new))
+            (new / ".arc").touch()
+
+    def take_over(self) -> None:
+        """Both new environments take the place of the usual ones, or neither does."""
+        done = []
+        try:
+            for venv, _req in self.ENVS:
+                d, new, old = REPO / venv, REPO / (venv + "-new"), REPO / (venv + "-old")
+                if old.exists():
+                    shutil.rmtree(old)
+                if d.exists():
+                    d.rename(old)
+                done.append((d, new, old))
+                new.rename(d)
+        except OSError as e:
+            for d, new, old in reversed(done):
+                if d.exists():
+                    d.rename(new)
+                if old.exists():
+                    old.rename(d)
+            raise RuntimeError(f"не вдалося замінити файли: {e}") from None
+        for _d, _new, old in done:
+            shutil.rmtree(old, ignore_errors=True)
+
+    def drop_new(self) -> None:
+        for venv, _req in self.ENVS:
+            for _ in range(5):               # files of a process that has just been ended are free a moment later
+                shutil.rmtree(REPO / (venv + "-new"), ignore_errors=True)
+                if not (REPO / (venv + "-new")).exists():
+                    break
+                time.sleep(1)
+
     def models(self) -> None:
         # an exact revision and the hash of the file: both are pickles, which run code when loaded
         code = ("import hashlib, os, shutil, pathlib, sys\n"
@@ -574,6 +719,14 @@ class Installer:
                 raise RuntimeError("Цей Mac має процесор Intel. Напряму DeepHoard працює на Mac з процесором Apple (M1 і новіші); "
                                    "на Intel його запускають через Docker: див. README.")
             uv = ""
+            build = self.swap                    # "" = the usual way
+            if not build and not self.retorch and not (have["main"] and have["rf"]) and own_torch() and torch_build(
+                    has_nvidia(), bool(arc_name()), sac_on(), bool(SETTINGS.get("arc_failed"))) == "arc":
+                build = "arc"
+            if build:
+                have = self.replace_envs(build, have)
+                if self.swap:
+                    self.swap = ""
             for key, fn in (("uv", None), ("main", lambda: self.make_env(uv, ".venv-htr", "requirements.txt", index)),
                             ("rf", lambda: self.make_env(uv, ".venv-rfdetr", "requirements-rfdetr.txt", index)),
                             ("models", lambda: (self.models(), None if have["e10"] else self.e10()))):
@@ -601,15 +754,51 @@ class Installer:
             self.status = "error"
             self.say(f"ПОМИЛКА: {e}")
 
-    def start(self, torch: bool = False) -> None:
-        """torch: put the CUDA build of torch over a CPU one (a card that came after the install); a retry after an
-        error keeps it."""
-        if torch and torch_index() != CUDA_INDEX:
+    def replace_envs(self, build: str, have: dict) -> dict:
+        """Both environments with another build of torch, made beside the usual ones; -> what is on disk afterwards.
+        When the Arc build does not work, for any reason, the usual ones stay (or are made by the caller) and the
+        person is told."""
+        try:
+            self.step["uv"] = "run"
+            uv = self.uv()
+            self.step["uv"] = "done"
+            for n, key in enumerate(("main", "rf")):
+                self.step[key] = "run"
+                self.beside(uv, n, build)
+                self.step[key] = "done"
+            self.take_over()
+            SETTINGS.set("arc_failed", False)
+        except (RuntimeError, OSError) as e:
+            self.drop_new()
+            if build != "arc":
+                raise
+            self.say(f"версія для Intel Arc не запрацювала, лишається звичайна: {e}")
+            if isinstance(e, ArcFailed):         # a broken download may be tried again by itself, a failed test may not
+                SETTINGS.set("arc_failed", True)
+            self.notice = "arc_failed"
+            self.step = {k: "wait" for k, _ in self.STEPS}
+        return {**have, **{k: v for k, v in self.have().items() if k in ("main", "rf")}}
+
+    def start(self, torch: bool | str = False) -> None:
+        """torch: True = put the CUDA build of torch over a CPU one (a card that came after the install); "arc" /
+        "normal" = replace both environments by those for Intel Arc or by the usual ones. A retry after an error
+        keeps it."""
+        if torch is True and torch_index() != CUDA_INDEX:
             raise ValueError("Відеокарту NVIDIA не знайдено.")
+        if torch == "arc" and torch_build(has_nvidia(), bool(arc_name()), sac_on(), False) != "arc":
+            raise ValueError("Відеокарту Intel Arc не знайдено.")
         with LOCK:
             if self.status == "running":
                 return
-            if torch:
+            if torch in ("arc", "normal"):
+                if DEVICE.state()["arc"] not in (("button", "retry") if torch == "arc" else ("broken",)):
+                    return                       # nothing to replace
+                if JOBS.running:
+                    raise ValueError("Спершу зупиніть пошук.")
+                if shutil.disk_usage(REPO).free < ARC_FREE_GB * 1e9:
+                    raise ValueError(f"Звільніть місце на диску: потрібно {ARC_FREE_GB} ГБ.")
+                self.swap = torch
+            if torch is True:
                 if not DEVICE.state().get("cpu_torch") and not self.retorch:
                     return                       # nothing to replace
                 if JOBS.running:                 # its torch files are in use (and locked on Windows)
@@ -617,7 +806,7 @@ class Installer:
                 self.retorch = True
             if self.status != "error" or not self.started:      # a retry after an error goes on counting the time
                 self.started = time.time()
-            self.status, self.error = "running", ""
+            self.status, self.error, self.notice = "running", "", ""
             self.step = {k: "wait" for k, _ in self.STEPS}
         threading.Thread(target=self.work, daemon=True).start()
 
@@ -696,6 +885,7 @@ class Installer:
         short = next((x for x in disks if x["free_gb"] < x["need_gb"]), None)
         free = own.get("free_gb")
         return {"status": self.status, "ready": self.ready(), "have": h,
+                "notice": self.notice if self.status == "done" else "",
                 "steps": [{"id": k, "title": t, "status": self.step[k]} for k, t in self.STEPS],
                 "log": list(self.log)[-60:], "error": self.error, "e10_dir": str(config.E10),
                 "e10_download": bool(self.e10_files() or config.E10_REPO), "root": str(REPO), "free_gb": free,
@@ -722,7 +912,9 @@ class Device:
                 "    old = bool(a) and cc[0] * 10 + cc[1] < min(a)\n"
                 "except Exception:\n"
                 "    pass\n"
-                "print(json.dumps({'cuda': c and not old, 'mps': m, 'name': name, 'old': old,\n"
+                "x = not c and not m and torch.xpu.is_available()\n"
+                "name = torch.xpu.get_device_name(0) if x else name\n"
+                "print(json.dumps({'cuda': c and not old, 'mps': m, 'xpu': x, 'name': name, 'old': old,\n"
                 "                  'build': torch.version.cuda or ''}))\n")
         try:
             out = subprocess.run([str(main_python()), "-c", code], capture_output=True, text=True, timeout=300)
@@ -740,14 +932,24 @@ class Device:
     def kind(self) -> str:
         if not self.info:
             return ""
-        return "cuda" if self.info["cuda"] else "mps" if self.info["mps"] else "cpu"
+        return "cuda" if self.info["cuda"] else "mps" if self.info["mps"] else "xpu" if self.info.get("xpu") else "cpu"
 
     def state(self) -> dict:
-        """gpu: the fast device there is ("cuda" / "mps" / ""), by torch once it is installed, by hardware() before;
-        choice: what the search will use ("gpu" / "cpu")."""
+        """gpu: the fast device there is ("cuda" / "mps" / "xpu" / ""), by torch once it is installed, by hardware()
+        before; choice: what the search will use ("gpu" / "cpu"); arc: see arc_offer."""
         k, hw = self.kind(), hardware()
-        gpu = k if k in ("cuda", "mps") else "" if k == "cpu" else hw["kind"]
-        name = ((self.info or {}).get("name") or hw["name"] or "NVIDIA") if gpu == "cuda" else "Apple Silicon" if gpu == "mps" else ""
+        gpu = k if k in ("cuda", "mps", "xpu") else "" if k == "cpu" else hw["kind"]
+        arc = "none"
+        if hw["kind"] == "xpu" and own_torch():
+            sac, failed = sac_on(), bool(SETTINGS.get("arc_failed"))
+            here = (REPO / ".venv-htr" / ".arc").exists()
+            if k:
+                arc = arc_offer(True, "arc" if here else "normal", k == "xpu", sac, failed)
+            elif not here and (main_python().exists() or torch_build(False, True, sac, failed) != "arc"):
+                gpu = ""                         # the usual torch is here, or is what the install will put here
+                arc = "blocked" if sac else "none"
+        name = ((self.info or {}).get("name") or hw["name"] or "NVIDIA") if gpu == "cuda" else "Apple Silicon" if gpu == "mps" \
+            else ((self.info or {}).get("name") or hw["name"] or "Intel Arc") if gpu == "xpu" else ""
         env = os.environ.get("DEEPHOARD_DEVICE", "").strip().lower()
         forced = env == "cpu"
         # a card with too little memory for the models: the search runs on the processor by itself, unless
@@ -759,11 +961,11 @@ class Device:
         # an NVIDIA card that torch does not use: a CPU build of torch (installed when there was no card or driver; it
         # can be replaced from the page), or a CUDA build that cannot reach the card (the driver)
         old = bool((self.info or {}).get("old"))       # a card too old for this torch: nothing to repair or reinstall
-        lost = k == "cpu" and bool(hw["kind"]) and not forced and not old
+        lost = k == "cpu" and hw["kind"] in ("cuda", "mps") and not forced and not old
         own = not (os.environ.get("DEEPHOARD_PYTHON") or os.environ.get("DEEPHOARD_TORCH_INDEX") is not None)
         cpu_torch = bool(lost and hw["kind"] == "cuda" and "error" not in self.info and not self.info.get("build") and own)
         return {"gpu": gpu, "name": name, "choice": "cpu" if cpu else "gpu", "probed": bool(self.info),
-                "broken": bool(lost and not cpu_torch), "cpu_torch": cpu_torch, "old_card": old,
+                "broken": bool(lost and not cpu_torch), "cpu_torch": cpu_torch, "old_card": old, "arc": arc,
                 "vram_gb": round(vram / 1024, 1), "low_vram": low_vram, "ram_gb": round(total, 1), "ram_free_gb": round(free, 1),
                 "low_ram": bool(total and total < MIN_RAM_GB)}
 
@@ -1855,7 +2057,7 @@ class Jobs:
         with LOCK:
             if self.jobs.get(j["id"]) is not j or j["status"] != "queued":
                 return                                    # deleted or stopped in the meantime
-            if INSTALL.status == "running" or INSTALL.retorch or LATIN_SETUP.status == "running":
+            if INSTALL.status == "running" or INSTALL.retorch or INSTALL.swap or LATIN_SETUP.status == "running":
                 return                                    # torch is being replaced: the job stays queued
             j.update(status="running", started=time.time(), error="")
             self.running = j["id"]
@@ -3496,7 +3698,10 @@ class Handler(BaseHTTPRequestHandler):
         try:
             d = json.loads(self.rfile.read(min(1 << 20, int(self.headers.get("Content-Length") or 0))) or b"{}")
             if self.path == "/api/install":
-                INSTALL.start(d.get("torch") is True)
+                INSTALL.start(d.get("torch") if d.get("torch") in ("arc", "normal") else d.get("torch") is True)
+                return self.js({"ok": True})
+            if self.path == "/api/install/seen":
+                INSTALL.notice = ""
                 return self.js({"ok": True})
             if self.path == "/api/latin/install":
                 LATIN_SETUP.start()
