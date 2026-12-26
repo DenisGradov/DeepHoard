@@ -23,6 +23,8 @@ from pathlib import Path
 
 HF_REPO = "models--Kansallisarkisto--rfdetr-textline-textregion-detection-2xl"
 
+SMALL_CARD_MIB = 5500  # a smaller card gets the low-memory settings (engine.py has the same number)
+
 
 def default_ckpt() -> str | None:
     if os.environ.get("DEEPHOARD_RFDETR_CKPT"):
@@ -57,23 +59,43 @@ def main():
     # same rule as deephoard/device.py (this script imports nothing from the package): gpu = CUDA, else MPS; the CPU
     # only when asked for
     want = (os.environ.get("DEEPHOARD_DEVICE") or "gpu").strip().lower()
-    cuda, mps = torch.cuda.is_available(), torch.backends.mps.is_available()
-    if want not in ("gpu", "cuda", "mps", "cpu"):
-        sys.exit(f"DEEPHOARD_DEVICE={want!r}: expected one of gpu, cuda, mps, cpu")
+    cuda, mps, xpu = torch.cuda.is_available(), torch.backends.mps.is_available(), torch.xpu.is_available()
+    if want not in ("gpu", "cuda", "mps", "xpu", "cpu"):
+        sys.exit(f"DEEPHOARD_DEVICE={want!r}: expected one of gpu, cuda, mps, xpu, cpu")
+    if cuda and want in ("gpu", "cuda"):
+        # a card older than this torch build has code for (device.cuda_too_old): is_available() is True, and loading
+        # the model then fails with "no kernel image is available for execution on the device"
+        try:
+            archs = [int(x[3:]) for x in torch.cuda.get_arch_list() if x.startswith("sm_") and x[3:].isdigit()]
+            cc = torch.cuda.get_device_capability(0)
+        except Exception:  # noqa: BLE001
+            archs, cc = [], (0, 0)
+        if archs and cc[0] * 10 + cc[1] < min(archs):
+            sys.exit(f"DEEPHOARD_DEVICE={want}: the NVIDIA card is older than this PyTorch build supports (compute capability "
+                     f"{cc[0]}.{cc[1]}, the build starts at {min(archs) // 10}.{min(archs) % 10}): set DEEPHOARD_DEVICE=cpu "
+                     "to run on the CPU (slow)")
     if want == "cpu":
         dev = "cpu"
     elif want in ("gpu", "cuda") and cuda:
         dev = "cuda"
     elif want in ("gpu", "mps") and mps:
         dev = "mps"
+    elif want in ("gpu", "xpu") and xpu:
+        dev = "xpu"
     else:
-        sys.exit(f"DEEPHOARD_DEVICE={want}: not available here (CUDA {'yes' if cuda else 'no'}, MPS {'yes' if mps else 'no'}). "
+        sys.exit(f"DEEPHOARD_DEVICE={want}: not available here (CUDA {'yes' if cuda else 'no'}, MPS {'yes' if mps else 'no'}, "
+                 f"XPU {'yes' if xpu else 'no'}). "
                  "Check the torch build and the driver, or set DEEPHOARD_DEVICE=cpu to run on the CPU (slow).")
-    sync = torch.cuda.synchronize if dev == "cuda" else torch.mps.synchronize if dev == "mps" else (lambda: None)
+    sync = torch.cuda.synchronize if dev == "cuda" else torch.mps.synchronize if dev == "mps" else torch.xpu.synchronize if dev == "xpu" else (lambda: None)
     if dev == "cuda":
         free_b, total_b = torch.cuda.mem_get_info()
         mem = a.mem if a.mem is not None else min(0.85, max(0.35, 3700 / (total_b >> 20)))
-        if a.mem is None and (free_b >> 20) < 3500:
+        # a 4 GB card: half precision (2.0 GB instead of 3.4). The free memory is not checked here: on Windows this
+        # figure is far too low on such a card (2.7 GB on an empty one). Too little memory ends in "out of memory",
+        # and the program then goes on with the processor
+        small = (total_b >> 20) < SMALL_CARD_MIB
+        a.fp16 = a.fp16 or small
+        if a.mem is None and not small and (free_b >> 20) < 3500:
             sys.exit(f"GPU free {free_b >> 20} MiB < 3500: not starting (line detection needs about 3.4 GB of card memory; "
                      "close the programs that use the card, or set DEEPHOARD_DEVICE=cpu)")
         torch.cuda.set_per_process_memory_fraction(mem)
@@ -111,17 +133,17 @@ def main():
     tg = tc = 0.0
     n_lines = 0
     a.out.parent.mkdir(parents=True, exist_ok=True)
-    with a.out.open("a", encoding="utf-8") as fh:
-        for k, im in enumerate(ims, 1):
-            sync()
-            t1 = time.time()
-            lm, lc, rm, rc, shape = predict_masks(model, str(a.pages / im), max_size=a.max_size, confidence_threshold=a.conf)
-            sync()
+    # The model part (GPU) of one page and the polygon part (CPU) of the page before it run at the same time: the
+    # masks are plain numpy arrays, a second thread turns them into lines while the card works on the next page.
+    # Pages are written in the same order and with the same lines as one at a time.
+    from concurrent.futures import ThreadPoolExecutor
+    t_start = time.time()
+    with a.out.open("a", encoding="utf-8") as fh, ThreadPoolExecutor(1) as post_pool:
+        def post(k, im, masks):
+            nonlocal tc, n_lines
             t2 = time.time()
-            lp, lconf, lbox, *_ = masks_to_polygons(lm, lc, rm, rc, shape)
-            t3 = time.time()
-            tg += t2 - t1
-            tc += t3 - t2
+            lp, lconf, lbox, *_ = masks_to_polygons(*masks)
+            tc += time.time() - t2
             lines = []
             for bb, c in zip(lbox, lconf):
                 x0, y0, x1, y1 = (int(round(float(v))) for v in bb)
@@ -131,9 +153,24 @@ def main():
             fh.write(json.dumps({"image": im, "lines": lines}) + "\n")
             if k % 20 == 0:
                 fh.flush()
-                print(f"{k}/{len(ims)} gpu {tg / k:.3f} s/img cpu {tc / k:.3f} s/img lines/img {n_lines / k:.1f}", flush=True)
+                print(f"{k}/{len(ims)} gpu {tg / k:.3f} s/img cpu {tc / k:.3f} s/img "
+                      f"wall {(time.time() - t_start) / k:.3f} s/img lines/img {n_lines / k:.1f}", flush=True)
+
+        pending = None
+        for k, im in enumerate(ims, 1):
+            sync()
+            t1 = time.time()
+            masks = predict_masks(model, str(a.pages / im), max_size=a.max_size, confidence_threshold=a.conf)
+            sync()
+            tg += time.time() - t1
+            if pending is not None:
+                pending.result()        # the page before is written; an error there stops the run here
+            pending = post_pool.submit(post, k, im, masks)
+        if pending is not None:
+            pending.result()
     n = max(1, len(ims))
     stat = {"images": len(ims), "gpu_s_per_image": round(tg / n, 3), "cpu_post_s_per_image": round(tc / n, 3),
+            "wall_s_per_image": round((time.time() - t_start) / n, 3),
             "lines_per_image": round(n_lines / n, 1), "max_size": a.max_size, "fp16": a.fp16, "load_s": round(t_load, 1)}
     print(json.dumps(stat), flush=True)
     a.out.with_suffix(".stat.json").write_text(json.dumps(stat, indent=1), encoding="utf-8")

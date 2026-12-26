@@ -10,11 +10,34 @@ A frame with one page (taller than wide: h > 1.1 * w, the usual page of an archi
 """
 from __future__ import annotations
 
+import os
+
 SINGLE_RATIO = 1.1      # a frame taller than this times its width is one page
 
 
+def _whole(f) -> bool:
+    """Not an empty panel (a full disk left 0-byte panels behind). Only the size is looked at: opening every panel
+    of a book on every run is slow (an antivirus scans each file), and make_frame no longer leaves half a panel."""
+    try:
+        return f.stat().st_size >= 4
+    except OSError:
+        return False
+
+
 def panel_done(out_dir, stem: str) -> bool:
-    """The frame has been cut already (its last panel is there)."""
+    """The frame has been cut already: its last panel is there, and none of its panels is broken
+    (a broken one is deleted here, so that the frame is cut again)."""
+    bad = False
+    for side in ("L", "R", "F"):
+        f = out_dir / f"{stem}_{side}.jpg"
+        if f.exists() and not _whole(f):
+            try:
+                f.unlink()
+            except OSError:
+                pass
+            bad = True
+    if bad:
+        return False
     return (out_dir / f"{stem}_R.jpg").exists() or (out_dir / f"{stem}_F.jpg").exists()
 
 
@@ -44,6 +67,12 @@ def make_frame(args):
         res = cv2.resize(part, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA if scale < 1 else cv2.INTER_CUBIC)
         ok, buf = cv2.imencode(".jpg", res, [cv2.IMWRITE_JPEG_QUALITY, 82])
         if ok:
-            buf.tofile(str(out_dir / f"{src.stem}_{side}.jpg"))
+            tmp = out_dir / f"{src.stem}_{side}.part"       # written whole, then renamed: no half panel is left behind
+            buf.tofile(str(tmp))
+            try:
+                os.replace(tmp, out_dir / f"{src.stem}_{side}.jpg")
+            except PermissionError:     # Windows: the old panel is open (shown on the page): it stays as it is
+                tmp.unlink(missing_ok=True)
+                continue
             n += 1
     return n

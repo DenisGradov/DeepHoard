@@ -551,7 +551,8 @@ Usual order of work: `set_surnames`; choose books (`list_folder`, `find_wikimedi
 ## What the computer needs
 
 - 12 GB of free disk space; an internet connection for the first start.
-- Best: an NVIDIA graphics card with 6-8 GB of memory or more, or a Mac with an Apple chip and 16 GB of memory: about a second per page.
+- Best: an NVIDIA graphics card (8 GB of memory or more; 4 GB can be enough too) or a Mac with an Apple chip and 16 GB of memory: about a second per page.
+- An Intel Arc graphics card on Windows: 1-2 seconds per page (tested on one laptop, Arc 140V).
 - On a CPU it works at 10-20 seconds per page.
 
 ## More
@@ -679,7 +680,7 @@ DeepHoard is a desktop program (Windows 10/11, macOS on Apple silicon, Linux, Do
 - Windows: download {WIN_ZIP}, unpack it, double-click DeepHoard, press Install in the window.
 - macOS (Apple silicon) and Linux: `{INSTALL_LINE}`
 - Docker: `{DOCKER_BUILD}` then `{DOCKER_RUN}`
-- Needs 12 GB of disk space; best with an NVIDIA graphics card (6-8 GB of memory or more) or an Apple chip with 16 GB of memory; works on a CPU at 10-20 seconds per page.
+- Needs 12 GB of disk space; best with an NVIDIA graphics card (8 GB of memory or more; 4 GB can be enough too) or an Apple chip with 16 GB of memory; an Intel Arc card on Windows works too; works on a CPU at 10-20 seconds per page.
 
 ## For AI agents
 DeepHoard has a built-in MCP server (HTTP, on the person's own computer, the address holds a key). An agent can install the program, start it with `~/DeepHoard/start.sh --no-browser --mcp` and do the whole search: find books on Wikimedia Commons, add them, set the surnames, read the finds. Step by step, with the list of tools and the rules: {BASE}/agents.md

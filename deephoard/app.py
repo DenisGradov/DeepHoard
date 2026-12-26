@@ -68,6 +68,8 @@ IMG = (".jpg", ".jpeg", ".png")
 TORCH = ["torch==2.11.0", "torchvision==0.26.0"]
 CUDA_INDEX = "https://download.pytorch.org/whl/cu128"
 CPU_INDEX = "https://download.pytorch.org/whl/cpu"
+XPU_INDEX = "https://download.pytorch.org/whl/xpu"       # Intel Arc
+ARC_FREE_GB = 7                      # the Arc version is built beside the installed one, which stays until the test passed
 UV_PIP = "uv==0.13.13"                  # the uv of install.sh / install.ps1, when none came with the program
 WIN = os.name == "nt"
 
@@ -221,7 +223,7 @@ def mac_arm() -> bool:
 
 
 def hardware() -> dict:
-    """The fast device of this machine, known before torch is installed: {"kind": "cuda" / "mps" / "", "name",
+    """The fast device of this machine, known before torch is installed: {"kind": "cuda" / "mps" / "xpu" / "", "name",
     "vram_mib": memory of the NVIDIA card, 0 when not known}."""
     global _HW
     if _HW is None:
@@ -242,14 +244,70 @@ def hardware() -> dict:
                     vram = int(m.group(1)) if m else 0
             except (OSError, subprocess.TimeoutExpired):
                 pass
+            if not kind and arc_name():
+                kind, name = "xpu", arc_name()
         _HW = {"kind": kind, "name": name, "vram_mib": vram}
     return _HW
 
 
+def is_arc(name: str) -> bool:
+    """An Intel Arc by the name its driver gives ("Intel(R) Arc(TM) 140V GPU (16GB)"); Iris Xe and UHD are not."""
+    return bool(re.search(r"\bintel\b", name, re.I) and re.search(r"\barc\b", name, re.I))
+
+
+def arc_name() -> str:
+    """The Intel Arc of this Windows computer, '' when there is none. Read from the registry: no driver is woken."""
+    if not WIN:
+        return ""
+    import winreg
+    base = r"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}"   # display adapters
+    for i in range(20):
+        try:
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, f"{base}\\{i:04d}") as k:
+                name = str(winreg.QueryValueEx(k, "DriverDesc")[0])
+        except OSError:
+            continue
+        if is_arc(name):
+            return name
+    return ""
+
+
+def sac_on() -> bool:
+    """Smart App Control of Windows 11 is on: it blocks the Arc build of torch (c10_xpu.dll). Only a hint that saves
+    the download; whether the build works is decided by Installer.test_arc."""
+    if not WIN:
+        return False
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\CI\Policy") as k:
+            return winreg.QueryValueEx(k, "VerifiedAndReputablePolicyState")[0] == 1       # 0 off, 2 only watches
+    except OSError:
+        return False
+
+
+def torch_build(nvidia: bool, arc: bool, sac: bool, test_failed: bool) -> str:
+    """Which torch a new installation gets: "cuda" / "arc" / "normal" (what torch_index() gives without a card)."""
+    if nvidia:
+        return "cuda"
+    return "arc" if arc and not sac and not test_failed else "normal"
+
+
+def arc_offer(arc: bool, build: str, sees_card: bool, sac: bool, failed: bool) -> str:
+    """What the settings show about an Intel Arc: "none", "broken" (the Arc version is here and cannot use the card),
+    "blocked" (Smart App Control), "retry" (its test failed here before) or "button" (it can be installed)."""
+    if not arc or sees_card:
+        return "none"
+    if build == "arc":
+        return "broken"
+    return "blocked" if sac else "retry" if failed else "button"
+
+
 # Measured with the process capped (December 2026): line detection (RF-DETR 2XL) needs about 3.4 GB of card memory and
-# the surname search about 2.6-3.3 GB, one after the other. A 6 GB card holds that; a 4 GB one does not, and the
-# search then runs on the processor by itself.
-MIN_VRAM_MIB = 5500
+# the surname search about 2.6-3.3 GB, one after the other. A 6 GB card holds that. On a 4 GB card line detection runs in
+# half precision (2.0 GB); when the memory still runs out, the book goes on with the processor (Jobs.run_one). A smaller
+# card is not tried.
+MIN_VRAM_MIB = 3900
+SMALL_CARD_MIB = 5500    # below this the program may finish a book on the processor by itself (engine.py has the same number)
 MIN_RAM_GB = 7.5          # "8 GB" machines report a little less
 
 
@@ -279,10 +337,20 @@ def ram_gb() -> tuple[float, float]:
         return 0.0, 0.0
 
 
+def small_card() -> bool:
+    """An NVIDIA card known to have less memory than SMALL_CARD_MIB."""
+    hw = hardware()
+    return hw["kind"] == "cuda" and 0 < hw["vram_mib"] < SMALL_CARD_MIB
+
+
 def memory_hint(text: str) -> str:
     """What a failed search ran out of, read from the end of its log: "vram", "ram" or ""."""
     t = text.lower()
-    if "cuda out of memory" in t or "outofmemoryerror" in t or re.search(r"gpu free \d+ mib < \d+", t):
+    # the card's memory can also run out inside the driver's libraries, with other words than torch's own
+    if (any(x in t for x in ("cuda out of memory", "outofmemoryerror", "cuda error: out of memory", "alloc_failed"))
+            or re.search(r"gpu free \d+ mib < \d+", t)):
+        return "vram"
+    if "ur_result_error_out_of_device_memory" in t:      # Intel's driver, in its own words
         return "vram"
     if any(x in t for x in ("memoryerror", "not enough memory", "unable to allocate", "cannot allocate memory",
                             "paging file is too small")):
@@ -312,6 +380,16 @@ def torch_index() -> str:
     return CPU_INDEX if sys.platform.startswith("linux") else ""
 
 
+def own_torch() -> bool:
+    """The environments and the torch in them are the program's own, not chosen by hand."""
+    return not (os.environ.get("DEEPHOARD_PYTHON") or os.environ.get("DEEPHOARD_RFDETR_PYTHON")
+                or os.environ.get("DEEPHOARD_TORCH_INDEX") is not None)
+
+
+class ArcFailed(RuntimeError):
+    """The Arc build of torch was installed and does not work on this computer."""
+
+
 INSTALL_LOG = APP / "install.log"
 
 
@@ -334,7 +412,7 @@ def logs_text() -> str:
     dev = DEVICE.state()
     out = [f"DeepHoard, {time.strftime('%Y-%m-%d %H:%M:%S')}",
            f"system: {platform.system()} {platform.release()} {platform.machine()}, Python {platform.python_version()}",
-           f"folder: {REPO} ({free})", f"device: {dev['gpu'] or 'cpu'} {dev['name']}, used: {dev['choice']}, card memory {dev['vram_gb']} GB, "
+           f"folder: {REPO} ({free})", f"device: {dev['gpu'] or 'cpu'} {dev['name']}, used: {dev['choice']}, faster: {dev['best']}, card memory {dev['vram_gb']} GB, "
            f"RAM {dev['ram_gb']} GB ({dev['ram_free_gb']} free)",
            f"install: {INSTALL.status}, have: {INSTALL.have()}"]
     for title, text in (("install", file_tail(INSTALL_LOG, 150)), ("program", file_tail(REPO / "app.log", 80))):
@@ -445,6 +523,8 @@ class Installer:
         self.dl: dict | None = None          # the file being downloaded right now: {"done", "total"} in bytes
         self.proc: subprocess.Popen | None = None
         self.retorch = False                 # torch is being replaced by its CUDA build (start(torch=True))
+        self.swap = ""                       # "arc" / "normal": both environments are being replaced (start(torch=...))
+        self.notice = ""                     # "arc_failed": told once on the page (/api/install/seen)
 
     # what is on disk
     def have(self) -> dict:
@@ -529,6 +609,81 @@ class Installer:
         self.run([uv, "pip", "install", "-p", py, "-r", REPO / req])
         (d / ".installed").touch()
 
+    ENVS = ((".venv-htr", "requirements.txt"), (".venv-rfdetr", "requirements-rfdetr.txt"))
+    ARC_TEST_S = 180                         # seconds; the first start of torch on a slow disk takes up to a minute
+    ARC_TEST = ("import torch, torchvision\n"
+                "assert torch.xpu.is_available(), 'torch does not see the card'\n"
+                "a = 3 * torch.eye(64, device='xpu', dtype=torch.bfloat16)\n"
+                "assert float((a @ a).float().sum()) == 576, 'wrong result on the card'\n"
+                "one = torch.ones(1, 1, 8, 8, device='xpu')\n"
+                "assert float(torch.nn.functional.conv2d(one, one[:, :, :3, :3]).sum()) == 324, 'wrong result on the card'\n"
+                "print('Arc test passed:', torch.xpu.get_device_name(0))\n")
+
+    def test_arc(self, py: Path) -> None:
+        """The Arc build of torch loads, sees the card and calculates. In a process of its own: a blocked or missing
+        library ends that process, not the program."""
+        # A driver in trouble may also wait for ever. The python of an environment starts a second process on Windows:
+        # both are ended, and the answer goes to a file, because a pipe would be held open by the one left over.
+        log = APP / "arc_test.log"
+        APP.mkdir(parents=True, exist_ok=True)
+        code = None
+        try:
+            with log.open("w", encoding="utf-8") as f:
+                self.proc = proc = popen([str(py), "-X", "utf8", "-c", self.ARC_TEST], stdout=f, stderr=subprocess.STDOUT, cwd=str(REPO))
+                try:
+                    code = proc.wait(timeout=self.ARC_TEST_S)
+                except subprocess.TimeoutExpired:
+                    kill_tree(proc)
+                    proc.wait(timeout=30)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            raise ArcFailed(str(e)[:300]) from None
+        out = log.read_text(encoding="utf-8", errors="replace")
+        for line in out.splitlines()[-12:]:
+            self.say(line)
+        if code or "Arc test passed" not in out:
+            raise ArcFailed(f"exit code {code}" if code is not None else f"no answer in {self.ARC_TEST_S} s")
+
+    def beside(self, uv: str, n: int, build: str) -> None:
+        """Environment n of ENVS in a new folder beside the usual one, tested when it is the Arc build."""
+        venv, req = self.ENVS[n]
+        new = REPO / (venv + "-new")
+        if new.exists():
+            shutil.rmtree(new)
+        self.make_env(uv, new.name, req, XPU_INDEX if build == "arc" else torch_index())
+        if build == "arc":
+            self.test_arc(venv_python(new))
+            (new / ".arc").touch()
+
+    def take_over(self) -> None:
+        """Both new environments take the place of the usual ones, or neither does."""
+        done = []
+        try:
+            for venv, _req in self.ENVS:
+                d, new, old = REPO / venv, REPO / (venv + "-new"), REPO / (venv + "-old")
+                if old.exists():
+                    shutil.rmtree(old)
+                if d.exists():
+                    d.rename(old)
+                done.append((d, new, old))
+                new.rename(d)
+        except OSError as e:
+            for d, new, old in reversed(done):
+                if d.exists():
+                    d.rename(new)
+                if old.exists():
+                    old.rename(d)
+            raise RuntimeError(f"не вдалося замінити файли: {e}") from None
+        for _d, _new, old in done:
+            shutil.rmtree(old, ignore_errors=True)
+
+    def drop_new(self) -> None:
+        for venv, _req in self.ENVS:
+            for _ in range(5):               # files of a process that has just been ended are free a moment later
+                shutil.rmtree(REPO / (venv + "-new"), ignore_errors=True)
+                if not (REPO / (venv + "-new")).exists():
+                    break
+                time.sleep(1)
+
     def models(self) -> None:
         # an exact revision and the hash of the file: both are pickles, which run code when loaded
         code = ("import hashlib, os, shutil, pathlib, sys\n"
@@ -564,6 +719,15 @@ class Installer:
                 raise RuntimeError("Цей Mac має процесор Intel. Напряму DeepHoard працює на Mac з процесором Apple (M1 і новіші); "
                                    "на Intel його запускають через Docker: див. README.")
             uv = ""
+            build = self.swap                    # "" = the usual way
+            # a new installation, or new packages for the Arc version. The usual version changes to it only by the button
+            if not build and not self.retorch and not (have["main"] and have["rf"]) and own_torch() and not self.usual_here() \
+                    and torch_build(has_nvidia(), bool(arc_name()), sac_on(), bool(SETTINGS.get("arc_failed"))) == "arc":
+                build = "arc"
+            if build:
+                have = self.replace_envs(build, have)
+                if self.swap:
+                    self.swap = ""
             for key, fn in (("uv", None), ("main", lambda: self.make_env(uv, ".venv-htr", "requirements.txt", index)),
                             ("rf", lambda: self.make_env(uv, ".venv-rfdetr", "requirements-rfdetr.txt", index)),
                             ("models", lambda: (self.models(), None if have["e10"] else self.e10()))):
@@ -591,15 +755,62 @@ class Installer:
             self.status = "error"
             self.say(f"ПОМИЛКА: {e}")
 
-    def start(self, torch: bool = False) -> None:
-        """torch: put the CUDA build of torch over a CPU one (a card that came after the install); a retry after an
-        error keeps it."""
-        if torch and torch_index() != CUDA_INDEX:
+    def usual_here(self) -> bool:
+        """An environment with the usual torch is on disk (also one whose packages an update has changed)."""
+        return any(venv_python(REPO / v).exists() and not (REPO / v / ".arc").exists() for v, _req in self.ENVS)
+
+    def replace_envs(self, build: str, have: dict) -> dict:
+        """Both environments with another build of torch, made beside the usual ones; -> what is on disk afterwards.
+        When the Arc build does not work, for any reason, the usual ones stay (or are made by the caller) and the
+        person is told. When new packages for an Arc version that is here cannot be had, it stays and the install stops
+        with the error; when they fail the test, the usual version takes its place."""
+        update = build == "arc" and not self.swap and (REPO / self.ENVS[0][0] / ".arc").exists()
+        try:
+            if update and shutil.disk_usage(REPO).free < ARC_FREE_GB * 1e9:
+                raise RuntimeError(f"Звільніть місце на диску: потрібно {ARC_FREE_GB} ГБ.")
+            self.step["uv"] = "run"
+            uv = self.uv()
+            self.step["uv"] = "done"
+            for n, key in enumerate(("main", "rf")):
+                self.step[key] = "run"
+                self.beside(uv, n, build)
+                self.step[key] = "done"
+            self.take_over()
+            if build == "arc":
+                SETTINGS.set("arc_failed", False)
+        except (RuntimeError, OSError) as e:
+            self.drop_new()
+            if build != "arc" or update and not isinstance(e, ArcFailed):
+                raise
+            self.say(f"версія для Intel Arc не запрацювала, лишається звичайна: {e}")
+            if isinstance(e, ArcFailed):         # a broken download may be tried again by itself, a failed test may not
+                SETTINGS.set("arc_failed", True)
+            self.notice = "arc_failed"
+            self.step = {k: "wait" for k, _ in self.STEPS}
+            if update:
+                return self.replace_envs("normal", have)
+        return {**have, **{k: v for k, v in self.have().items() if k in ("main", "rf")}}
+
+    def start(self, torch: bool | str = False) -> None:
+        """torch: True = put the CUDA build of torch over a CPU one (a card that came after the install); "arc" /
+        "normal" = replace both environments by those for Intel Arc or by the usual ones. A retry after an error
+        keeps it."""
+        if torch is True and torch_index() != CUDA_INDEX:
             raise ValueError("Відеокарту NVIDIA не знайдено.")
+        if torch == "arc" and torch_build(has_nvidia(), bool(arc_name()), sac_on(), False) != "arc":
+            raise ValueError("Відеокарту Intel Arc не знайдено.")
         with LOCK:
             if self.status == "running":
                 return
-            if torch:
+            if torch in ("arc", "normal"):
+                if DEVICE.state()["arc"] not in (("button", "retry") if torch == "arc" else ("broken",)):
+                    return                       # nothing to replace
+                if JOBS.running:
+                    raise ValueError("Спершу зупиніть пошук.")
+                if shutil.disk_usage(REPO).free < ARC_FREE_GB * 1e9:
+                    raise ValueError(f"Звільніть місце на диску: потрібно {ARC_FREE_GB} ГБ.")
+                self.swap = torch
+            if torch is True:
                 if not DEVICE.state().get("cpu_torch") and not self.retorch:
                     return                       # nothing to replace
                 if JOBS.running:                 # its torch files are in use (and locked on Windows)
@@ -607,7 +818,7 @@ class Installer:
                 self.retorch = True
             if self.status != "error" or not self.started:      # a retry after an error goes on counting the time
                 self.started = time.time()
-            self.status, self.error = "running", ""
+            self.status, self.error, self.notice = "running", "", ""
             self.step = {k: "wait" for k, _ in self.STEPS}
         threading.Thread(target=self.work, daemon=True).start()
 
@@ -686,11 +897,20 @@ class Installer:
         short = next((x for x in disks if x["free_gb"] < x["need_gb"]), None)
         free = own.get("free_gb")
         return {"status": self.status, "ready": self.ready(), "have": h,
+                "notice": self.notice if self.status == "done" else "",
                 "steps": [{"id": k, "title": t, "status": self.step[k]} for k, t in self.STEPS],
                 "log": list(self.log)[-60:], "error": self.error, "e10_dir": str(config.E10),
                 "e10_download": bool(self.e10_files() or config.E10_REPO), "root": str(REPO), "free_gb": free,
                 "need_gb": own.get("need_gb", 2), "short": short, "dl": self.dl if self.status == "running" else None,
                 "elapsed": int(time.time() - self.started) if self.status == "running" else 0}
+
+
+def faster(speed: dict) -> str:
+    """What the search should run on by a speed test: "gpu" / "cpu", '' without a result. Close to a draw the card
+    wins: it leaves the processor to the person."""
+    if not speed.get("gpu") or not speed.get("cpu"):
+        return ""
+    return "cpu" if speed["cpu"] < 0.8 * speed["gpu"] else "gpu"
 
 
 class Device:
@@ -699,18 +919,69 @@ class Device:
     def __init__(self):
         self.info: dict | None = None
         self.busy = False
+        self.testing = False                 # the speed test is running: no search starts meanwhile
+        self.speed: dict = {}                # its result: {"card", "gpu", "cpu"}, seconds
+        self.proc: subprocess.Popen | None = None
 
     def probe(self) -> None:
+        # old: an NVIDIA card older than this torch build has code for (a Quadro M2200 of 2017 with torch 2.11: torch
+        # says the card is there, and the first step on it fails with "no kernel image is available"). Not used.
         code = ("import json, torch\n"
-                "c = torch.cuda.is_available(); m = torch.backends.mps.is_available()\n"
-                "print(json.dumps({'cuda': c, 'mps': m, 'name': torch.cuda.get_device_name(0) if c else '',\n"
+                "c = torch.cuda.is_available(); m = torch.backends.mps.is_available(); old = False\n"
+                "name = torch.cuda.get_device_name(0) if c else ''\n"
+                "try:\n"
+                "    a = [int(x[3:]) for x in torch.cuda.get_arch_list() if x.startswith('sm_') and x[3:].isdigit()] if c else []\n"
+                "    cc = torch.cuda.get_device_capability(0) if a else (0, 0)\n"
+                "    old = bool(a) and cc[0] * 10 + cc[1] < min(a)\n"
+                "except Exception:\n"
+                "    pass\n"
+                "x = not c and not m and torch.xpu.is_available()\n"
+                "name = torch.xpu.get_device_name(0) if x else name\n"
+                "print(json.dumps({'cuda': c and not old, 'mps': m, 'xpu': x, 'name': name, 'old': old,\n"
                 "                  'build': torch.version.cuda or ''}))\n")
         try:
             out = subprocess.run([str(main_python()), "-c", code], capture_output=True, text=True, timeout=300)
-            self.info = json.loads(out.stdout.strip().splitlines()[-1])
+            info = json.loads(out.stdout.strip().splitlines()[-1])
         except Exception as e:  # noqa: BLE001
-            self.info = {"cuda": False, "mps": False, "name": "", "error": str(e)[:200]}
-        self.busy = False
+            info = {"cuda": False, "mps": False, "name": "", "error": str(e)[:200]}
+        self.testing = True                      # before info: the queue starts as soon as info is there
+        self.info = info
+        try:
+            self.speed = self.speed_test()
+        except Exception as e:  # noqa: BLE001  without a result the card is used, as before
+            INSTALL.say(f"перевірка швидкості не вдалася: {e}")
+        self.testing = self.busy = False
+
+    TEST_S = 120                             # seconds for the whole speed test, with the start of torch
+
+    def speed_test(self) -> dict:
+        """The card and the processor, timed on the same work (deephoard/speed_test.py). A card that won is not asked
+        again; one that lost is, at every start: another program may have kept it busy."""
+        st = self.state()
+        if not st["gpu"] or st["low_vram"] or os.environ.get("DEEPHOARD_DEVICE", "").strip():
+            return {}
+        card = f"{st['gpu']} {st['name']}"
+        old = SETTINGS.get("speed_test") or {}
+        if old.get("card") == card and faster(old) == "gpu":
+            return old
+        log = APP / "speed_test.log"             # a file, not a pipe: see Installer.test_arc
+        APP.mkdir(parents=True, exist_ok=True)
+        with log.open("w", encoding="utf-8") as f:
+            self.proc = proc = popen([str(main_python()), "-X", "utf8", "-m", "deephoard.speed_test", st["gpu"]],
+                                     stdout=f, stderr=subprocess.STDOUT, cwd=str(REPO))
+            try:
+                code = proc.wait(timeout=self.TEST_S)
+            except subprocess.TimeoutExpired:
+                kill_tree(proc)
+                proc.wait(timeout=30)
+                raise RuntimeError(f"no answer in {self.TEST_S} s") from None
+        lines = log.read_text(encoding="utf-8", errors="replace").strip().splitlines()
+        if code or not lines:
+            raise RuntimeError(lines[-1][:300] if lines else f"exit code {code}")
+        res = {"card": card, **json.loads(lines[-1])}
+        INSTALL.say(f"швидкість: {st['name']} {res['gpu']:.3f} с, процесор {res['cpu']:.3f} с")
+        SETTINGS.set("speed_test", res)
+        return res
 
     def probe_async(self) -> None:
         if self.busy or not main_python().exists():
@@ -721,14 +992,24 @@ class Device:
     def kind(self) -> str:
         if not self.info:
             return ""
-        return "cuda" if self.info["cuda"] else "mps" if self.info["mps"] else "cpu"
+        return "cuda" if self.info["cuda"] else "mps" if self.info["mps"] else "xpu" if self.info.get("xpu") else "cpu"
 
     def state(self) -> dict:
-        """gpu: the fast device there is ("cuda" / "mps" / ""), by torch once it is installed, by hardware() before;
-        choice: what the search will use ("gpu" / "cpu")."""
+        """gpu: the fast device there is ("cuda" / "mps" / "xpu" / ""), by torch once it is installed, by hardware()
+        before; choice: what the search will use ("gpu" / "cpu"); arc: see arc_offer."""
         k, hw = self.kind(), hardware()
-        gpu = k if k in ("cuda", "mps") else "" if k == "cpu" else hw["kind"]
-        name = ((self.info or {}).get("name") or hw["name"] or "NVIDIA") if gpu == "cuda" else "Apple Silicon" if gpu == "mps" else ""
+        gpu = k if k in ("cuda", "mps", "xpu") else "" if k == "cpu" else hw["kind"]
+        arc = "none"
+        if hw["kind"] == "xpu" and own_torch():
+            sac, failed = sac_on(), bool(SETTINGS.get("arc_failed"))
+            here = (REPO / ".venv-htr" / ".arc").exists()
+            if k:
+                arc = arc_offer(True, "arc" if here else "normal", k == "xpu", sac, failed)
+            elif not here and (main_python().exists() or torch_build(False, True, sac, failed) != "arc"):
+                gpu = ""                         # the usual torch is here, or is what the install will put here
+                arc = "blocked" if sac else "none"
+        name = ((self.info or {}).get("name") or hw["name"] or "NVIDIA") if gpu == "cuda" else "Apple Silicon" if gpu == "mps" \
+            else ((self.info or {}).get("name") or hw["name"] or "Intel Arc") if gpu == "xpu" else ""
         env = os.environ.get("DEEPHOARD_DEVICE", "").strip().lower()
         forced = env == "cpu"
         # a card with too little memory for the models: the search runs on the processor by itself, unless
@@ -736,14 +1017,18 @@ class Device:
         vram = hw.get("vram_mib", 0) if gpu == "cuda" else 0
         low_vram = bool(vram and vram < MIN_VRAM_MIB and env not in ("gpu", "cuda"))
         total, free = ram_gb()
-        cpu = not gpu or SETTINGS.get("device") == "cpu" or forced or low_vram
+        # best: what the speed test found faster; the person's own choice goes before it
+        best = "cpu" if not gpu or low_vram else faster(self.speed) or "gpu"
+        cpu = not gpu or (SETTINGS.get("device") or best) == "cpu" or forced or low_vram
         # an NVIDIA card that torch does not use: a CPU build of torch (installed when there was no card or driver; it
         # can be replaced from the page), or a CUDA build that cannot reach the card (the driver)
-        lost = k == "cpu" and bool(hw["kind"]) and not forced
+        old = bool((self.info or {}).get("old"))       # a card too old for this torch: nothing to repair or reinstall
+        lost = k == "cpu" and hw["kind"] in ("cuda", "mps") and not forced and not old
         own = not (os.environ.get("DEEPHOARD_PYTHON") or os.environ.get("DEEPHOARD_TORCH_INDEX") is not None)
         cpu_torch = bool(lost and hw["kind"] == "cuda" and "error" not in self.info and not self.info.get("build") and own)
-        return {"gpu": gpu, "name": name, "choice": "cpu" if cpu else "gpu", "probed": bool(self.info),
-                "broken": bool(lost and not cpu_torch), "cpu_torch": cpu_torch,
+        return {"gpu": gpu, "name": name, "choice": "cpu" if cpu else "gpu", "best": best, "testing": self.testing,
+                "probed": bool(self.info),
+                "broken": bool(lost and not cpu_torch), "cpu_torch": cpu_torch, "old_card": old, "arc": arc,
                 "vram_gb": round(vram / 1024, 1), "low_vram": low_vram, "ram_gb": round(total, 1), "ram_free_gb": round(free, 1),
                 "low_ram": bool(total and total < MIN_RAM_GB)}
 
@@ -1485,7 +1770,30 @@ def rename_search(sid: str, title: str) -> dict:
 # The person's own verdict on a find (confirmed / false) and a short note, kept apart from the run files so that a
 # re-read of the book does not lose them. Key: job | surname | page image.
 _MARKS: dict | None = None
-_MARKS_REV = 0                       # grows with every change: the cached counts of finds depend on it
+_MARKS_REV: dict[str, int] = {}      # per book, grows with every change of its marks: its cached finds depend on it
+
+
+def marks_rev(jid: str) -> int:
+    return _MARKS_REV.get(jid, 0)
+
+
+_YES: dict[str, dict[str, set[str]]] | None = None   # confirmed finds: job -> surname -> page images; None = make again
+
+
+def yes_marks(jid: str) -> dict[str, set[str]]:
+    """The confirmed finds of one book, by surname in lower case: one pass over all marks after a change, not one per
+    book. A copy: the caller may use it outside the lock."""
+    global _YES
+    with LOCK:
+        if _YES is None:
+            idx: dict[str, dict[str, set[str]]] = {}
+            for k, v in load_marks().items():
+                if isinstance(v, dict) and v.get("status") == "yes":
+                    parts = k.split("|", 2)
+                    if len(parts) == 3:
+                        idx.setdefault(parts[0], {}).setdefault(parts[1], set()).add(parts[2])
+            _YES = idx
+        return {q: set(s) for q, s in _YES.get(jid, {}).items()}
 
 
 def load_marks() -> dict:
@@ -1508,7 +1816,7 @@ def get_mark(jid: str, q: str, image: str) -> dict:
 
 
 def set_mark(jid: str, q: str, image: str, status: str | None = None, note: str | None = None) -> dict:
-    global _MARKS_REV
+    global _YES
     if not jid or not q or not image:
         raise ValueError("Недостатньо даних для збереження статусу.")
     if jid not in JOBS.jobs:
@@ -1529,21 +1837,23 @@ def set_mark(jid: str, q: str, image: str, status: str | None = None, note: str 
             marks[k] = res
         else:
             marks.pop(k, None)
-        _MARKS_REV += 1
+        _MARKS_REV[jid] = marks_rev(jid) + 1
+        _YES = None
         write_private(MARKS_FILE, json.dumps(marks, ensure_ascii=False))
     return res
 
 
 def drop_marks(jid: str) -> None:
     """Forget the marks of a deleted book."""
-    global _MARKS_REV
+    global _YES
     with LOCK:
         marks = load_marks()
         gone = [k for k in marks if k.startswith(f"{jid}|")]
         if gone:
             for k in gone:
                 del marks[k]
-            _MARKS_REV += 1
+            _MARKS_REV[jid] = marks_rev(jid) + 1
+            _YES = None
             write_private(MARKS_FILE, json.dumps(marks, ensure_ascii=False))
 
 
@@ -1631,6 +1941,8 @@ class Jobs:
         for k, j in enumerate(sorted(self.jobs.values(), key=lambda j: j.get("created", 0))):
             j.setdefault("order", k + 1)
         self.fcache: dict[str, tuple[float, dict]] = {}
+        self.rcache: dict[tuple[str, str], tuple] = {}  # (job, surname file) -> (file state, lines read, whole, lines)
+        self.rlock = threading.Lock()
         self.wake = threading.Event()
         threading.Thread(target=self.loop, daemon=True).start()
 
@@ -1741,6 +2053,9 @@ class Jobs:
                 del self.jobs[jid]
                 self.cache.pop(jid, None)
                 self.fcache.pop(jid, None)
+                with self.rlock:
+                    for k in [k for k in self.rcache if k[0] == jid]:
+                        del self.rcache[k]
                 drop_marks(jid)
                 d = (JOBS_DIR / jid).resolve()
                 if d.parent == JOBS_DIR.resolve():
@@ -1805,12 +2120,14 @@ class Jobs:
         with LOCK:
             if self.jobs.get(j["id"]) is not j or j["status"] != "queued":
                 return                                    # deleted or stopped in the meantime
-            if INSTALL.status == "running" or INSTALL.retorch or LATIN_SETUP.status == "running":
+            if INSTALL.status == "running" or INSTALL.retorch or INSTALL.swap or LATIN_SETUP.status == "running":
                 return                                    # torch is being replaced: the job stays queued
             j.update(status="running", started=time.time(), error="")
             self.running = j["id"]
             self.save()
         with (d / "log.txt").open("a", encoding="utf-8") as lf:
+            lf.flush()
+            log0 = (d / "log.txt").stat().st_size         # this run's part of the log starts here
             lf.write(f"\n==== {time.strftime('%Y-%m-%d %H:%M:%S')} start: {len(j['queries'])} surnames, {j['pages']}\n")
             lf.flush()
             try:
@@ -1828,6 +2145,20 @@ class Jobs:
                 proc = popen(self.command(j, ran), stdout=lf, stderr=subprocess.STDOUT, cwd=str(REPO), env=env)
                 self.hold(j, proc)
                 code = proc.wait()
+                if code and not env.get("DEEPHOARD_DEVICE") and small_card() and memory_hint(self.log_from(j, log0)) == "vram":
+                    # a small card is too full: both stages go on from the last finished page, now with the processor.
+                    # On a larger card another program holds the memory: the person is told to close it (hint "vram"),
+                    # a silent switch would make the book many times slower
+                    self.go_on(j)
+                    lf.write("not enough card memory: going on with the processor\n")
+                    lf.flush()
+                    self.spf.clear()
+                    self.samples.clear()
+                    self.dev = "cpu"
+                    proc = popen(self.command(j, ran), stdout=lf, stderr=subprocess.STDOUT, cwd=str(REPO),
+                                 env={**env, "DEEPHOARD_DEVICE": "cpu"})
+                    self.hold(j, proc)
+                    code = proc.wait()
             except (OSError, RuntimeError) as e:
                 code = -1
                 lf.write(f"cannot run: {e}\n")
@@ -1867,6 +2198,8 @@ class Jobs:
             if not DEVICE.info:
                 DEVICE.probe_async()
                 continue
+            if DEVICE.testing:
+                continue
             latin = LATIN_SETUP.ready()               # books of the Latin tab wait until its models are here
             with LOCK:
                 todo = sorted((j for j in self.jobs.values() if j["status"] == "queued" and j["queries"] and (latin or not j.get("lang"))),
@@ -1881,6 +2214,16 @@ class Jobs:
                         self.proc, self.running = None, None
                     time.sleep(5)
                 self.wake.set()
+
+    def log_from(self, j: dict, start: int) -> str:
+        """The end of the job's log, nothing before byte `start` (an older run may have failed for another reason)."""
+        try:
+            with (self.dir(j) / "log.txt").open("rb") as f:
+                f.seek(0, 2)
+                f.seek(max(start, f.tell() - 6000))
+                return f.read().decode("utf-8", "replace")
+        except OSError:
+            return ""
 
     def tail(self, j: dict, n: int = 3) -> str:
         try:
@@ -1965,7 +2308,7 @@ class Jobs:
         except OSError:
             return {"sure": 0, "all": 0, "by": {}}
         hit = self.fcache.get(j["id"])
-        key = (mt, tuple(j["queries"]), _MARKS_REV)
+        key = (mt, tuple(j["queries"]), marks_rev(j["id"]))
         if hit and hit[0] == key:
             return hit[1]
         try:
@@ -2007,14 +2350,7 @@ class Jobs:
             cur &= {q.lower() for q in surnames()}
         thr5 = float(s.get("threshold_5pct", w["threshold_5pct"]))
         thr2 = float(w["threshold_2pct"])
-        marks = load_marks()
-        yes_by_q: dict[str, set[str]] = {}
-        pref = f"{jid}|"
-        for mk_k, mk_v in marks.items():
-            if mk_k.startswith(pref) and mk_v.get("status") == "yes":
-                parts = mk_k.split("|", 2)
-                if len(parts) == 3:
-                    yes_by_q.setdefault(parts[1], set()).add(parts[2])
+        yes_by_q = yes_marks(jid)                    # summary runs outside the lock: a copy made under it
         for r in s.get("queries", []):
             if r["query"].lower() not in cur:        # a surname taken off the list since
                 continue
@@ -2027,7 +2363,7 @@ class Jobs:
                     with (d / f"{safe_name(r['query'])}.jsonl").open(encoding="utf-8") as f:
                         for line in f:
                             row = json.loads(line)
-                            img_k = row.get("image") or row.get("frame") or ""
+                            img_k = row.get("mid") or row.get("image") or row.get("frame") or ""
                             if img_k in y_imgs:
                                 sc = float(row.get("score", 0.0))
                                 if sc < thr2:
@@ -2040,25 +2376,61 @@ class Jobs:
         return {"id": jid, "name": j["name"], "queries": qs, "thr5": thr5,
                 "thr2": thr2, "note": s.get("note", "")}
 
-    def rows(self, jid: str, q: str, limit: int = 600) -> list[dict]:
-        d = self.dir(self.jobs[jid])
+    ROWS_KEPT = 100_000                  # lines kept in memory, about 55 MB; the ones used longest ago go first
+
+    def lines(self, jid: str, q: str, limit: int) -> list[tuple]:
+        """The first `limit` lines of one surname in one book, read once and kept while its file and crops stay the same.
+        The person's marks are not in here: rows() adds them, so a mark never makes a book be read again."""
+        j = self.jobs[jid]
+        d = self.dir(j)
         safe = safe_name(q)
-        out = []
+        f = d / f"{safe}.jsonl"
+        limit = max(0, limit)
         try:
-            with (d / f"{safe}.jsonl").open(encoding="utf-8") as f:
-                for k, line in enumerate(f):
+            st = f.stat()
+        except OSError:
+            return []
+        try:                                                # one look at the folder, not one per line; the count is
+            crops = set(os.listdir(d / f"{safe}_crops"))    # in the state: a folder time can stay the same on FAT disks
+            cm = (d / f"{safe}_crops").stat().st_mtime_ns
+        except OSError:
+            crops, cm = set(), 0
+        state, ck = (st.st_mtime_ns, st.st_size, cm, len(crops)), (jid, safe)
+        with self.rlock:
+            hit = self.rcache.pop(ck, None)
+            if hit and hit[0] == state and (hit[1] >= limit or hit[2]):
+                self.rcache[ck] = hit                        # used again: to the end of the line for eviction
+                return hit[3][:limit]
+        out, whole = [], True
+        try:
+            with f.open(encoding="utf-8") as fh:
+                for k, line in enumerate(fh):
                     if k >= limit:
+                        whole = False
                         break
                     r = json.loads(line)
-                    mk = get_mark(jid, q, r["image"] or r["frame"])
-                    out.append({"rank": k + 1, "score": r["score"], "frame": r["frame"], "image": r["image"],
-                                "origin": bool(origin(self.jobs[jid], r["frame"])),
-                                "text": r.get("text", ""), "mark": r.get("mark") or [0, 0], "form": r.get("form", ""),
-                                "split": r.get("top") == "split", "trap": bool((r.get("trap") or {}).get("demoted")),
-                                "mark_st": mk.get("status", ""), "note": mk.get("note", ""),
-                                "crop": f"{safe}_crops/{k:03d}.jpg" if (d / f"{safe}_crops" / f"{k:03d}.jpg").exists() else ""})
+                    c = f"{k:03d}.jpg"
+                    out.append((r["score"], r["frame"], r["image"], bool(origin(j, r["frame"])), r.get("text", ""),
+                                tuple(r.get("mark") or (0, 0)), r.get("form", ""), r.get("top") == "split",
+                                bool((r.get("trap") or {}).get("demoted")), f"{safe}_crops/{c}" if c in crops else "",
+                                r.get("mid") or r["image"] or r["frame"]))   # "mid": one more find of the same page
         except (OSError, ValueError):
-            pass
+            return out                                       # a file being written: not kept
+        with self.rlock:
+            self.rcache[ck] = (state, limit, whole, out)
+            total = sum(len(v[3]) for v in self.rcache.values())
+            while total > self.ROWS_KEPT and len(self.rcache) > 1:
+                old = next(iter(self.rcache))
+                total -= len(self.rcache.pop(old)[3])
+        return out
+
+    def rows(self, jid: str, q: str, limit: int = 600) -> list[dict]:
+        out = []
+        for k, (sc, frame, image, org, text, mark, form, split, trap, crop, key) in enumerate(self.lines(jid, q, limit)):
+            mk = get_mark(jid, q, key)
+            out.append({"rank": k + 1, "score": sc, "frame": frame, "image": image, "key": key, "origin": org,
+                        "text": text, "mark": list(mark), "form": form, "split": split, "trap": trap,
+                        "mark_st": mk.get("status", ""), "note": mk.get("note", ""), "crop": crop})
         return out
 
     def image(self, jid: str, kind: str, name: str) -> Path | None:
@@ -2481,6 +2853,10 @@ def queue_state(active_only: bool = False) -> list[dict]:
     """Books being downloaded and books being searched, in the order they will run.
     active_only=True: only the books belonging to the currently selected search."""
     with LOCK:
+        jobs = list(JOBS.jobs.values())
+    for j in jobs:                                    # the counts of finds read files: outside the lock, entry() then
+        JOBS.finds(j)                                 # takes them from the cache
+    with LOCK:
         has_job = {j.get("book") for j in JOBS.jobs.values()}
         act_b = active_book_ids() if active_only else None
         out = [JOBS.entry(j) for j in JOBS.jobs.values()
@@ -2542,14 +2918,13 @@ def found(qs: list[str] | None = None, book_ids: set[str] | None = None) -> dict
     out = {q: [0, 0] for q in (surnames() if qs is None else qs)}
     low = {q.lower(): q for q in out}
     bset = active_book_ids() if book_ids is None else book_ids
-    with LOCK:
-        for j in JOBS.jobs.values():
-            if j["id"] not in bset and not (j.get("book") and j["book"] in bset):
-                continue
-            for k, (a, b) in JOBS.finds(j)["by"].items():
-                if k in low:
-                    out[low[k]][0] += a
-                    out[low[k]][1] += b
+    with LOCK:                                        # only the list under the lock: the counts read files
+        jobs = [j for j in JOBS.jobs.values() if j["id"] in bset or (j.get("book") and j["book"] in bset)]
+    for j in jobs:
+        for k, (a, b) in JOBS.finds(j)["by"].items():
+            if k in low:
+                out[low[k]][0] += a
+                out[low[k]][1] += b
     return out
 
 
@@ -2559,11 +2934,11 @@ def searches_state() -> list[dict]:
     if not ss:
         return []
     res = []
+    sfs = [found(s["queries"], set(s["books"] or [])) for s in ss]  # before the lock: they read files
     with LOCK:
         has_job = {j.get("book") for j in JOBS.jobs.values()}
-        for s in ss:
+        for s, sf in zip(ss, sfs):
             sb = set(s["books"] or [])
-            sf = found(s["queries"], sb)
             paused = any((j["id"] in sb or (j.get("book") and j["book"] in sb)) and j.get("paused_by_switch") and j["status"] in ("stopped", "stopping")
                          for j in JOBS.jobs.values()) or any(b["id"] not in has_job and b["id"] in sb and b.get("paused_by_switch") and b["status"] in ("stopped", "stopping")
                                                               for b in BOOKS.items.values())
@@ -2609,6 +2984,19 @@ def cell(v) -> str:
     return "'" + v if v[:1] in ("=", "+", "-", "@", "\t", "\r") else v
 
 
+def page_files(j: dict) -> tuple[str, dict[str, str]]:
+    """The folder of a book's page images, resolved, and their names (the key in lower case on Windows): one look at
+    the folder instead of two resolve() and an is_file() for every line of the table. The full path, as JOBS.image()
+    gives it, is os.path.join(folder, name)."""
+    base = Path(j["pages"]) if j.get("cut") else JOBS.dir(j) / "panels" / KEY
+    try:
+        root = str(base.resolve())
+        names = [e.name for e in os.scandir(base) if e.is_file()]
+    except OSError:
+        return "", {}
+    return root, {(n.lower() if WIN else n): n for n in names if os.path.splitext(n)[1].lower() in IMG}
+
+
 def export_all() -> Path:
     """All finds above the lower threshold as one table (opens in Excel); rewritten after every finished book."""
     rows = []
@@ -2619,14 +3007,29 @@ def export_all() -> Path:
             sm = JOBS.summary(j["id"], active_only=False)
         except (OSError, ValueError, KeyError, TypeError):
             continue
+        (root, pages), d, yes = page_files(j), JOBS.dir(j), yes_marks(j["id"])  # confirmed finds go in whatever their score
         for q in sm["queries"]:
-            for r in JOBS.rows(j["id"], q["q"], 1000):
-                if r["score"] < sm["thr5"] and r.get("mark_st") != "yes":
-                    continue
-                page = JOBS.image(j["id"], "panel", r["image"])
-                lvl = "упевнено" if (r.get("mark_st") == "yes" or r["score"] >= sm["thr2"]) else "можливо"
-                rows.append([cell(j["name"]), cell(q["q"]), lvl, f"{r['score']:.3f}",
-                             cell(r["frame"]), cell(r["text"]), str(page or "")])
+            y = yes.get(q["q"].lower(), set())
+            try:                                      # the lines are best first: read until the lower threshold
+                with (d / f"{safe_name(q['q'])}.jsonl").open(encoding="utf-8") as f:
+                    for k, line in enumerate(f):
+                        if k >= 1000:
+                            break
+                        r = json.loads(line)
+                        ok = (r.get("mid") or r["image"] or r["frame"]) in y
+                        if r["score"] < sm["thr5"] and not ok:
+                            if not y:
+                                break
+                            continue
+                        name = str(r["image"] or "")
+                        bad = "/" in name or "\\" in name
+                        page = "" if bad else pages.get(name.lower() if WIN else name, "")
+                        page = os.path.join(root, page) if page else ""
+                        lvl = "упевнено" if (ok or r["score"] >= sm["thr2"]) else "можливо"
+                        rows.append([cell(j["name"]), cell(q["q"]), lvl, f"{r['score']:.3f}",
+                                     cell(r["frame"]), cell(r.get("text", "")), page])
+            except (OSError, ValueError):
+                pass
     try:
         with _WRITE:
             OUT.mkdir(parents=True, exist_ok=True)
@@ -3360,7 +3763,10 @@ class Handler(BaseHTTPRequestHandler):
         try:
             d = json.loads(self.rfile.read(min(1 << 20, int(self.headers.get("Content-Length") or 0))) or b"{}")
             if self.path == "/api/install":
-                INSTALL.start(d.get("torch") is True)
+                INSTALL.start(d.get("torch") if d.get("torch") in ("arc", "normal") else d.get("torch") is True)
+                return self.js({"ok": True})
+            if self.path == "/api/install/seen":
+                INSTALL.notice = ""
                 return self.js({"ok": True})
             if self.path == "/api/latin/install":
                 LATIN_SETUP.start()
@@ -3629,7 +4035,8 @@ def relaunch(args: list[str]) -> None:
 
 
 def stop_all() -> None:
-    for p in (JOBS.proc if "JOBS" in globals() else None, BOOKS.proc if "BOOKS" in globals() else None, INSTALL.proc):
+    for p in (JOBS.proc if "JOBS" in globals() else None, BOOKS.proc if "BOOKS" in globals() else None, INSTALL.proc,
+              DEVICE.proc):
         if p is not None:
             kill_tree(p)
     if WINDOW is not None and WINDOW.poll() is None and getattr(WINDOW, "webkit", False):

@@ -6,6 +6,50 @@ The program shows when a new version is out and installs it only when you press 
 <!-- The program reads this file: the points under "## <version>" are shown in the update offer (the first four),
      Ukrainian first, the ones after "### English" in English. Keep each point one short line. -->
 
+## 2.6
+
+- На одній сторінці програма тепер показує до п'яти знахідок одного прізвища, а не одну.
+- Кожну з них можна підтвердити або позначити хибною окремо.
+- Прочитані книги лишаються як були: нові знахідки з'являться в книгах, які програма прочитає після оновлення.
+- На вкладці «Польські й латинські» поки без змін.
+
+### English
+
+- On one page the program now shows up to five finds of one surname, not one.
+- Each of them can be confirmed or marked false separately.
+- Books already read stay as they were: the new finds appear in books the program reads after the update.
+- The Polish and Latin tab is unchanged for now.
+
+## 2.5.1
+
+- Виправлено: на комп'ютерах зі старою відеокартою NVIDIA (наприклад, Quadro M2200) нові книги зупинялися з помилкою. Тепер програма шукає на процесорі, як до версії 2.5.
+- Коли програма не може знайти рядки на сторінках, у помилці тепер видно причину.
+- На картах із 4 ГБ пам'яті книга дочитується на процесорі ще у двох випадках, коли відеокарті бракує пам'яті.
+
+### English
+
+- Fixed: on computers with an old NVIDIA card (for example, a Quadro M2200) new books stopped with an error. The program now searches on the processor, as it did before version 2.5.
+- When the program cannot find the lines on the pages, the error now shows the reason.
+- On cards with 4 GB of memory, a book is finished on the processor in two more cases of the card running out of memory.
+
+## 2.5
+
+- Пошук швидший: рядки знаходяться паралельно з роботою відеокарти, перевірка прізвищ на картах NVIDIA йде швидше. Знахідки ті самі.
+- Відеокарти NVIDIA з 4 ГБ пам'яті тепер працюють. Якщо пам'яті на такій карті не вистачить, книга дочитається на процесорі.
+- На процесорі пошук у кілька разів швидший, якщо процесор старіший; пам'яті при цьому треба приблизно на 1,2 ГБ більше.
+- «Усі знахідки» і таблиця знахідок відкриваються значно швидше; поки список завантажується, це видно.
+- Довгі рядки більше не зупиняють книгу через брак відеопам'яті, а порожні після заповненого диска сторінки нарізаються знову.
+- Дякуємо авторам змін: petro-kiuppier і Vladyslav Zakharchenko (vzakh).
+
+### English
+
+- Faster search: lines are found while the graphics card is already on the next page, and surnames are checked faster on NVIDIA cards. The finds are the same.
+- NVIDIA cards with 4 GB of memory now work. If the memory of such a card runs out, the book is finished on the processor.
+- On older processors the search without a graphics card is several times faster, but needs about 1.2 GB more memory.
+- All finds and the table of finds open much faster, and the page shows that the list is loading.
+- Long lines no longer stop a book when the card memory runs out, and pages left empty by a full disk are cut again.
+- Thanks to the authors of the changes: petro-kiuppier and Vladyslav Zakharchenko (vzakh).
+
 ## 2.4.2
 
 - Виправлено: на деяких комп'ютерах з Windows модель читання не завантажувалась («з'єднання обірвалось», 0 МБ), хоча інтернет працював.

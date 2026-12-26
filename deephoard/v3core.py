@@ -21,7 +21,7 @@ import torch
 from PIL import Image
 
 from . import config, langs
-from .ctc import classes, viterbi_lines
+from .ctc import classes, emissions, run_steps, viterbi_lines
 from .forms import new_forms, new_forms_lite
 from .textnorm import forms as old_forms
 
@@ -138,15 +138,20 @@ def anchored(Z, Tl, exts, Cc, dev, hy_cls):
         for j, c in enumerate(e):
             idx[k, j, :len(c)] = torch.tensor(c)
             skip[k, j] = j >= 2 and c != [0] and c != e[j - 2]
+    emit, inv = emissions(Zp, idx, dev)
     idx, skip, last = idx.to(dev), skip.to(dev), last.to(dev)
-    flat = idx.view(-1)
     delta = torch.full((L, Kk, S), NEG, device=dev)
     start = torch.zeros((L, Kk, S), dtype=torch.long, device=dev)
     res = torch.full((L, Kk), NEG, device=dev)
     rst = torch.zeros((L, Kk), dtype=torch.long, device=dev)
     Tl_t = torch.tensor(Tl, device=dev)
     fin_idx = torch.stack([last, last + 1, last + 2, last + 3], 1)
-    for t in range(Wn):
+    g = fin_idx.unsqueeze(0).expand(L, Kk, 4)
+    tt = torch.zeros(1, dtype=torch.long, device=dev)
+
+    def step():
+        # as ctc.viterbi_lines; the end of a row is taken with a where on every frame (no "if at.any()": that
+        # waited for the card on every frame, and a where with no row at its end changes nothing)
         stay, st_stay = delta, start
         mv = torch.full_like(delta, NEG)
         mv[:, :, 1:] = delta[:, :, :-1]
@@ -163,17 +168,19 @@ def anchored(Z, Tl, exts, Cc, dev, hy_cls):
         st_new = stc.gather(-1, arg.unsqueeze(-1)).squeeze(-1)
         fresh = best[:, :, 0] < 0.0
         best[:, :, 0] = torch.where(fresh, torch.zeros_like(best[:, :, 0]), best[:, :, 0])
-        st_new[:, :, 0] = torch.where(fresh, torch.full_like(st_new[:, :, 0], t), st_new[:, :, 0])
-        delta = best + Zp[:, t][:, flat].view(L, Kk, S, A).max(-1).values
-        start = st_new
-        at = (Tl_t - 1) == t
-        if at.any():
-            g = fin_idx.unsqueeze(0).expand(L, Kk, 4)
-            fv = delta.gather(2, g)
-            fs = start.gather(2, g)
-            m, a_ = fv.max(-1)
-            res = torch.where(at[:, None], m, res)
-            rst = torch.where(at[:, None], fs.gather(-1, a_.unsqueeze(-1)).squeeze(-1), rst)
+        st_new[:, :, 0] = torch.where(fresh, tt.expand(L, Kk), st_new[:, :, 0])
+        new = best + emit.index_select(1, tt).squeeze(1)[:, inv].view(L, Kk, S)
+        at = (Tl_t - 1) == tt
+        fv = new.gather(2, g)
+        fs = st_new.gather(2, g)
+        m, a_ = fv.max(-1)
+        rst.copy_(torch.where(at[:, None], fs.gather(-1, a_.unsqueeze(-1)).squeeze(-1), rst))
+        res.copy_(torch.where(at[:, None], m, res))
+        delta.copy_(new)
+        start.copy_(st_new)
+        tt.add_(1)
+
+    run_steps(step, Wn, dev, tt)
     return res.cpu(), rst.cpu()
 
 

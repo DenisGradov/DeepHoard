@@ -50,9 +50,12 @@ you have an AI agent (Claude, Codex and others), you can hand the whole job to i
 ## What it can do
 
 - Reads pre-reform cursive in parish registers of the 1780s-1920s (Russian-language records of Orthodox parishes).
+- Reads Polish and Latin books in [a tab of their own](#polish-and-latin-records).
 - Looks for many surnames at once, in every grammatical case and in the feminine form.
 - Takes books from a folder on the computer (images or PDF), from Wikimedia Commons by a link, or from a FamilySearch film.
-- Shows the crop of the line with the place marked, opens the whole page and the original on its site.
+- Shows the crop of the line with the place marked, opens the whole page and the original on its site. It shows up
+  to five finds of one surname on a page.
+- A find can be confirmed or marked false, with a note.
 - Remembers where it stopped: you can switch the computer off and go on later.
 - Keeps all finds in a table that opens in Excel.
 - Surnames can be changed at any time: a new surname is looked for in the books already read too, or only in new
@@ -160,11 +163,16 @@ To stop: Ctrl+C in the terminal. To start again: the second command. The models 
 ### What the computer needs
 
 - 12 GB of free disk space and an internet connection for the first start.
-- Best: an NVIDIA graphics card (8 GB of memory or more; 6 GB is enough too) or a Mac with an Apple chip and 16 GB of memory. A page is
+- 8 GB of RAM or more.
+- Best: an NVIDIA graphics card (8 GB of memory or more; 4 GB can be enough too) or a Mac with an Apple chip and 16 GB of memory. A page is
   read in about a second.
-- Without them the program works too, on the processor, but slowly: 10-20 seconds per page. If the graphics card has less than
-  6 GB of memory (4 GB in a laptop, say), the program sees that by itself and searches on the processor. It needs 8 GB of RAM or
-  more.
+- An Intel Arc graphics card on Windows makes the search faster too: 1-2 seconds per page. Tested on one laptop (Arc 140V,
+  32 GB of RAM). If the version for this card does not work, the program installs the normal one.
+- Without such a card the program works too, on the processor, but slowly: 10-20 seconds per page.
+
+You do not have to choose. After the install the program checks which is faster on your computer, the graphics card or
+the processor, and searches on the faster one. The choice can be changed in the settings ("Search runs on"). If an
+NVIDIA card has less than 4 GB of memory, or a 4 GB card runs out of it, the program switches to the processor by itself.
 
 ## How to use it
 
@@ -227,7 +235,9 @@ particular place of a particular line.
    together.
 5. **The page score.** A logistic regression over five features (the fast reader's score, the large model's score,
    the margin over the second-best line, the length of the surname) gives one number. Two thresholds are shipped:
-   "sure" is the score at which 2 % of false pairs fire on the tests, "maybe" is 5 %.
+   "sure" is the score at which 2 % of false pairs fire on the tests, "maybe" is 5 %. Other lines of the same page
+   where the fast reader also sees the surname (up to four) are scored by the large model in the same way, and each
+   becomes a find of its own.
 
 ### Test results
 
@@ -247,8 +257,8 @@ How it was measured, the confidence intervals and the caveats: [docs/developers.
 ### Speed
 
 On one RTX 5080: about 0.7 s per frame for 18 surnames at once plus 0.24 s for finding the lines, that is about
-15 minutes for a film of 1000 frames. On an Apple M1 Pro: a few seconds per frame. On a CPU: 10-20 seconds per
-frame. The search resumes from where it stopped.
+15 minutes for a film of 1000 frames. On an Apple M1 Pro: a few seconds per frame. On an Intel Arc 140V: about
+2.6 s per frame for 8 surnames. On a CPU: 20-40 seconds per frame (a frame is two pages). The search resumes from where it stopped.
 
 ### Command line
 
@@ -261,7 +271,14 @@ cd DeepHoard
 .venv-htr/bin/python -X utf8 -m deephoard.search --q Иванов --pages /path/to/scans --segmenter rfdetr --name my_book
 ```
 
-On Windows: `start.bat --install` and `.venv-htr\Scripts\python.exe`. Without an NVIDIA card or an Apple chip the
+To search for other surnames in the same scans (`--lang ru`), add
+`--scan-index output/index --out output/first` to the command above. On the next run keep the
+same `--scan-index`, change `--q` and give a fresh directory, e.g. `--out output/second`.
+The index reuses RF-DETR boxes and CRNN scores. The e10 verifier still runs for each query.
+Use a trusted local directory. The index can be large and contain manuscript data.
+You can delete it after use. This option does not support `--tag` or `--report-only`.
+
+On Windows: `start.bat --install` and `.venv-htr\Scripts\python.exe`. Without an NVIDIA or Intel Arc card or an Apple chip the
 command-line search does not start by itself: set the variable `DEEPHOARD_DEVICE=cpu` first (slow; in Windows: `set DEEPHOARD_DEVICE=cpu`, on Mac and Linux: `export DEEPHOARD_DEVICE=cpu`). The same in Docker, with nothing installed on
 the computer:
 
@@ -313,9 +330,15 @@ send that text.
 - Kostiantyn Shchypanov ([sh_kostya_v](https://www.threads.com/@sh_kostya_v)): the saved searches in the left
   menu, marks and notes on finds, paging through sheets, names for searches (ideas and code); the ideas of New
   search and of the Check folders button.
-- [petro-kiuppier](https://github.com/petro-kiuppier): found and fixed the FamilySearch download failure (error 302).
+- [petro-kiuppier](https://github.com/petro-kiuppier): found and fixed the FamilySearch download failure (error 302);
+  a faster search on the graphics card, fast All finds and table of finds, protection from running out of card memory and
+  disk space.
+- Vladyslav Zakharchenko ([vzakh](https://github.com/vzakh)): NVIDIA cards with 4 GB of memory, a faster search on the
+  processor, the search on Intel Arc graphics cards.
 - Dariia Vozna ([dariia_vozna](https://www.threads.com/@dariia_vozna)): the patch that the surnames for a single
   book grew from.
+- Oleksandr Datsko ([asdat](https://github.com/asdat)): searching the same scans for new surnames without reading the
+  lines again (`--scan-index`).
 - [kshchuk](https://github.com/kshchuk): search in Polish and Latin books (the idea and the code).
 - The full list is in the program too, on the Thanks tab.
 - Ideas were reviewed with several AI assistants during development.

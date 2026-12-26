@@ -21,7 +21,7 @@ An ordinary VPS without a graphics card does not help: it is no faster than a la
 
 ## Which server to take
 
-**Graphics card.** NVIDIA with 8 GB of memory or more. The program is content with 6 GB, so an expensive card with
+**Graphics card.** NVIDIA with 8 GB of memory or more. The program can work with 4 GB, so an expensive card with
 48 or 80 GB speeds nothing up: you only pay more. The program with the window works on one card, so two are of no
 use. A sensible choice: a mid-range card with 16-24 GB.
 
