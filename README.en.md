@@ -337,6 +337,8 @@ send that text.
   processor, the search on Intel Arc graphics cards.
 - Dariia Vozna ([dariia_vozna](https://www.threads.com/@dariia_vozna)): the patch that the surnames for a single
   book grew from.
+- Oleksandr Datsko ([asdat](https://github.com/asdat)): searching the same scans for new surnames without reading the
+  lines again (`--scan-index`).
 - [kshchuk](https://github.com/kshchuk): search in Polish and Latin books (the idea and the code).
 - The full list is in the program too, on the Thanks tab.
 - Ideas were reviewed with several AI assistants during development.

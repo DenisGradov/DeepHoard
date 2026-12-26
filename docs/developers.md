@@ -243,7 +243,7 @@ listed in `books.json` (`DEEPHOARD_BOOKS`; see `examples/books.json`).
 
 Output (in `output/`, or `DEEPHOARD_OUT` / `--out`): `<surname>.html` (line crops, best first), `<surname>.jsonl`
 (ranked pages), `<surname>.listB.jsonl` (v4 list B), `summary.txt`, `index.html`, `runs/<film>.jsonl` (per-frame
-results). The HTML reports are in Russian.
+results). The HTML reports are in English.
 
 **FamilySearch index (v4).** The program does not download indexes. If you have the index of a film, put it in
 `fs_index/` (`DEEPHOARD_FS_INDEX`) as `<film number>.jsonl` (one record per line:
@@ -272,7 +272,7 @@ folder and serves it at http://localhost:8768/ (127.0.0.1 only). It shows progre
 buttons (pause / quiet / half / maximum) set the power level that the running scan obeys after every frame:
 `half` waits as long as each frame took, `low` four times as long, `pause` holds the scan without losing work
 (the models stay in video memory). The level can also be set from the command line:
-`python -m deephoard.power half`. The panel text is in Russian.
+`python -m deephoard.power half`. The panel text is in English.
 
 ## How it was trained and evaluated
 

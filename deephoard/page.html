@@ -337,7 +337,7 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     <button data-v="set"><span data-t="nav_set"></span></button>
     <button data-v="thanks"><span data-t="nav_thanks"></span></button>
   </nav>
-  <div class="foot-a"><span data-t="author"></span> <button class="link" data-open="contact">Денис Градов</button></div>
+  <div class="foot-a"><span data-t="author"></span> <button class="link" data-open="contact" data-t="author_n"></button></div>
 </aside>
 
 <div id="scroll"><main id="main">
@@ -399,7 +399,7 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
       <li><div><b data-t="mo_3"></b><div style="margin-top:8px"><button class="btn" id="moCheck" data-t="check"></button></div><p class="small" id="moMsg" style="margin-top:8px;color:var(--bad)"></p></div></li>
     </ol>
   </section>
-  <div id="wizFoot"><span data-t="author"></span> <button class="link" data-open="contact">Денис Градов</button></div>
+  <div id="wizFoot"><span data-t="author"></span> <button class="link" data-open="contact" data-t="author_n"></button></div>
 
   <!-- home: surnames and the one list of books -->
   <section id="vHome" hidden>
@@ -456,7 +456,7 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     <div class="sect"><p class="label" data-t="se_about_l"></p>
       <p data-t="se_about"></p>
       <p style="margin-top:8px" data-t="se_oss"></p>
-      <p style="margin-top:8px"><span data-t="author"></span> <b>Денис Градов</b>. <button class="link" data-open="contact" data-t="se_tg"></button> · <button class="link" data-open="github" data-t="se_gh"></button> · <button class="link" data-log data-t="lg_h"></button></p>
+      <p style="margin-top:8px"><span data-t="author"></span> <b data-t="author_n"></b>. <button class="link" data-open="contact" data-t="se_tg"></button> · <button class="link" data-open="github" data-t="se_gh"></button> · <button class="link" data-log data-t="lg_h"></button></p>
       <p class="small muted" id="seLink" style="margin-top:6px"></p>
     </div>
     <div class="go"><button class="btn danger" id="seQuit" data-t="se_quit"></button></div>
@@ -680,6 +680,7 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     bk_clean: ['Видалити скани цієї книги', 'Delete the scans of this book', 'Scans van dit boek verwijderen'],
     bk_clean_h: ['Видалити скани?', 'Delete the scans?', 'Scans verwijderen?'],
     author: ['Автор:', 'Author:', 'Auteur:'],
+    author_n: ['Денис Градов', 'Denys Gradov', 'Denys Gradov'],
     boot: ['Запускаємо…', 'Starting…', 'Bezig met starten…'],
     rec: ['Рекомендовано', 'Recommended', 'Aanbevolen'],
     cancel: ['Скасувати', 'Cancel', 'Annuleren'],
@@ -1004,7 +1005,30 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     [/^В архіві немає номера версії\.$/, 'The update archive has no version number.'], [/^В архіві є файл з недозволеним ім'ям: /, 'The update archive holds a file with a name that is not allowed: '], [/^В архіві .*/, 'The update archive is not a DeepHoard archive.'],
     [/^Забагато прізвищ: не більше 300\.$/, 'Too many surnames: no more than 300.'], [/^Такого пошуку немає\.$/, 'No such search.'], [/^Такого завантаження немає\.$/, 'No such download.'], [/^Невідома дія\.$/, 'Unknown action.'],
     [/^Позначте, що ви розумієте ризик.*/, 'Tick that you understand the risk for your account.'], [/^Кадри мають бути в межах від 1 до (\d+)\.$/, 'Frames must be between 1 and $1.'], [/^Немає доступу до папки: /, 'No access to the folder: '],
-    [/^Оновлення беремо лише з https-адреси\.$/, 'Updates are taken only from an https address.'], [/^Архів оновлення завеликий\.$/, 'The update archive is too large.'], [/^Для цього кадру немає посилання на оригінал\.$/, 'This frame has no link to the original.']];
+    [/^Оновлення беремо лише з https-адреси\.$/, 'Updates are taken only from an https address.'], [/^Архів оновлення завеликий\.$/, 'The update archive is too large.'], [/^Для цього кадру немає посилання на оригінал\.$/, 'This frame has no link to the original.'],
+    [/^FamilySearch відповів помилкою (\d+)/, 'FamilySearch answered with error $1'],
+    [/^FamilySearch не знає такої плівки.*/, 'FamilySearch does not know this film. Check the number.'],
+    [/^FamilySearch просить зупинитися.*/, 'FamilySearch asks to stop (too many requests). Wait a few hours and press Resume.'],
+    [/^Впишіть, що шукати\.$/, 'Type what to look for.'],
+    [/^За цим посиланням не вдалося визначити плівку.*/, 'The film could not be told from this link. Paste the film number (7-9 digits): it is on the catalogue page next to the camera icon.'],
+    [/^За цим посиланням немає файлів PDF.*/, 'There are no PDF, jpg or png files at this link. Open the page of the book file itself and copy its address.'],
+    [/^Не бачу тут номера плівки.*/, 'There is no film number here. Paste the address of the film page on FamilySearch or the film number itself (7-9 digits).'],
+    [/^Не вдалося запитати Вікісховище: (.*)\. Перевірте інтернет\.$/, 'Wikimedia Commons could not be reached: $1. Check the internet connection.'],
+    [/^Потрібна адреса сторінки файлу книги.*/, 'The address of the page of a book file (it has "File:" in it) or of a category with files is needed.'],
+    [/^У цій плівці немає знімків\.$/, 'This film has no images.'],
+    [/^Це не посилання на Вікісховище.*/, 'This is not a link to Wikimedia Commons or Wikisource. Copy the address of the page of the book file.'],
+    [/^Цей Mac має процесор Intel.*/, 'This Mac has an Intel processor. DeepHoard runs directly on a Mac with an Apple chip (M1 or newer); on Intel it is started through Docker: see the README.'],
+    [/^з'єднання кілька разів обривалось.*/, 'The connection broke several times or the server asked to wait. Try again later.'],
+    [/^завантаження обривається.*/, 'The download keeps breaking. Check the internet connection and press Try again.'],
+    [/^команда завершилася з кодом (-?\d+)/, 'The command ended with code $1'],
+    [/^на диску закінчилося місце.*/, 'The disk is full. Free some space and press Try again.'],
+    [/^не вдалося поставити встановлювач uv.*/, 'The installer uv could not be installed. Check the internet connection and try again.'],
+    [/^не вдалося розкласти PDF на сторінки/, 'The PDF could not be split into pages'],
+    [/^немає зв'язку з FamilySearch: /, 'No connection to FamilySearch: '],
+    [/^після встановлення бракує файлів/, 'Files are missing after the install'],
+    [/^файл (.*) пошкоджено під час завантаження/, 'The file $1 was damaged during the download'],
+    [/^хибне посилання у списку завантажень/, 'A wrong link in the list of downloads'],
+    [/^сервер не продовжив завантаження з місця обриву; видаліть файл /, 'The server did not go on from where the download broke; delete the file ']];
 
   
   var LANGS = ['uk', 'en', 'nl'], LOC = ['uk-UA', 'en-US', 'nl-NL'];
@@ -1033,14 +1057,18 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     put('agBest', bestHtml());
     if (RES && VIEW === 'finds') showQuery(RES.q);
   }
+  function errText(m) {      // an error of the server, written in Ukrainian
+    m = String(m || '');
+    if (LANG) ERR_EN.forEach(function (p) { m = m.replace(p[0], p[1]); });
+    return m;
+  }
   function api(url, body) {
     return fetch(url, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-DeepHoard': '1' }, body: JSON.stringify(body) })
       .catch(function () { throw new Error(T('no_answer')); })
       .then(function (r) { return r.json().then(function (d) {
         if (r.ok) return d;
         var m = d.error || T('err');
-        if (LANG) ERR_EN.forEach(function (p) { m = m.replace(p[0], p[1]); });
-        throw new Error(m);
+        throw new Error(errText(m));
       }); });
   }
   function dur(s) {
@@ -1406,7 +1434,7 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     var h = '<div class="row' + (movable ? '' : ' fixed') + '"' + (movable ? ' draggable="true"' : '') + ' data-row="' + x.id + '">' + (movable ? '<span class="grip" aria-hidden="true">⋮⋮</span>' : '') +
       '<span class="st ' + st + '"></span><div class="t"><b>' + esc(x.name) + '</b><span class="muted small">' + T('k_' + x.kind) + ' · ' + esc(statusText(x) + offText(x)) + '</span>' +
       (lv && d ? '<div class="bar" style="margin-top:8px"><i style="width:' + pct.toFixed(1) + '%"></i></div>' : '') + '</div><div class="acts">' + a + '</div></div>';
-    if (x.status === 'error') h += '<div class="err small" style="margin-top:4px">' + (x.phase === 'download' ? esc(x.error) : (x.hint === 'vram' || x.hint === 'ram' ? esc(T('e_' + x.hint)) + '<details>' : T('e_search') + '<button class="link" data-open="contact">' + T('e_write') + '</button>.<details>') + '<summary>' + T('details') + '</summary><pre>' + esc(x.error) + '</pre></details>') + '</div>';
+    if (x.status === 'error') h += '<div class="err small" style="margin-top:4px">' + (x.phase === 'download' ? esc(errText(x.error)) : (x.hint === 'vram' || x.hint === 'ram' ? esc(T('e_' + x.hint)) + '<details>' : T('e_search') + '<button class="link" data-open="contact">' + T('e_write') + '</button>.<details>') + '<summary>' + T('details') + '</summary><pre>' + esc(x.error) + '</pre></details>') + '</div>';
     return h;
   }
   // nothing runs and nothing waits: what is already found, in the place of the running card
@@ -1919,7 +1947,7 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
   }
   function upHtml() {
     var u = S.update, h = '<p>' + T('up_ver', '<b class="num">' + esc(u.version) + '</b>') + '</p>';
-    if (u.status === 'error' && u.error) h += '<p class="small" style="margin-top:8px;color:var(--bad)">' + esc(u.error) + '</p>';
+    if (u.status === 'error' && u.error) h += '<p class="small" style="margin-top:8px;color:var(--bad)">' + esc(errText(u.error)) + '</p>';
     else if (u.latest) h += '<p style="margin-top:8px">' + (u.newer ? '<b>' + esc(T('up_new', u.latest)) + '</b>' : T('up_last')) + '</p>' + (u.newer ? upNew(u) : '');
     h += '<div class="line">' + (u.newer ? upGo(u) : '') +
       '<button class="btn sm" data-up="check"' + (u.status === 'check' ? ' disabled' : '') + '>' + T(u.status === 'check' ? 'up_checking' : 'up_check') + '</button>' +

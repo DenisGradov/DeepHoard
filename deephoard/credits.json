@@ -52,6 +52,16 @@
    ]
   },
   {
+   "name": "Oleksandr Datsko",
+   "nick": "asdat",
+   "url": "https://github.com/asdat",
+   "what": [
+    "Повторний пошук нових прізвищ у тих самих сканах без повторного читання рядків (--scan-index у командному рядку).",
+    "Searching the same scans for new surnames without reading the lines again (--scan-index on the command line).",
+    "Nieuwe achternamen zoeken in dezelfde scans zonder de regels opnieuw te lezen (--scan-index op de opdrachtregel)."
+   ]
+  },
+  {
    "name": "kshchuk",
    "nick": "kshchuk",
    "url": "https://github.com/kshchuk",
@@ -94,9 +104,9 @@
    "name": "Kraken",
    "url": "https://kraken.re",
    "what": [
-    "Сегментатор рядків на ранніх етапах проєкту.",
-    "The line segmenter of the early stages of the project.",
-    "De regelsegmentatie in de vroege fasen van het project."
+    "Сегментатор рядків на ранніх етапах проєкту; за його мережею читання побудовано пошук польською.",
+    "The line segmenter of the early stages of the project; the Polish search rebuilds its reading network.",
+    "De regelsegmentatie in de vroege fasen van het project; het Poolse zoeken bouwt het leesnetwerk ervan na."
    ]
   },
   {
