@@ -6,6 +6,36 @@ The program shows when a new version is out and installs it only when you press 
 <!-- The program reads this file: the points under "## <version>" are shown in the update offer (the first four),
      Ukrainian first, the ones after "### English" in English. Keep each point one short line. -->
 
+## 2.7.1
+
+- Виправлено: прізвища з літерами «є» та «ґ» (наприклад, Єрмак або Ґудзь) не знаходилися. Тепер програма шукає їх як «е» та «г».
+- Прочитані книги самі не перечитуються. Щоб знайти в них таке прізвище, додайте його ще раз із «е» або «г»: Ермак, Гудзь.
+- Відеокарти Intel Arc у Windows тепер прискорюють пошук: версію для такої карти можна поставити в налаштуваннях («На чому шукати»).
+- Програма сама перевіряє, що швидше, відеокарта чи процесор, і шукає на швидшому. Якщо ви вибрали самі, діє ваш вибір.
+
+### English
+
+- Fixed: surnames with the letters є and ґ (for example, Єрмак or Ґудзь) were not found. The program now searches for them as е and г.
+- Books already read are not read again by themselves. To find such a surname in them, add it once more with е or г: Ермак, Гудзь.
+- Intel Arc graphics cards on Windows now make the search faster: the version for such a card can be installed in the settings ("Search runs on").
+- The program checks which is faster, the graphics card or the processor, and searches on the faster one. If you chose yourself, your choice stays.
+
+## 2.7
+
+- Відеокарти Intel Arc у Windows тепер прискорюють пошук. Поки що перевірено на одному ноутбуці (Arc 140V).
+- Якщо програму вже встановлено, версію для Intel Arc можна поставити кнопкою в налаштуваннях («На чому шукати»).
+- Програма сама перевіряє, що швидше, відеокарта чи процесор, і шукає на швидшому. Якщо ви вибрали самі, діє ваш вибір.
+- Помилки завантаження книг і оновлення в англійському та нідерландському інтерфейсі тепер англійською, а не українською.
+- Дякуємо авторові підтримки Intel Arc: Vladyslav Zakharchenko (vzakh).
+
+### English
+
+- Intel Arc graphics cards on Windows now make the search faster. So far tested on one laptop (Arc 140V).
+- If the program is already installed, the version for Intel Arc is one button in the settings ("Search runs on").
+- The program checks which is faster, the graphics card or the processor, and searches on the faster one. If you chose yourself, your choice stays.
+- Errors of book downloads and updates are now in English, not Ukrainian, in the English and Dutch interface.
+- Thanks to the author of the Intel Arc support: Vladyslav Zakharchenko (vzakh).
+
 ## 2.6.1
 
 - Виправлено: прізвища з літерами «є» та «ґ» (наприклад, Єрмак або Ґудзь) не знаходилися. Тепер програма шукає їх як «е» та «г».
