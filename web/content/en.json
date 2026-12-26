@@ -159,7 +159,9 @@
     "req": [
       "12 GB of free disk space and an internet connection for the first start.",
       "Best: an NVIDIA graphics card (8 GB of memory or more; 4 GB can be enough too) or a Mac with an Apple chip and 16 GB of memory. A page is read in about a second.",
-      "Without them the program works too, on the processor, but slowly: 10-20 seconds per page. It needs 8 GB of RAM or more."
+      "An Intel Arc graphics card on Windows makes the search faster too: 1-2 seconds per page. So far tested on one laptop (Arc 140V).",
+      "Without such a card the program works too, on the processor, but slowly: 10-20 seconds per page. It needs 8 GB of RAM or more.",
+      "You do not have to choose: after the install the program checks which is faster, the graphics card or the processor, and searches on the faster one."
     ],
     "more": "The full instructions, updating and working on a rented server: <a href=\"{repo}/blob/main/README.en.md#install\">the README on GitHub</a>."
   },
@@ -271,7 +273,7 @@
       ],
       [
         "What computer does it need?",
-        "Best an NVIDIA graphics card with 6-8 GB of memory or more, or a Mac with an Apple chip and 16 GB of memory. Without them the program runs on the processor, 10-20 seconds per page. It needs 12 GB of disk space."
+        "Best an NVIDIA graphics card (8 GB of memory or more; 4 GB can be enough too) or a Mac with an Apple chip and 16 GB of memory. On Windows an Intel Arc graphics card works too. Without them the program runs on the processor, 10-20 seconds per page. It needs 12 GB of disk space."
       ],
       [
         "Where do the scans come from?",

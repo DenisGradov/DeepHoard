@@ -252,6 +252,7 @@ ol.todo p{color:var(--ink-2);font-size:15.5px;margin-top:4px}
 .find.mk-no{opacity:.48;border-left:5px solid var(--line-2)}
 .find.mk-no .tx{text-decoration:line-through;color:var(--ink-3)}
 .mk-btn{min-height:36px;padding:0 12px;font-size:14px;border-radius:999px;border:1.5px solid var(--line-2);background:var(--surface);cursor:pointer;font-weight:600;display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.mk-two{display:inline-flex;gap:12px}
 .mk-btn:hover{border-color:var(--ink-3)}
 .mk-btn.yes.on{background:var(--sure-soft);border-color:var(--sure);color:var(--sure)}
 .mk-btn.no.on{background:var(--bad-soft);border-color:var(--bad);color:var(--bad)}
@@ -1760,8 +1761,8 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
       var st = r.mark_st || '', imgKey = r.key || r.image || r.frame;
       var t = r.text, m = r.mark, k = (st === 'yes' || r.score >= s.thr2) ? 'sure' : r.score >= s.thr5 ? 'cand' : 'low', job = r.job || s.id;
       return '<div class="find ' + k + (st ? ' mk-' + st : '') + '" data-job="' + job + '" data-key="' + esc(imgKey) + '"><div class="h"><span class="lvl ' + k + '">' + T('lv_' + k) + '</span><span class="muted small">' + esc(r.book ? T('fi_book', r.book, r.frame) : T('fi_page', r.frame)) + (r.split ? T('fi_split') : '') + (r.trap ? T('fi_trap') : '') + '</span><span class="sp"></span>' +
-        '<button class="mk-btn yes' + (st === 'yes' ? ' on' : '') + '" data-mk="yes">✓ ' + T(st === 'yes' ? 'mk_yes_on' : 'mk_yes') + '</button>' +
-        '<button class="mk-btn no' + (st === 'no' ? ' on' : '') + '" data-mk="no">✕ ' + T('mk_no') + '</button>' +
+        '<span class="mk-two"><button class="mk-btn yes' + (st === 'yes' ? ' on' : '') + '" data-mk="yes">✓ ' + T(st === 'yes' ? 'mk_yes_on' : 'mk_yes') + '</button>' +
+        '<button class="mk-btn no' + (st === 'no' ? ' on' : '') + '" data-mk="no">✕ ' + T('mk_no') + '</button></span>' +
         (r.origin ? '<button class="btn sm ghost" data-org="' + esc(r.frame) + '" data-job="' + job + '">' + T('fi_org') + '</button>' : '') +
         '<button class="btn sm" data-job="' + job + '" data-img="' + esc(r.image) + '" data-frame="' + esc(r.frame) + '">' + T('fi_open') + '</button></div>' +
         (r.crop ? '<img loading="lazy" alt="" src="/img/' + job + '/crop/' + r.crop.split('/').map(encodeURIComponent).join('/') + '">' : '') +
