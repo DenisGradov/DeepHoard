@@ -1003,7 +1003,8 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
   };
   var PL = { book: [['книга', 'книги', 'книг'], ['book', 'books'], ['boek','boeken']] };
   // messages of the program itself, for the English interface
-  var ERR_EN = [[/^Спершу встановіть програму на вкладці.*/, 'Install the program on the Home tab first.'],
+  var ERR_EN = [[/^Таблиця відкрита в іншій програмі.*/, 'The table is open in another program. Close it there and press again.'],
+    [/^Спершу встановіть програму на вкладці.*/, 'Install the program on the Home tab first.'],
     [/^Пошук у польських і латинських книгах на цьому.*/, 'The search in Polish and Latin books does not work on this computer.'],
     [/^«(.*)»: на цій вкладці прізвище.*/, '"$1": on this tab the surname is written in Latin letters, only letters and a hyphen.'], [/^«(.*)»: лише прізвище, одним словом, без імені\.$/, '"$1": only the surname, one word, without a given name.'],
     [/^Папку не знайдено: /, 'Folder not found: '], [/^У цій папці та в її підпапках немає сканів.*/, 'This folder and its subfolders hold no scans (jpg, png or PDF).'],

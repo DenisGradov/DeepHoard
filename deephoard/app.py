@@ -1806,6 +1806,17 @@ def load_marks() -> dict:
     return _MARKS
 
 
+def book_marks(jid: str) -> dict[str, dict[str, dict]]:
+    """All marks and notes of one book: surname in lower case -> key of the find -> {"status", "note"}. A copy."""
+    out: dict[str, dict[str, dict]] = {}
+    with LOCK:
+        for k, v in load_marks().items():
+            parts = k.split("|", 2)
+            if parts[0] == jid and len(parts) == 3 and isinstance(v, dict):
+                out.setdefault(parts[1], {})[parts[2]] = dict(v)
+    return out
+
+
 def mark_key(jid: str, q: str, image: str) -> str:
     return f"{jid}|{str(q).lower()}|{image}"
 
@@ -3042,50 +3053,72 @@ def page_files(j: dict) -> tuple[str, dict[str, str]]:
     return root, {(n.lower() if WIN else n): n for n in names if os.path.splitext(n)[1].lower() in IMG}
 
 
-def export_all() -> Path:
-    """All finds above the lower threshold as one table (opens in Excel); rewritten after every finished book."""
+MARK_WORD = {"yes": "підтверджено", "no": "хибне"}
+
+
+def export_all(must: bool = False) -> Path:
+    """All finds above the lower threshold as one table (opens in Excel), with the person's marks and notes; rewritten
+    after every finished book. A confirmed find and one with a note go in whatever their score, also when its surname
+    has been taken off the list since. must: an error when the table could not be written (it is open in Excel)."""
     rows = []
     with LOCK:
         jobs = sorted(JOBS.jobs.values(), key=lambda j: j.get("order", 0))
     for j in jobs:
+        marks = book_marks(j["id"])
+        keep = {q: {k for k, m in ms.items() if m.get("status") == "yes" or m.get("note")} for q, ms in marks.items()}
         try:
             sm = JOBS.summary(j["id"], active_only=False)
         except (OSError, ValueError, KeyError, TypeError):
-            continue
-        (root, pages), yes = page_files(j), yes_marks(j["id"])  # confirmed finds go in whatever their score
+            if not any(keep.values()):
+                continue
+            sm = {"queries": []}
+        root, pages = page_files(j)
+
+        def page_path(name: str) -> str:
+            page = "" if "/" in name or "\\" in name else pages.get(name.lower() if WIN else name, "")
+            return os.path.join(root, page) if page else ""
+
+        def said(q: str, key: str) -> list[str]:
+            m = marks.get(q.lower(), {}).get(key, {})
+            return [MARK_WORD.get(m.get("status", ""), ""), cell(m.get("note", ""))]
         for q in sm["queries"]:
-            y = yes.get(q["q"].lower(), set())
+            left = keep.get(q["q"].lower(), set())    # the ones that must go in and have not been met yet
             try:                                      # the lines are best first: read until the lower threshold
                 with JOBS.rows_file(j, q["q"]).open(encoding="utf-8") as f:
                     for k, line in enumerate(f):
-                        if k >= 1000:
+                        if k >= 1000 and not left:
                             break
                         r = json.loads(line)
-                        ok = (r.get("mid") or r["image"] or r["frame"]) in y
-                        if r["score"] < sm["thr5"] and not ok:
-                            if not y:
+                        key = r.get("mid") or r["image"] or r["frame"]
+                        if (k >= 1000 or r["score"] < sm["thr5"]) and key not in left:
+                            if not left:
                                 break
                             continue
-                        name = str(r["image"] or "")
-                        bad = "/" in name or "\\" in name
-                        page = "" if bad else pages.get(name.lower() if WIN else name, "")
-                        page = os.path.join(root, page) if page else ""
-                        lvl = "упевнено" if (ok or r["score"] >= sm["thr2"]) else "можливо"
-                        rows.append([cell(j["name"]), cell(q["q"]), lvl, f"{r['score']:.3f}",
-                                     cell(r["frame"]), cell(r.get("text", "")), page])
+                        left.discard(key)
+                        mark, note = said(q["q"], key)
+                        lvl = ("упевнено" if mark == MARK_WORD["yes"] or r["score"] >= sm["thr2"] else
+                               "можливо" if r["score"] >= sm["thr5"] else "слабко")
+                        rows.append([cell(j["name"]), cell(q["q"]), lvl, f"{r['score']:.3f}", cell(r["frame"]),
+                                     cell(r.get("text", "")), mark, note, page_path(str(r["image"] or ""))])
             except (OSError, ValueError):
                 pass
+        for q, left in keep.items():                  # a surname no longer searched for, a find gone after a new reading
+            for key in sorted(left):
+                image = key.split("#", 1)[0]
+                frame = re.sub(r"_[LRF]$", "", os.path.splitext(image)[0])
+                rows.append([cell(j["name"]), cell(q[:1].upper() + q[1:]), "", "", cell(frame), "", *said(q, key), page_path(image)])
     try:
         with _WRITE:
             OUT.mkdir(parents=True, exist_ok=True)
             tmp = FINDS.with_suffix(".tmp")
             with tmp.open("w", encoding="utf-8-sig", newline="") as f:
                 w = csv.writer(f, delimiter=";")
-                w.writerow(["Книга", "Прізвище", "Рівень", "Оцінка", "Кадр", "Прочитаний рядок", "Файл сторінки"])
+                w.writerow(["Книга", "Прізвище", "Рівень", "Оцінка", "Кадр", "Прочитаний рядок", "Позначка", "Нотатка", "Файл сторінки"])
                 w.writerows(rows)
             os.replace(tmp, FINDS)
     except OSError:                                   # the table is open in Excel: it is rewritten next time
-        pass
+        if must:
+            raise ValueError("Таблиця відкрита в іншій програмі. Закрийте її там і натисніть ще раз.") from None
     return FINDS
 
 
@@ -3426,7 +3459,7 @@ def open_thing(what: str) -> dict:
         return {"url": LINKS[what]}
     if what not in ("models", "books", "finds"):
         raise ValueError("unknown thing")
-    d = export_all() if what == "finds" else config.E10 if what == "models" else BOOKS_DIR
+    d = export_all(must=True) if what == "finds" else config.E10 if what == "models" else BOOKS_DIR
     if what != "finds":
         d.mkdir(parents=True, exist_ok=True)
     if not HEADLESS:

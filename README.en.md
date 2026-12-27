@@ -57,7 +57,7 @@ you have an AI agent (Claude, Codex and others), you can hand the whole job to i
   every find of a surname on a page, also two on one line.
 - A find can be confirmed or marked false, with a note.
 - Remembers where it stopped: you can switch the computer off and go on later.
-- Keeps all finds in a table that opens in Excel.
+- Keeps all finds in a table that opens in Excel, with your marks and notes.
 - Surnames can be changed at any time: a new surname is looked for in the books already read too, or only in new
   ones, as you choose; a surname can be switched off for a single book. "New search" saves the current surnames with their
   books in the left menu and opens a clean Home page: you can return to every search, the finds stay.

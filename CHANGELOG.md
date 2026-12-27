@@ -6,6 +6,18 @@ The program shows when a new version is out and installs it only when you press 
 <!-- The program reads this file: the points under "## <version>" are shown in the update offer (the first four),
      Ukrainian first, the ones after "### English" in English. Keep each point one short line. -->
 
+## 2.7.5
+
+- У таблиці знахідок тепер є ваші нотатки й позначки («підтверджено» або «хибне»), поруч із книгою, прізвищем і сторінкою.
+- Знахідка з нотаткою потрапляє в таблицю завжди, навіть слабка. Нотатки, які ви вже написали, теж там будуть.
+- Якщо таблиця відкрита в Excel, програма просить її закрити, а не показує стару.
+
+### English
+
+- The table of finds now has your notes and marks (confirmed or false), next to the book, the surname and the page.
+- A find with a note always goes into the table, even a weak one. The notes you have already written are there too.
+- If the table is open in Excel, the program asks you to close it instead of showing the old one.
+
 ## 2.7.4
 
 - Виправлено: якщо прізвище або село стоїть двічі в одному рядку (наприклад, у двох колонках), програма показувала лише одне місце. Тепер показує всі.
