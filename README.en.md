@@ -53,8 +53,8 @@ you have an AI agent (Claude, Codex and others), you can hand the whole job to i
 - Reads Polish and Latin books in [a tab of their own](#polish-and-latin-records).
 - Looks for many surnames at once, in every grammatical case and in the feminine form.
 - Takes books from a folder on the computer (images or PDF), from Wikimedia Commons by a link, or from a FamilySearch film.
-- Shows the crop of the line with the place marked, opens the whole page and the original on its site. It shows up
-  to five finds of one surname on a page.
+- Shows the crop of the line with the place marked, opens the whole page and the original on its site. It shows
+  every find of a surname on a page, also two on one line.
 - A find can be confirmed or marked false, with a note.
 - Remembers where it stopped: you can switch the computer off and go on later.
 - Keeps all finds in a table that opens in Excel.

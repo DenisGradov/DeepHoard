@@ -24,12 +24,13 @@ How a page (= film frame, both half-pages) is scored for a surname (v3 part):
      (data/weights_v3.json, fitted once on one test film);
   5. optional per-query profile profiles/<query>.json: extra spellings (variants), known false alarms (traps,
      scored at the candidate span; a candidate that a trap fits better is demoted), own threshold   --no-profile
-  6. more finds of the same frame (Russian books): up to MORE_N other lines whose CTC score is at least MORE_CTC
-     and that do not cover the same written word are scored the same way (their margin is taken to the best line
-     that is not a find) and kept in the frame's result as "more"; in <query>.jsonl each is a row of its own with
+  6. more finds of the same frame (Russian books): every other place whose CTC score is at least MORE_CTC,
+     on other lines or further along the same line (a line box often runs over two columns of the page), and that
+     does not cover the same written word is scored the same way (the margin is taken to the best line that is not
+     a find) and kept in the frame's result as "more"; in <query>.jsonl each is a row of its own with
      "nth" (2, 3, ...) and "mid", the key of its mark. The first find of a frame is scored exactly as before.
-     A surname split over a line end can be one more find too. On a frame with MORE_MANY or more such lines only the
-     ones at the 2 % threshold are kept: a word that every record repeats looks like that.
+     A surname split over a line end can be one more find too. On a frame with MORE_MANY or more such lines and no find
+     at the 2 % threshold the other finds are left out: chance likenesses on a badly read page look like that.
                                                                                                     --no-more
 v4 part, only for films with a FamilySearch index on disk (fs_index.by_frame(<9-digit film number>)):
   * every frame's index records are bound to bands of lines (bind_core.py; reading order per film 'spread' or
@@ -87,11 +88,10 @@ DEMOTE = 10.0
 CRNN_CKPT = config.CRNN_CKPT
 NEG = -1e4
 FL = -60.0
-MORE_N = 4        # other finds of one surname on one frame, besides the best line
-MORE_CTC = -12.0  # the small reader's score a line needs to be looked at as one more find
-MORE_TOP = 12     # lines per surname the keyword pass hands over for that
-MORE_MANY = 4     # this many such lines on one frame: most likely a word every record repeats (the village, the
-                  # priest), so there only the other finds at the 2 % threshold are kept
+MORE_CTC = -12.0  # the small reader's score a place needs to be looked at as one more find of the frame
+MORE_MANY = 4     # this many such lines on one frame and not one find at the 2 % threshold: chance likenesses on a badly
+                  # read page, the other finds are left out. With such a find the word is on the page (a village every
+                  # record repeats), and all its places are shown
 XPU_COLS = 256  # Intel Arc: the width of a CTC-reader chunk is rounded up to this, and a chunk is filled up to crnn_batch
 #                 lines. The added columns and lines are masked: the output stays the same, to the last bit
 NOTE = ("These are candidates to check on the image, not established facts. The model gets surnames wrong: on three "
@@ -404,20 +404,55 @@ class FastSearch:
         out = {}
         self._more = {}
         for sn, (sc, ta, tb, fs) in best.items():
-            k = min(MORE_TOP if self.more else 2, L)
-            v, li = sc.topk(k)
+            k = L if self.more else min(2, L)
+            v, li = (x[:k] for x in sc.sort(descending=True, stable=True))    # of equal lines the upper one is first
             i = int(li[0])
             out[sn] = (float(v[0]), i, int(ta[i]), int(tb[i]), fs[i], float(v[1]) if k > 1 else FL)
-            if self.more and k > 1 and float(v[1]) >= MORE_CTC:  # the other lines, best first
+            if self.more and float(v[0]) >= MORE_CTC:  # the best place of every line, best first
                 self._more[sn] = [(float(v[n]), int(li[n]), int(ta[int(li[n])]), int(tb[int(li[n])]), fs[int(li[n])])
-                                  for n in range(1, k)]
+                                  for n in range(k)]
+        for sn, again in self.repeats(Z, self._more).items():
+            self._more[sn] = sorted(self._more[sn] + again, key=lambda c: -c[0])
+        return out
+
+    def repeats(self, Z, firsts):
+        """The further places of a surname on a line that has it already. firsts: sn -> [(score, line, t0, t1, form)], the
+        best place of each line -> sn -> the same tuples for the other places at MORE_CTC or better.
+        The frames of a place already found are closed and the line is asked again, until nothing is left on it. All
+        (line, surname) pairs of the frame go through one pass together."""
+        out = defaultdict(list)
+        ask = [(sn, c[1], [(c[2], c[3])]) for sn, cs in firsts.items() for c in cs if c[0] >= MORE_CTC]
+        while ask:
+            kws = self.kws(sorted({sn for sn, _, _ in ask}))
+            Zr = Z[[l_ for _, l_, _ in ask]]                       # a copy: the frames are closed only here
+            for r, (_, _, shut) in enumerate(ask):
+                for a_, b_ in shut:
+                    Zr[r, a_:b_ + 1] = NEG
+            best = [None] * len(ask)
+            for c0 in range(0, len(kws), self.kw_chunk):
+                ch = kws[c0:c0 + self.kw_chunk]
+                end, ta, tb = (x.cpu() for x in viterbi_lines(Zr, [e for _, _, e in ch], self.C, Z.device))
+                cols = defaultdict(list)
+                for j, (sn, _, _) in enumerate(ch):
+                    cols[sn].append(j)
+                for r, (sn, l_, _) in enumerate(ask):
+                    if cols[sn]:
+                        j = cols[sn][int(end[r, cols[sn]].argmax())]
+                        if best[r] is None or float(end[r, j]) > best[r][0]:
+                            best[r] = (float(end[r, j]), l_, int(ta[r, j]), int(tb[r, j]), ch[j][1])
+            more = []
+            for (sn, l_, shut), c in zip(ask, best):
+                if c is not None and c[0] >= MORE_CTC:
+                    out[sn].append(c)
+                    more.append((sn, l_, shut + [(c[2], c[3])]))
+            ask = more
         return out
 
     def more_lines(self, sn, used, meta):
-        """The other lines of the frame worth showing as finds of sn -> ([(score, line, t0, t1, form)], background,
-        how many such lines there are).
-        used: the lines of the first find. A line that covers the same written word as a find already taken (the
-        segmenter sometimes boxes one line twice) is dropped. background = the best line that is not a find."""
+        """The other places of the frame worth showing as finds of sn -> ([(score, line, t0, t1, form)], background,
+        how many other lines have such a place).
+        used: the places (line, (t0, t1)) of the first find. A place that covers the same written word as a find
+        already taken (the segmenter sometimes boxes one line twice) is dropped. background = the best line that is not a find."""
         def span(l_, a_=None, b_=None):
             m = meta[l_]
             if a_ is None:
@@ -431,7 +466,7 @@ class FastSearch:
             oy = min(p[2], q[2]) - max(p[1], q[1])
             return oy > 0.5 * min(p[2] - p[1], q[2] - q[1]) and min(p[4], q[4]) > max(p[3], q[3])
         taken = [span(u, *ab) for u, ab in used]
-        keep, bg, n = [], None, 0
+        keep, bg = [], FL
         cs = self._more.get(sn, [])
         for c in cs:
             v_, l_, a_, b_, _f = c
@@ -439,17 +474,11 @@ class FastSearch:
             if any(same(sp, t) for t in taken):
                 continue
             if v_ < MORE_CTC:
-                bg = v_ if bg is None else bg
-                break
-            n += 1
-            taken.append(sp)
-            if len(keep) < MORE_N:
-                keep.append(c)
-            elif bg is None:
                 bg = v_
-        if bg is None:  # every line handed over is a find or a double: the next one is not better than the last
-            bg = cs[-1][0] if len(cs) == MORE_TOP - 1 else FL
-        return keep, bg, n
+                break
+            taken.append(sp)
+            keep.append(c)
+        return keep, bg, len({c[1] for c in keep} - {u for u, _ in used})
 
     def _pre(self, row, ta, word):
         pre = self.greedy(row, t1=ta - 1).rstrip() if ta > 0 else ""
@@ -487,12 +516,16 @@ class FastSearch:
             if tf:
                 _k, qc, l_, a_, b_ = top[sn]
                 traps[sn] = V.trap_ctc(Z[l_, :lens[l_]], a_, b_, tf, self.c2i, self.C, Z.device)
+
+        def split_places(sp):
+            """The two pieces of a surname split over a line end: the end of one line, the start of the next."""
+            return [(sp[1], (sp[3], lens[sp[1]] - 1)), (sp[2], (0, sp[4]))]
         extras, bgs, xtraps, many = {}, {}, {}, {}  # sn -> other finds of the frame, the background score, their trap scores
         for sn in self._more:
             if top[sn][0] == "single":
                 used = [(top[sn][2], (top[sn][3], top[sn][4]))]
             else:
-                used = [(splits[sn][1], ()), (splits[sn][2], ())]
+                used = split_places(splits[sn])
             keep, bg, n_lines = self.more_lines(sn, used, meta)
             many[sn] = n_lines
             if keep:
@@ -504,9 +537,10 @@ class FastSearch:
         xsplit = {}  # sn -> a surname split over a line end that is one more find (the first find is on other lines)
         if self.more:
             for sn, sp in splits.items():
-                if top[sn][0] != "single" or sp[0] < MORE_CTC or len(extras.get(sn, [])) >= MORE_N:
+                if top[sn][0] != "single" or sp[0] < MORE_CTC:
                     continue
-                if {sp[1], sp[2]} & ({top[sn][2]} | {c[1] for c in extras.get(sn, [])}):
+                taken = [(top[sn][2], top[sn][3], top[sn][4])] + [c[1:4] for c in extras.get(sn, [])]
+                if any(l_ == t[0] and a_ <= t[2] and t[1] <= b_ for l_, (a_, b_) in split_places(sp) for t in taken):
                     continue
                 xsplit[sn] = sp
                 bgs.setdefault(sn, spans[sn][5])
@@ -692,8 +726,8 @@ class FastSearch:
                     if trap:
                         e["trap"] = trap
                     r["more"].append(e)
-                if many.get(sn, 0) >= MORE_MANY:
-                    r["more"] = [e for e in r["more"] if e["score"] >= self.thr2]
+                if many.get(sn, 0) >= MORE_MANY and max(e["score"] for e in [r, *r["more"]]) < self.thr2:
+                    r["more"] = []
             res[sn] = r
         self.T["crnn"] += t1 - t0
         self.T["keyword"] += t2 - t1
@@ -840,9 +874,14 @@ def load_run(key: str) -> dict[str, dict]:
 def frame_rows(b: dict, fr: str, d: dict) -> list[dict]:
     """The report rows of one surname on one frame: its first find, then the other finds of the frame as rows of their own."""
     out = [{"book": b["key"], "book_name": b["name"], "frame": fr, **{k: v for k, v in d.items() if k != "more"}}]
+    boxes = {(d["image"], *d["bbox"][:2])}
     for n, e in enumerate(d.get("more") or [], 2):
-        out.append({"book": b["key"], "book_name": b["name"], "frame": fr, **e, "nth": n,
-                    "mid": f"{e['image']}#{e['bbox'][0]},{e['bbox'][1]}"})
+        mid = f"{e['image']}#{e['bbox'][0]},{e['bbox'][1]}"
+        place = (e["image"], *e["bbox"][:2])
+        if place in boxes:                  # one more find on the same line: its mark needs the place on the line too
+            mid += f",{e['span_x'][0]}"
+        boxes.add(place)
+        out.append({"book": b["key"], "book_name": b["name"], "frame": fr, **e, "nth": n, "mid": mid})
     for r in out:
         r["score_v3"] = r["score"]
         r["score"] = r.get("score_v4", r["score"])

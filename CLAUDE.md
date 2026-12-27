@@ -15,7 +15,7 @@ non-programmers. Full developer docs: [docs/developers.md](docs/developers.md).
 - `CHANGELOG.md`: read by the program. `install.ps1`, `install.sh`, `start.*`, `update.bat`: installers and launchers.
 - Results and settings: `<out>/app/` (`settings.json`, `jobs.json`), `<out>` is `output/` or `DEEPHOARD_OUT`.
 - `<out>/app/marks.json`: the person's verdict on a find (`yes` / `no`) and a note, key `job|surname|page image`;
-  one more find of the same surname on the same page has the key `job|surname|page image#x,y` (`mid` in the rows).
+  one more find of the same surname on the same page has the key `job|surname|page image#x,y`, and a further one on the same line `page image#x,y,place` (`mid` in the rows).
   (`set_mark`). A confirmed find counts as sure everywhere (page, table of finds, agents); a deleted book drops its marks.
 
 ## Surnames: how the pieces fit

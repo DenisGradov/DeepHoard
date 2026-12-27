@@ -6,6 +6,20 @@ The program shows when a new version is out and installs it only when you press 
 <!-- The program reads this file: the points under "## <version>" are shown in the update offer (the first four),
      Ukrainian first, the ones after "### English" in English. Keep each point one short line. -->
 
+## 2.7.4
+
+- Виправлено: якщо прізвище або село стоїть двічі в одному рядку (наприклад, у двох колонках), програма показувала лише одне місце. Тепер показує всі.
+- Обмеження «до п'яти знахідок на сторінці» прибрано: видно всі, кожну можна позначити окремо.
+- Якщо слово на сторінці точно є, показуються і слабші збіги з ним на тій самій сторінці.
+- Прочитані книги самі не перечитуються: нові знахідки будуть у книгах, прочитаних після оновлення.
+
+### English
+
+- Fixed: when a surname or a village stands twice on one line (for example, in two columns), the program showed only one place. It now shows all of them.
+- The limit of five finds on a page is gone: all are shown, each can be marked separately.
+- When the word is surely on the page, its weaker matches on the same page are shown too.
+- Books already read are not read again by themselves: the new finds appear in books read after the update.
+
 ## 2.7.3
 
 - Знахідки тепер видно, поки програма ще читає книгу: чекати кінця не треба.
