@@ -1941,6 +1941,7 @@ class Jobs:
         for k, j in enumerate(sorted(self.jobs.values(), key=lambda j: j.get("created", 0))):
             j.setdefault("order", k + 1)
         self.fcache: dict[str, tuple[float, dict]] = {}
+        self.vcache: dict[str, tuple] = {}              # job -> (state of its two reports, the live part): live()
         self.rcache: dict[tuple[str, str], tuple] = {}  # (job, surname file) -> (file state, lines read, whole, lines)
         self.rlock = threading.Lock()
         self.wake = threading.Event()
@@ -2053,6 +2054,7 @@ class Jobs:
                 del self.jobs[jid]
                 self.cache.pop(jid, None)
                 self.fcache.pop(jid, None)
+                self.vcache.pop(jid, None)
                 with self.rlock:
                     for k in [k for k in self.rcache if k[0] == jid]:
                         del self.rcache[k]
@@ -2075,7 +2077,7 @@ class Jobs:
         qf = d / "queries.txt"
         qf.write_text("\n".join(queries) + "\n", encoding="utf-8")
         return [str(main_python()), "-X", "utf8", "-m", "deephoard.search", "--queries", str(qf), "--pages", j["pages"],
-                "--segmenter", "rfdetr", "--name=" + j["name"], "--key", KEY, "--out", str(d),
+                "--segmenter", "rfdetr", "--name=" + j["name"], "--key", KEY, "--out", str(d), "--live",
                 *(["--lang", j["lang"]] if j.get("lang") else [])]
 
     def keep_speed(self, j: dict, fresh: bool) -> None:
@@ -2300,15 +2302,49 @@ class Jobs:
         self.cache[j["id"]] = (now, p)
         return p
 
+    @staticmethod
+    def report_state(d: Path) -> tuple:
+        """Changes with every write of the final report (summary.json) or of the finds so far (live.json)."""
+        out = []
+        for n in ("summary.json", "live.json"):
+            try:
+                st = (d / n).stat()
+                out.append((st.st_mtime_ns, st.st_size))
+            except OSError:
+                out.append(None)
+        return tuple(out)
+
+    def live(self, j: dict) -> dict:
+        """The finds so far of a book that is not read to its end (search.py --live): {surname in lower case: its entry
+        as in summary.json}. A surname that has its final report is not in it: the final report always wins."""
+        d = self.dir(j)
+        key = self.report_state(d)
+        if key[1] is None:
+            return {}
+        hit = self.vcache.get(j["id"])
+        if hit and hit[0] == key:
+            return hit[1]
+        try:
+            out = {r["query"].lower(): r for r in json.loads((d / "live.json").read_text(encoding="utf-8"))["queries"]}
+            if key[0]:
+                for r in json.loads((d / "summary.json").read_text(encoding="utf-8")).get("queries", []):
+                    out.pop(r["query"].lower(), None)
+        except (OSError, ValueError, KeyError, TypeError):
+            return {}                                       # being written: the next look takes it
+        self.vcache[j["id"]] = (key, out)
+        return out
+
+    def rows_file(self, j: dict, q: str) -> Path:
+        """The lines of one surname in one book, best first: of the final report, or the ones found so far."""
+        return self.dir(j) / f"{safe_name(q)}{'.live' if q.lower() in self.live(j) else ''}.jsonl"
+
     def finds(self, j: dict) -> dict:
         """How many lines passed the thresholds: {"sure", "all", "by"} over all surnames searched in this job."""
-        f = self.dir(j) / "summary.json"
-        try:
-            mt = f.stat().st_mtime
-        except OSError:
+        state = self.report_state(self.dir(j))
+        if not any(state):
             return {"sure": 0, "all": 0, "by": {}}
         hit = self.fcache.get(j["id"])
-        key = (mt, tuple(j["queries"]), marks_rev(j["id"]))
+        key = (state, tuple(j["queries"]), marks_rev(j["id"]))
         if hit and hit[0] == key:
             return hit[1]
         try:
@@ -2327,10 +2363,12 @@ class Jobs:
         b = BOOKS.items.get(j.get("book") or "")
         act_low = {q.lower() for q in surnames()}
         by = self.finds(j)["by"]
+        part = {k: v for k, v in self.live(j).items() if k in act_low}
         f_act = {"sure": sum(v[0] for k, v in by.items() if k in act_low),
                  "all": sum(v[1] for k, v in by.items() if k in act_low)}
         x.update(kind=b["kind"] if b else "pdf" if j.get("pdf") else "folder", phase="search", path=j.get("pdf") or j["pages"],
-                 progress=self.progress(j), has_results=(self.dir(j) / "summary.json").exists(),
+                 progress=self.progress(j), has_results=bool(part) or (self.dir(j) / "summary.json").exists(),
+                 live=sum(b["above_5pct"] for v in part.values() for b in v["per_book"].values()) if part else None,
                  finds=f_act, skip=[q for q in skipped(j) if q.lower() in act_low],
                  queries=[q for q in j["queries"] if q.lower() in act_low],
                  can_clean=can_clean(j), read=bool(j.get("searched")), paused=bool(j.get("paused_by_switch")))
@@ -2342,7 +2380,13 @@ class Jobs:
     def summary(self, jid: str, active_only: bool = True) -> dict:
         j = self.jobs[jid]
         d = self.dir(j)
-        s = json.loads((d / "summary.json").read_text(encoding="utf-8"))
+        part = self.live(j)
+        try:
+            s = json.loads((d / "summary.json").read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            if not part:
+                raise
+            s = {}
         w = weights_of(bool(j.get("lang")))
         qs = []
         cur = {q.lower() for q in j["queries"]}
@@ -2351,7 +2395,7 @@ class Jobs:
         thr5 = float(s.get("threshold_5pct", w["threshold_5pct"]))
         thr2 = float(w["threshold_2pct"])
         yes_by_q = yes_marks(jid)                    # summary runs outside the lock: a copy made under it
-        for r in s.get("queries", []):
+        for r in s.get("queries", []) + list(part.values()):
             if r["query"].lower() not in cur:        # a surname taken off the list since
                 continue
             pb = list(r.get("per_book", {}).values())
@@ -2360,7 +2404,7 @@ class Jobs:
             y_imgs = yes_by_q.get(r["query"].lower())
             if y_imgs:
                 try:
-                    with (d / f"{safe_name(r['query'])}.jsonl").open(encoding="utf-8") as f:
+                    with self.rows_file(j, r["query"]).open(encoding="utf-8") as f:
                         for line in f:
                             row = json.loads(line)
                             img_k = row.get("mid") or row.get("image") or row.get("frame") or ""
@@ -2383,8 +2427,9 @@ class Jobs:
         The person's marks are not in here: rows() adds them, so a mark never makes a book be read again."""
         j = self.jobs[jid]
         d = self.dir(j)
-        safe = safe_name(q)
-        f = d / f"{safe}.jsonl"
+        f = self.rows_file(j, q)
+        live = f.name.endswith(".live.jsonl")
+        safe = safe_name(q) + ("_live" if live else "")     # the crops of the finds so far have a folder of their own
         limit = max(0, limit)
         try:
             st = f.stat()
@@ -2409,7 +2454,7 @@ class Jobs:
                         whole = False
                         break
                     r = json.loads(line)
-                    c = f"{k:03d}.jpg"
+                    c = str(r.get("crop") or "") if live else f"{k:03d}.jpg"
                     out.append((r["score"], r["frame"], r["image"], bool(origin(j, r["frame"])), r.get("text", ""),
                                 tuple(r.get("mark") or (0, 0)), r.get("form", ""), r.get("top") == "split",
                                 bool((r.get("trap") or {}).get("demoted")), f"{safe}_crops/{c}" if c in crops else "",
@@ -3007,11 +3052,11 @@ def export_all() -> Path:
             sm = JOBS.summary(j["id"], active_only=False)
         except (OSError, ValueError, KeyError, TypeError):
             continue
-        (root, pages), d, yes = page_files(j), JOBS.dir(j), yes_marks(j["id"])  # confirmed finds go in whatever their score
+        (root, pages), yes = page_files(j), yes_marks(j["id"])  # confirmed finds go in whatever their score
         for q in sm["queries"]:
             y = yes.get(q["q"].lower(), set())
             try:                                      # the lines are best first: read until the lower threshold
-                with (d / f"{safe_name(q['q'])}.jsonl").open(encoding="utf-8") as f:
+                with JOBS.rows_file(j, q["q"]).open(encoding="utf-8") as f:
                     for k, line in enumerate(f):
                         if k >= 1000:
                             break
@@ -3122,7 +3167,8 @@ MCP_TOOLS = [
      "Do this only when the person asked for it.", "inputSchema": _obj({"id": _ID}, ["id"])},
     {"name": "get_finds", "description": "The finds, best first: level (sure / maybe / weak), score, book, frame, the line as the "
      "model read it, the files of the line crop and of the whole page - open the images to verify, the reading is only "
-     "a hint - and original_url, the frame on FamilySearch or Wikimedia ('' for scans from a folder). With `id`, one book; without it, all books. Without `surname`, the counts per surname.",
+     "a hint - and original_url, the frame on FamilySearch or Wikimedia ('' for scans from a folder). With `id`, one book; without it, all books. Without `surname`, the counts per surname. "
+     "A book that is still being read gives the finds so far.",
      "inputSchema": _obj({"id": _ID, "surname": {"type": "string"}, "limit": {"type": "integer", "minimum": 1, "maximum": 200}})},
     {"name": "set_power", "description": "How much of the computer the search takes: auto (half while the person is at the "
      "computer, all when away), low, half, max, pause.",

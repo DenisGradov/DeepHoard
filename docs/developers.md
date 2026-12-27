@@ -165,7 +165,9 @@ folder), so another user of the same computer cannot use it. Tested on Windows 1
   a folder on the computer (images or PDFs; pages scanned one per frame are read whole), a Wikimedia link or a
   FamilySearch film. A downloaded book joins the search queue by itself. The queue can be dragged into another
   order, books stopped and resumed; a new surname is searched in finished books without repeating line detection.
-  The page shows the stage, the time left and has the power buttons. All finds are written to `output/finds.csv`;
+  The page shows the stage, the time left and has the power buttons. The finds show while a book is still
+  being read (`search.py --live`: `live.json`, `<surname>.live.jsonl`, `<surname>_live_crops/`, removed when the final
+  report is written). All finds are written to `output/finds.csv`;
 - **agent:** the Agent tab switches on an MCP server (HTTP, this machine only, the address carries a key). An
   agent sees the state, changes the surnames and the order, finds and adds books, removes them and reads the finds with
   their image files. The interface language (Ukrainian, English or Dutch) is changed in the settings;

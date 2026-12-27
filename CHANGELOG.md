@@ -6,6 +6,18 @@ The program shows when a new version is out and installs it only when you press 
 <!-- The program reads this file: the points under "## <version>" are shown in the update offer (the first four),
      Ukrainian first, the ones after "### English" in English. Keep each point one short line. -->
 
+## 2.7.3
+
+- Знахідки тепер видно, поки програма ще читає книгу: чекати кінця не треба.
+- Якщо зупинити книгу, уже знайдене лишається на екрані й у таблиці знахідок.
+- Слабкі збіги, як і раніше, з'являються, коли книгу прочитано до кінця.
+
+### English
+
+- Finds now show while the program is still reading the book: no need to wait for the end.
+- If you stop a book, what is already found stays on the screen and in the table of finds.
+- Weak matches appear, as before, when the book is read to the end.
+
 ## 2.7.2
 
 - Виправлено: прізвища з літерою «ї» (наприклад, Їжак) шукалися лише з «ї». Тепер програма шукає і написання з «и» та «і».

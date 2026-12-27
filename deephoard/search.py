@@ -45,14 +45,19 @@ v4 part, only for films with a FamilySearch index on disk (fs_index.by_frame(<9-
 
 Outputs in the output folder (DEEPHOARD_OUT or --out; with --tag in <out>/<tag>/): <query>.html (line crops, best
 first), <query>.jsonl (ranked pages), <query>.listB.jsonl, summary.json / summary.txt, index.html, runs/<film>.jsonl
-(per-frame results, used to resume). Results are CANDIDATES to be checked on the image, not facts.
+(per-frame results, used to resume). With --live also live.json, <query>.live.jsonl and <query>_live_crops/ while the
+film is being read: the finds so far, removed once the reports are written. Results are CANDIDATES to be checked on
+the image, not facts.
 """
 from __future__ import annotations
 
 import argparse
+import hashlib
 import html
 import json
+import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -705,7 +710,7 @@ class FastSearch:
 
 # ---------------------------------------------------------------- run over a film (resumable)
 
-def run_book(fs: FastSearch, key: str, pages_dir: Path, frames: dict, sns: list[str], name: str) -> dict:
+def run_book(fs: FastSearch, key: str, pages_dir: Path, frames: dict, sns: list[str], name: str, live: LiveFinds | None = None) -> dict:
     run_f = RUNS / f"{key}.jsonl"
     run_f.parent.mkdir(parents=True, exist_ok=True)
     done = defaultdict(set)
@@ -754,6 +759,9 @@ def run_book(fs: FastSearch, key: str, pages_dir: Path, frames: dict, sns: list[
         mode = json.loads((RUNS / f"{key}.order.json").read_text(encoding="utf-8"))["mode"]
     if recs_by:
         print(f"[{key}] FS index: {len(recs_by)} indexed frames; binding on", flush=True)
+        live = None                 # the scores of such a film are final only after the binding
+    if live and todo:
+        live.start()
     if todo:
         with ThreadPoolExecutor(max_workers=4) as ex, run_f.open("a", encoding="utf-8") as fh:
             futs = {}
@@ -782,6 +790,8 @@ def run_book(fs: FastSearch, key: str, pages_dir: Path, frames: dict, sns: list[
                     for r_ in res.values():
                         r_.pop("_li", None)
                     fh.write(json.dumps({"frame": fr, "n_lines": len(arrs), "q": res}, ensure_ascii=False) + "\n")
+                    if live:
+                        live.add(fr, res)
                 if SP.level() != "max":
                     fh.flush()
                     SP.gate(time.time() - tw)
@@ -827,6 +837,122 @@ def load_run(key: str) -> dict[str, dict]:
 
 # ---------------------------------------------------------------- reports
 
+def frame_rows(b: dict, fr: str, d: dict) -> list[dict]:
+    """The report rows of one surname on one frame: its first find, then the other finds of the frame as rows of their own."""
+    out = [{"book": b["key"], "book_name": b["name"], "frame": fr, **{k: v for k, v in d.items() if k != "more"}}]
+    for n, e in enumerate(d.get("more") or [], 2):
+        out.append({"book": b["key"], "book_name": b["name"], "frame": fr, **e, "nth": n,
+                    "mid": f"{e['image']}#{e['bbox'][0]},{e['bbox'][1]}"})
+    for r in out:
+        r["score_v3"] = r["score"]
+        r["score"] = r.get("score_v4", r["score"])
+    return out
+
+
+def save_crop(page: Path, r: dict, to: Path) -> None:
+    """The line of a find with a little of the page around it, the place of the surname in a red box."""
+    im = Image.open(page).convert("RGB")
+    x0, y0, x1, y1 = r["bbox"]
+    h = y1 - y0
+    box = (max(0, x0 - 60), max(0, y0 - int(0.8 * h)), min(im.width, x1 + 60), min(im.height, y1 + int(0.8 * h)))
+    c = im.crop(box)
+    d = ImageDraw.Draw(c)
+    sx0, sx1 = sorted(r["span_x"])
+    d.rectangle((sx0 - box[0], y0 - box[1] - 4, sx1 - box[0], y1 - box[1] + 4), outline=(220, 40, 40), width=2)
+    c.save(to, quality=85)
+
+
+class LiveFinds:
+    """The finds of a film while it is still being read (--live), for the program's page: only lines above the 5 %
+    threshold, with the scores the final report will give them. Files of their own, so a report of an earlier run stays
+    whole: live.json (as summary.json), <query>.live.jsonl, <query>_live_crops/. They stay after a stop and are removed
+    when the final reports are written. Trouble here (a full disk, a file held by another program) never stops the search."""
+    EVERY = 15.0        # seconds between two writes, at least; written only when there is something new
+
+    def __init__(self, book: dict, sns: dict[str, str], thr: dict[str, float], thr5: float, thr2: float, top: int):
+        self.b, self.sns, self.thr, self.thr5, self.thr2, self.top = book, sns, thr, thr5, thr2, top
+        self.rows: dict[str, list[dict]] = {}
+        self.frames: dict[str, int] = {}
+        self.new: set[str] = set()
+        self.at = 0.0
+        self.told = False
+
+    def start(self) -> None:
+        """The surnames without a final report yet; what an interrupted run found of them comes first."""
+        try:
+            told = {r["query"] for r in json.loads((OUT / "summary.json").read_text(encoding="utf-8"))["queries"]}
+        except (OSError, ValueError, KeyError, TypeError):
+            told = set()
+        self.rows = {q: [] for q in self.sns if q not in told}
+        self.frames = dict.fromkeys(self.rows, 0)
+        for fr, res in load_run(self.b["key"]).items():
+            self.take(fr, res)
+        self.write()
+
+    def take(self, fr: str, res: dict) -> None:
+        for q in self.rows:
+            d = res.get(self.sns[q])
+            if d:
+                self.frames[q] += 1
+                good = [r for r in frame_rows(self.b, fr, d) if r["score"] >= self.thr[q]]
+                if good:
+                    self.rows[q] += good
+                    self.new.add(q)
+
+    def add(self, fr: str, res: dict) -> None:
+        self.take(fr, res)
+        if self.new and time.time() - self.at >= self.EVERY:
+            self.write()
+
+    def write(self) -> None:
+        if not self.new:
+            return
+        self.at = time.time()
+        try:
+            for q in sorted(self.new):
+                self.write_rows(q)
+            js = {"threshold_5pct": self.thr5, "queries": [
+                {"query": q, "per_book": {self.b["key"]: {"frames": self.frames[q], "above_5pct": len(rows),
+                                                          "above_2pct": sum(r["score"] >= self.thr2 for r in rows)}}}
+                for q, rows in self.rows.items()]}
+            self.put(OUT / "live.json", json.dumps(js, ensure_ascii=False))
+            self.new.clear()
+        except Exception as e:  # noqa: BLE001  (only a view of the run: tried again with the next find)
+            if not self.told:
+                print(f"finds so far not written: {type(e).__name__}: {e}", flush=True)
+            self.told = True
+
+    def write_rows(self, q: str) -> None:
+        rows, safe = self.rows[q], safe_name(q)
+        rows.sort(key=lambda r: -r["score"])
+        cdir = OUT / f"{safe}_live_crops"
+        cdir.mkdir(parents=True, exist_ok=True)
+        for r in rows[:self.top]:
+            if "crop" not in r:             # named by its place, not by its rank: the rank changes with every new find
+                p = cdir / (hashlib.sha1(f"{r['image']}|{r['bbox']}|{r['span_x']}".encode()).hexdigest()[:16] + ".jpg")
+                if not p.exists():
+                    save_crop(self.b["pages_dir"] / r["image"], r, p)
+                r["crop"] = p.name
+        self.put(OUT / f"{safe}.live.jsonl", "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows))
+
+    @staticmethod
+    def put(p: Path, text: str) -> None:
+        tmp = p.with_name(p.name + ".tmp")
+        tmp.write_text(text, encoding="utf-8")
+        os.replace(tmp, p)
+
+    @staticmethod
+    def clear() -> None:
+        """The final reports are there: the finds so far go."""
+        for p in [OUT / "live.json", *OUT.glob("*.live.jsonl")]:
+            try:
+                p.unlink(missing_ok=True)
+            except OSError:
+                pass                        # held by another program; the final report wins over it anyway
+        for p in OUT.glob("*_live_crops"):
+            shutil.rmtree(p, ignore_errors=True)
+
+
 def write_query(q: str, sn: str, books: list[dict], runs: dict, thr5: float, thr2: float, top: int, keep: int,
                 profile: dict | None = None, forms: list | None = None, suggest_n: int = 100) -> dict:
     if profile and profile.get("threshold") is not None:
@@ -835,14 +961,7 @@ def write_query(q: str, sn: str, books: list[dict], runs: dict, thr5: float, thr
     for b in books:
         for fr, d in runs[b["key"]].items():
             if sn in d:
-                first = {k: v for k, v in d[sn].items() if k != "more"}
-                rows.append({"book": b["key"], "book_name": b["name"], "frame": fr, **first})
-                for n, e in enumerate(d[sn].get("more") or [], 2):  # the other finds of the frame: rows of their own
-                    rows.append({"book": b["key"], "book_name": b["name"], "frame": fr, **e, "nth": n,
-                                 "mid": f"{e['image']}#{e['bbox'][0]},{e['bbox'][1]}"})
-    for r in rows:
-        r["score_v3"] = r["score"]
-        r["score"] = r.get("score_v4", r["score"])
+                rows += frame_rows(b, fr, d[sn])
     rows.sort(key=lambda r: -r["score"])
     for i, r in enumerate(rows, 1):
         r["rank"] = i
@@ -863,15 +982,7 @@ def write_query(q: str, sn: str, books: list[dict], runs: dict, thr5: float, thr
     cards = []
     for k, r in enumerate(rows[:top]):
         p = pdirs[r["book"]] / r["image"]
-        im = Image.open(p).convert("RGB")
-        x0, y0, x1, y1 = r["bbox"]
-        h = y1 - y0
-        box = (max(0, x0 - 60), max(0, y0 - int(0.8 * h)), min(im.width, x1 + 60), min(im.height, y1 + int(0.8 * h)))
-        c = im.crop(box)
-        d = ImageDraw.Draw(c)
-        sx0, sx1 = sorted(r["span_x"])
-        d.rectangle((sx0 - box[0], y0 - box[1] - 4, sx1 - box[0], y1 - box[1] + 4), outline=(220, 40, 40), width=2)
-        c.save(cdir / f"{k:03d}.jpg", quality=85)
+        save_crop(p, r, cdir / f"{k:03d}.jpg")
         r["crop"] = str(cdir / f"{k:03d}.jpg")
         t, (m0, m1) = r["text"], r["mark"]
         marked = html.escape(t[:m0]) + "<mark>" + html.escape(t[m0:m1]) + "</mark>" + html.escape(t[m1:])
@@ -963,6 +1074,7 @@ def main():
     ap.add_argument("--keep", type=int, default=2000, help="ranked pages kept per query jsonl")
     ap.add_argument("--max-frac", type=float, default=0.45, help="largest share of GPU memory this process may take")
     ap.add_argument("--report-only", action="store_true")
+    ap.add_argument("--live", action="store_true", help="with --pages: keep the finds so far in live.json while the film is being read")
     ap.add_argument("--new-forms", action="store_true", help="add the extended forms page-wide (lite set: other gender, more cases, "
                     "-енко; measured: more finds on one test film, but -10 points at 2 %% false alarms on another, so off by default)")
     ap.add_argument("--no-new-forms", action="store_true", help=argparse.SUPPRESS)
@@ -1079,15 +1191,20 @@ def main():
                         bind=not a.no_bind, alt_margin=a.alt_margin, order=a.order, alt_gen=a.alt_gen,
                         lang=lang, post_root=post_root, more=not a.no_more)
         fs.scan_index = scan_index
+        own = {sn: pr["threshold"] for sn, pr in profiles.items() if pr.get("threshold") is not None}
+        thr = {q: float(own.get(sn, thr5)) for q, sn in sns.items()}
         for b in books:
             fs.post_dir = b.get("post_dir")
             frames = frames_from_boxes(b["boxes"])
-            timings.append(run_book(fs, b["key"], b["pages_dir"], frames, sorted(set(sns.values())), b["name"]))
+            timings.append(run_book(fs, b["key"], b["pages_dir"], frames, sorted(set(sns.values())), b["name"],
+                                    LiveFinds(b, sns, thr, thr5, thr2, a.top) if a.live and a.pages else None))
     runs = {b["key"]: load_run(b["key"]) for b in books}
     results = [write_query(q, sn, books, runs, thr5, thr2, a.top, a.keep, profiles.get(sn),
                            V.forms_for(sn, profiles.get(sn, {}).get("variants", []), a.new_forms and not a.no_new_forms), a.suggest_top)
                for q, sn in sns.items()]
     write_summary(results, books, thr5, timings)
+    if a.live:
+        LiveFinds.clear()
     for r in results:
         n5 = sum(v["above_5pct"] for v in r["per_book"].values())
         print(f"query {r['query']}: above 5 % threshold {n5} frames -> {r['html']}", flush=True)

@@ -428,6 +428,7 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     <div class="head" style="margin-top:8px"><h1 id="fiTitle"></h1><span class="hint" tabindex="0">?<span class="tip" data-t="fi_note"></span></span></div>
     <div class="tabs" id="fiTabs"></div>
     <div class="fi-bar"><div class="seg" id="fiFilt"></div><label class="small muted" style="display:inline-flex;gap:8px;align-items:center;cursor:pointer"><input type="checkbox" id="fiAll" style="width:18px;height:18px"> <span data-t="fi_all"></span></label></div>
+    <div id="fiLive" role="status"></div>
     <div id="fiCards"></div>
   </section>
 
@@ -830,7 +831,15 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     r_3: ['Читаємо почерк', 'Reading the handwriting', 'Handschrift lezen'],
     r_wait: ['чекає', 'waiting', 'wacht'],
     r_ready: ['готово', 'done', 'klaar'],
-    r_note: ['Знахідки з\'являться, коли книга дійде до кінця. Вікно не закривайте: закрите вікно зупиняє пошук.', 'Finds appear when the book is finished. Keep the window open: closing it stops the search.', 'De vondsten verschijnen zodra het boek klaar is. Houd het venster open: sluiten stopt het zoeken.'],
+    r_note: ['Знахідки з\'являються, поки програма читає почерк. Вікно не закривайте: закрите вікно зупиняє пошук.', 'Finds appear while the program reads the handwriting. Keep the window open: closing it stops the search.', 'De vondsten verschijnen terwijl het programma het handschrift leest. Houd het venster open: sluiten stopt het zoeken.'],
+    r_live: ['Уже є знахідки: упевнено - {0}, можливо - {1}', 'Finds so far: sure - {0}, maybe - {1}', 'Vondsten tot nu toe: zeker - {0}, mogelijk - {1}'],
+    r_live_b: ['Переглянути знахідки', 'View the finds', 'Vondsten bekijken'],
+    fi_part: ['Книгу «{0}» прочитано не до кінця: сторінок {1} з {2}. Слабкі збіги з\'являться, коли її буде прочитано.', 'The book "{0}" is not read to the end yet: pages {1} of {2}. Weak matches appear when it is finished.', 'Het boek "{0}" is nog niet helemaal gelezen: pagina\'s {1} van {2}. Zwakke overeenkomsten verschijnen zodra het klaar is.'],
+    fi_part2: ['У книзі «{0}» ще шукаємо нові прізвища.', 'Still looking for the new surnames in the book "{0}".', 'In het boek "{0}" worden de nieuwe achternamen nog gezocht.'],
+    fi_new: ['Список знахідок оновився.', 'The list of finds has changed.', 'De lijst met vondsten is bijgewerkt.'],
+    fi_new_b: ['Оновити список', 'Refresh the list', 'Lijst vernieuwen'],
+    fi_part_h: ['Поки нічого не знайдено', 'Nothing found so far', 'Nog niets gevonden'],
+    fi_part_t: ['Пошук у книзі ще не закінчено.', 'The search of the book is not finished yet.', 'Het zoeken in het boek is nog niet klaar.'],
     e_search: ['Пошук зупинився через помилку. Натисніть «Спробувати ще раз»: він продовжить з того ж місця. Якщо не допоможе, ', 'The search stopped with an error. Press Try again: it goes on from the same place. If that does not help, ', 'Het zoeken is gestopt door een fout. Klik op Opnieuw proberen: het gaat verder waar het gebleven was. Helpt dat niet, '],
     e_write: ['напишіть автору', 'write to the author', 'schrijf dan de auteur'],
     del_h: ['Видалити книгу зі списку?', 'Remove the book from the list?', 'Het boek uit de lijst verwijderen?'],
@@ -1387,6 +1396,7 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
       '<div><h2 style="margin-bottom:12px">' + esc(j.name) + '</h2>' + etaHtml(p.eta_s, again || stop || paused || p.stage === 'pdf') +
       (again ? '<p>' + T('r_again') + '</p>' : (j.kind === 'wiki' || j.kind === 'fs' ? stage(T('r_0'), 1, 1, false) : '') + (p.pdf_total !== undefined ? stage(T('r_pdf'), p.pdf_done, p.pdf_total || (p.stage === 'pdf' ? 1 : 0), p.stage === 'pdf') : '') +
       stage(T('r_1'), p.cut, N, act === 'cut') + stage(T('r_2'), p.seg, N, act === 'seg') + stage(T('r_3'), p.read, N, act === 'read')) +
+      (j.has_results ? '<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:14px"><span class="num">' + T('r_live', nf.format(j.finds.sure), nf.format(Math.max(0, j.finds.all - j.finds.sure))) + '</span><button class="btn sm' + (j.finds.all ? ' primary' : '') + '" data-a="open" data-id="' + j.id + '">' + T('r_live_b') + '</button></div>' : '') +
       '</div></div>' +
       '<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:18px"><div class="seg" data-pow>' + powHtml() + '</div><span class="hint" tabindex="0">?<span class="tip">' + esc(powText()) + '<br><br>' + esc(T('r_note')) + '</span></span><span class="sp"></span>' +
       '<button class="btn ghost" data-a="book" data-id="' + j.id + '">' + T('a_book_s') + '</button><button class="btn" data-a="stop" data-id="' + j.id + '"' + (stop ? ' disabled' : '') + '>' + T('a_stop') + '</button></div></div>';
@@ -1705,16 +1715,44 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
   };
 
   // ------------------------------------------------------------ finds
+  // books of the open list that are not read to the end (x.live: their finds so far, null when the report is final)
+  function fiParts() { return S.queue.filter(function (x) { return x.live != null && (!RES.sum.id || x.id === RES.sum.id); }); }
+  function fiSig() { return fiParts().map(function (x) { return x.id + ':' + x.live; }).join(); }
+  // called with every new state: new finds are offered, never put under the person's hands; a book that is finished has
+  // other files, so its list is read again at once, unless a note is being typed
+  function liveFinds() {
+    if (VIEW !== 'finds' || !RES) return;
+    var parts = fiParts(), sig = fiSig(), changed = sig !== RES.sig;
+    var over = changed && RES.ids.some(function (i) { return !parts.some(function (x) { return x.id === i; }); });
+    var el = document.activeElement;
+    if (over && !(el && el.matches('[data-note]'))) { put('fiLive', ''); return refreshFinds(); }
+    put('fiLive', parts.length || changed ? '<div class="warn">' + parts.map(function (x) {
+      return '<div>' + esc(x.progress.read >= x.progress.total ? T('fi_part2', x.name) : T('fi_part', x.name, nf.format(x.progress.read), nf.format(x.progress.total))) + '</div>';
+    }).join('') + (changed ? '<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:8px"><b>' + T('fi_new') + '</b><button class="btn sm primary" id="fiNew">' + T('fi_new_b') + '</button></div>' : '') + '</div>' : '');
+  }
+  function refreshFinds() {
+    var old = RES, sc = $('scroll'), top = sc.scrollTop;
+    old.sig = fiSig(); old.ids = fiParts().map(function (x) { return x.id; });
+    api(old.sum.id ? '/api/results?job=' + old.sum.id : '/api/finds').then(function (d) {
+      if (RES !== old || VIEW !== 'finds') return;
+      RES = { sum: d, q: null, rows: [], sig: old.sig, ids: old.ids };
+      var has = d.queries.some(function (x) { return x.q === old.q; });
+      showQuery(has ? old.q : d.queries.length ? d.queries[0].q : null, function () { sc.scrollTop = top; });
+      liveFinds();
+    }).catch(function () { old.sig = null; });               // the next state tries again or offers the button
+  }
+  $('fiLive').onclick = function (e) { if (e.target.closest('#fiNew')) refreshFinds(); };
   function openFinds(id, q) {
     api(id ? '/api/results?job=' + id : '/api/finds').then(function (d) {
       RES = { sum: d, q: null, rows: [] };
+      RES.sig = fiSig(); RES.ids = fiParts().map(function (x) { return x.id; });
       $('fiTitle').textContent = id ? d.name : T('fi_all_h'); $('fiAll').checked = false;
-      show('finds');
+      show('finds'); liveFinds();
       var first = d.queries.slice().sort(function (a, b) { return b.n2 - a.n2 || b.n5 - a.n5; })[0];
       showQuery(q || (first ? first.q : null));
     }).catch(function (e) { ask(T('fi_err'), e.message, T('ok')); });
   }
-  function showQuery(q) {
+  function showQuery(q, then) {
     RES.q = q;
     if (!RES.sum.id) $('fiTitle').textContent = T('fi_all_h');
     $('fiTabs').innerHTML = RES.sum.queries.map(function (x) {
@@ -1725,7 +1763,7 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     cards();
     if (q) api((RES.sum.id ? '/api/results?job=' + RES.sum.id + '&q=' : '/api/finds?q=') + encodeURIComponent(q)).then(function (d) {
       if (my !== FI_REQ) return;
-      RES.rows = d.rows; RES.loading = false; cards();
+      RES.rows = d.rows; RES.loading = false; cards(); if (then) then();
     }).catch(function (e) {
       if (my !== FI_REQ) return;
       RES.loading = false; RES.err = e.message; cards();
@@ -1768,7 +1806,7 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
         (r.crop ? '<img loading="lazy" alt="" src="/img/' + job + '/crop/' + r.crop.split('/').map(encodeURIComponent).join('/') + '">' : '') +
         '<div class="tx">' + esc(t.slice(0, m[0])) + '<mark>' + esc(t.slice(m[0], m[1])) + '</mark>' + esc(t.slice(m[1])) + '</div>' +
         '<div class="note-row"><input class="note-in" data-note="1" maxlength="300" placeholder="' + esc(T('mk_note_ph')) + '" value="' + esc(r.note || '') + '"></div></div>';
-    }).join('') || '<div class="empty"><h2>' + T('fi_none_h') + '</h2><p class="lead">' + T('fi_none') + (RES.rows.length ? T('fi_weak') : '') + '</p></div>';
+    }).join('') || (fiParts().length ? '<div class="empty"><h2>' + T('fi_part_h') + '</h2><p class="lead">' + T('fi_part_t') + '</p></div>' : '') || '<div class="empty"><h2>' + T('fi_none_h') + '</h2><p class="lead">' + T('fi_none') + (RES.rows.length ? T('fi_weak') : '') + '</p></div>';
   }
   $('fiFilt').onclick = function (e) { var b = e.target.closest('[data-ff]'); if (b) { FI_FILT = b.dataset.ff; cards(); } };
   $('fiTabs').onclick = function (e) { var b = e.target.closest('button'); if (b) showQuery(b.dataset.q); };
@@ -2060,7 +2098,7 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
       S = d; lost = 0;
       if (S.install.notice && !$('dAsk').open) { api('/api/install/seen', {}); ask(T('dev_arc_fail_h'), T('dev_arc_fail'), T('ok')); }
       if (!UPD) $('off').hidden = true;
-      render();
+      render(); liveFinds();
     }).catch(function () {
       if (UPD && Date.now() - UPD < 120000) return;                                   // it is restarting
       if (++lost >= 3 && !off) { UPD = 0; $('offH').textContent = T('off_h'); $('offT').textContent = T('off_lost'); $('off').hidden = false; }

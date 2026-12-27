@@ -180,7 +180,8 @@ NVIDIA card has less than 4 GB of memory, or a 4 GB card runs out of it, the pro
    Latin books have [a tab of their own](#polish-and-latin-records).
 2. Press "Add books" and choose the source: a folder on the computer, a Wikimedia Commons link or a FamilySearch film.
 3. Wait: the program shows the stage and the time left. You can pause it or lower the load.
-4. Open "Finds" and check every one of them on the image.
+4. Open "Finds" and check every one of them on the image. They appear while the handwriting is being read, there is no
+   need to wait for the end of the book.
 5. The "⋯" button in the line of a book: which surnames it is searched for, when it was read, deleting its scans.
 
 About FamilySearch: its terms forbid automated downloading. The program warns about the risk for the account and
