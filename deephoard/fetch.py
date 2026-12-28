@@ -9,7 +9,8 @@ Retry-After) is obeyed. No ways around their limits.
 FamilySearch: the person signs in themselves in a browser window that the program opens with its own profile; the
 program never sees the password, it reads the session cookies of that window (Chrome DevTools protocol on a local
 port) and then asks for the frames one by one with pauses. FamilySearch's terms do not allow automated downloading:
-the page says so before the first download, and the download stops at the first refusal (401 / 403 / 429).
+the page says so before the first download. Closed frames (401 / 403 while the session still works) are skipped; the
+download stops at a 429, when the session has expired and when the film is closed whole.
 """
 from __future__ import annotations
 
