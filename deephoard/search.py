@@ -673,10 +673,11 @@ class FastSearch:
             tj = self.greedy(rj)
             hj = self.greedy(rj, t1=b_)
             x0 = mi["bbox"][0] - 8 + a_ * 8 * mi["sx"]
+            x1 = mj["bbox"][0] - 8 + (b_ + 1) * 8 * mj["sx"]       # where the rest of the word ends on the next line
             bb = [min(mi["bbox"][0], mj["bbox"][0]), mi["bbox"][1], max(mi["bbox"][2], mj["bbox"][2]), mj["bbox"][3]]
             return {"form": f"{fs[:k]}-|{fs[k:]}", "image": mi["image"], "bbox": bb, "span_x": [round(x0), mi["bbox"][2]],
                     "text": ti + " | " + tj, "mark": [len(text_pre), len(ti) + 3 + len(hj)],
-                    "split": {"bbox_i": mi["bbox"], "bbox_j": mj["bbox"], "k": k}}
+                    "split": {"bbox_i": mi["bbox"], "bbox_j": mj["bbox"], "k": k, "x_end": round(x1)}}
         res = {}
         for sn, (v, li, ta, tb, f, v2) in spans.items():
             kind = top[sn][0]
@@ -905,6 +906,22 @@ def frame_rows(b: dict, fr: str, d: dict) -> list[dict]:
     return out
 
 
+def find_boxes(r: dict) -> list[tuple]:
+    """Where the surname is written, in pixels of the page image: one box, or two for a word carried over to the next
+    line (its beginning at the end of one line, the rest at the start of the next)."""
+    x0, y0, x1, y1 = r["bbox"]
+    sx0, sx1 = sorted(r["span_x"])
+    sp = r.get("split")
+    if not sp:
+        return [(sx0, y0 - 4, sx1, y1 + 4)]
+    (_, iy0, _, iy1), (jx0, jy0, jx1, jy1) = sp["bbox_i"], sp["bbox_j"]
+    end = sp.get("x_end")
+    if end is None:                     # a result of an older version: about where the marked letters of that line end
+        head, _, rest = r["text"].partition(" | ")
+        end = jx0 + (jx1 - jx0) * (r["mark"][1] - len(head) - 3) / max(1, len(rest))
+    return [(sx0, iy0 - 4, sx1, iy1 + 4), (jx0, jy0 - 4, min(jx1, max(jx0 + 20, round(end))), jy1 + 4)]
+
+
 def save_crop(page: Path, r: dict, to: Path) -> None:
     """The line of a find with a little of the page around it, the place of the surname in a red box."""
     im = Image.open(page).convert("RGB")
@@ -913,8 +930,8 @@ def save_crop(page: Path, r: dict, to: Path) -> None:
     box = (max(0, x0 - 60), max(0, y0 - int(0.8 * h)), min(im.width, x1 + 60), min(im.height, y1 + int(0.8 * h)))
     c = im.crop(box)
     d = ImageDraw.Draw(c)
-    sx0, sx1 = sorted(r["span_x"])
-    d.rectangle((sx0 - box[0], y0 - box[1] - 4, sx1 - box[0], y1 - box[1] + 4), outline=(220, 40, 40), width=2)
+    for bx0, by0, bx1, by1 in find_boxes(r):
+        d.rectangle((bx0 - box[0], by0 - box[1], bx1 - box[0], by1 - box[1]), outline=(220, 40, 40), width=2)
     c.save(to, quality=85)
 
 
