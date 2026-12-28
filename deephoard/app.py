@@ -2759,6 +2759,7 @@ class Books:
                             # meanwhile); 20 refused frames before any open one: the film is closed whole.
                             run += 1
                             if not opened and run >= 20:
+                                b["closed"] = []           # not "skipped frames": the error speaks of the whole film
                                 raise F.LoggedOut(closed_film)
                             if not self.cookie:
                                 raise
@@ -2768,9 +2769,10 @@ class Books:
                         b["done"] = i + 1
                         F.fs_pause(stopped)
                     b["done"] = i + 1
-                if run:                                    # the film ends in refused frames: closed, or expired meanwhile?
+                if run and run % 10 != 1:                  # the film ends in refused frames: closed, or expired meanwhile?
                     F.fs_probe(self.cookie)
                 if b["closed"] and len(b["closed"]) == len(b["frames"]):
+                    b["closed"] = []
                     raise F.LoggedOut(closed_film)
             else:
                 for i, f in enumerate(b["files"]):
