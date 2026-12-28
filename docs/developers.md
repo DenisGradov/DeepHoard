@@ -30,6 +30,8 @@ Search in Polish and Latin records (`--lang pl`): [languages.md](languages.md).
    is not a find) and kept as a find of its own: `more` in the run file, rows with `nth` and `mid` in
    `<surname>.jsonl`. A surname split over a line end can be one more find too. On a frame with four or more such
    lines and no find at the 2 % threshold they are left out: chance likenesses on a badly read page look like that.
+   One kind stays (`thin_more`): a place on the line of the first find, at the 5 % threshold as the first find is,
+   that the small reader reads within 1.0 of it. That is a short surname written in both columns of one line box.
    Check: `tools/check_same_line.py`. `--no-more` switches all of this off. Russian books only.
 6. **(v4) Record binding.** For films whose FamilySearch index is available on disk, the index records of each
    frame are bound to bands of lines: anchors are the stems of the given names, patronymics and surnames of the

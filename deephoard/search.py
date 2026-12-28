@@ -30,7 +30,9 @@ How a page (= film frame, both half-pages) is scored for a surname (v3 part):
      a find) and kept in the frame's result as "more"; in <query>.jsonl each is a row of its own with
      "nth" (2, 3, ...) and "mid", the key of its mark. The first find of a frame is scored exactly as before.
      A surname split over a line end can be one more find too. On a frame with MORE_MANY or more such lines and no find
-     at the 2 % threshold the other finds are left out: chance likenesses on a badly read page look like that.
+     at the 2 % threshold the other finds are left out: chance likenesses on a badly read page look like that. One kind
+     stays: a place on the line of the first find, at the 5 % threshold as the first find is, that the small reader
+     reads within MORE_TWIN of it (a short surname in both columns of one line box).
                                                                                                     --no-more
 v4 part, only for films with a FamilySearch index on disk (fs_index.by_frame(<9-digit film number>)):
   * every frame's index records are bound to bands of lines (bind_core.py; reading order per film 'spread' or
@@ -92,6 +94,8 @@ MORE_CTC = -12.0  # the small reader's score a place needs to be looked at as on
 MORE_MANY = 4     # this many such lines on one frame and not one find at the 2 % threshold: chance likenesses on a badly
                   # read page, the other finds are left out. With such a find the word is on the page (a village every
                   # record repeats), and all its places are shown
+MORE_TWIN = 1.0   # ... except a place further along the line of the first find that the small reader reads this close to
+                  # it: one line box over two columns, the surname in both. A short surname has no find at the 2 % threshold
 XPU_COLS = 256  # Intel Arc: the width of a CTC-reader chunk is rounded up to this, and a chunk is filled up to crnn_batch
 #                 lines. The added columns and lines are masked: the output stays the same, to the last bit
 NOTE = ("These are candidates to check on the image, not established facts. The model gets surnames wrong: on three "
@@ -726,8 +730,7 @@ class FastSearch:
                     if trap:
                         e["trap"] = trap
                     r["more"].append(e)
-                if many.get(sn, 0) >= MORE_MANY and max(e["score"] for e in [r, *r["more"]]) < self.thr2:
-                    r["more"] = []
+                r["more"] = thin_more(r, many.get(sn, 0), self.thr5, self.thr2)
             res[sn] = r
         self.T["crnn"] += t1 - t0
         self.T["keyword"] += t2 - t1
@@ -870,6 +873,20 @@ def load_run(key: str) -> dict[str, dict]:
 
 
 # ---------------------------------------------------------------- reports
+
+def thin_more(r: dict, n_lines: int, thr5: float, thr2: float) -> list[dict]:
+    """The other finds of a frame that are kept. r: the first find with its "more"; n_lines: how many other lines have a
+    place at MORE_CTC or better. MORE_MANY such lines and no find at the 2 % threshold look like chance likenesses on a
+    badly read page: only a twin of the first find is kept then, a place on the same line box that is a find at the 5 %
+    threshold itself, as the first find is, and that the small reader reads within MORE_TWIN of it."""
+    more = r["more"]
+    if n_lines < MORE_MANY or max(e["score"] for e in [r, *more]) >= thr2:
+        return more
+    if r["score"] < thr5:
+        return []
+    return [e for e in more if e["image"] == r["image"] and e["bbox"] == r["bbox"] and e["score"] >= thr5
+            and e["crnn"] >= r["crnn"] - MORE_TWIN]
+
 
 def frame_rows(b: dict, fr: str, d: dict) -> list[dict]:
     """The report rows of one surname on one frame: its first find, then the other finds of the frame as rows of their own."""

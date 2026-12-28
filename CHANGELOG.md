@@ -6,6 +6,18 @@ The program shows when a new version is out and installs it only when you press 
 <!-- The program reads this file: the points under "## <version>" are shown in the update offer (the first four),
      Ukrainian first, the ones after "### English" in English. Keep each point one short line. -->
 
+## 2.7.6
+
+- Виправлено: коротке прізвище (3-4 літери), яке стоїть двічі в одному рядку, показувалося лише раз. Тепер видно обидва місця.
+- Це працює, коли найкращий збіг на сторінці стоїть у тому самому рядку. Повтор в іншому рядку програма ще може не показати.
+- Прочитані книги самі не перечитуються: щоб побачити нові знахідки, додайте книгу ще раз.
+
+### English
+
+- Fixed: a short surname (3-4 letters) that stands twice on one line was shown only once. Both places are shown now.
+- This works when the best match on the page is on that same line. A repeat on another line may still be left out.
+- Books already read are not read again by themselves: to see the new finds, add the book once more.
+
 ## 2.7.5
 
 - У таблиці знахідок тепер є ваші нотатки й позначки («підтверджено» або «хибне»), поруч із книгою, прізвищем і сторінкою.

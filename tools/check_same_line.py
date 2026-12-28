@@ -62,4 +62,22 @@ ids = [r.get("mid", "p.jpg") for r in rows]
 ok = len(set(ids)) == len(ids) and ids[3] == "p.jpg#10,100"      # the first find of another line keeps the key of version 2.6
 bad += not ok
 print(f"{'ok ' if ok else 'BAD'} every find has a mark of its own")
+# many likenesses on the frame and no sure find: only a twin on the line of the first find stays
+T5, T2 = 0.28, 1.49
+first = {"image": "p.jpg", "bbox": [10, 0, 1590, 60], "score": 1.3, "crnn": -3.1}
+twin = {**first, "score": 1.2, "crnn": -3.4}
+other, far, weak = {**twin, "bbox": [10, 100, 1590, 160]}, {**twin, "crnn": -4.2}, {**twin, "score": 0.2}
+THIN = {
+    "a twin on the line of the first find stays": (first, [twin, other, far, weak], [twin]),
+    "a weak first find keeps nothing": ({**first, "score": 0.2}, [twin], []),
+}
+for name, (one, more, want) in THIN.items():
+    got = S.thin_more({**one, "more": more}, 5, T5, T2)
+    bad += got != want
+    print(f"{'ok ' if got == want else 'BAD'} {name}")
+few = S.thin_more({**first, "more": [{**twin, "score": -2.0}]}, 3, T5, T2)
+sure = S.thin_more({**first, "more": [{**twin, "score": 1.6, "bbox": [10, 100, 1590, 160]}, {**twin, "score": -2.0}]}, 9, T5, T2)
+ok = len(few) == 1 and len(sure) == 2
+bad += not ok
+print(f"{'ok ' if ok else 'BAD'} few such lines, or a sure find on the frame: all the finds stay, as before")
 sys.exit(1 if bad else 0)
