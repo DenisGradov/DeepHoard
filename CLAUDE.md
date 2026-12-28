@@ -17,6 +17,10 @@ non-programmers. Full developer docs: [docs/developers.md](docs/developers.md).
 - `<out>/app/marks.json`: the person's verdict on a find (`yes` / `no`) and a note, key `job|surname|page image`;
   one more find of the same surname on the same page has the key `job|surname|page image#x,y`, and a further one on the same line `page image#x,y,place` (`mid` in the rows).
   (`set_mark`). A confirmed find counts as sure everywhere (page, table of finds, agents); a deleted book drops its marks.
+  Agents read marks in `get_finds` (`image`, `mark`, `note`) and set them with the MCP tool `set_mark` (only for a line
+  that exists). Marks rewrite `finds.csv` a minute after the last one, at most two minutes after the first
+  (`export_soon`), and at start when they are newer than the table (`export_if_stale`). Only `yes` / `no`:
+  "unreadable" or "entered in the tree" go in the note.
 
 ## Surnames: how the pieces fit
 

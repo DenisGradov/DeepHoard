@@ -542,7 +542,7 @@ While it runs, every tool call is printed in the terminal as one line. Ctrl+C st
 
 {tools}
 
-Usual order of work: `set_surnames`; choose books (`list_folder`, `find_wikimedia`, `list_wikimedia`, `check_familysearch`) and add them (`add_folder`, `add_wikimedia`, `add_familysearch`); order them with `move`; watch `status`; read `get_finds` and open the images it names.
+Usual order of work: `set_surnames`; choose books (`list_folder`, `find_wikimedia`, `list_wikimedia`, `check_familysearch`) and add them (`add_folder`, `add_wikimedia`, `add_familysearch`); order them with `move`; watch `status`; read `get_finds`, open the images it names and record what you saw with `set_mark`.
 
 ## Rules for an agent
 

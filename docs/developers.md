@@ -172,8 +172,9 @@ folder), so another user of the same computer cannot use it. Tested on Windows 1
   being read (`search.py --live`: `live.json`, `<surname>.live.jsonl`, `<surname>_live_crops/`, removed when the final
   report is written). All finds are written to `output/finds.csv`, with the marks and notes;
 - **agent:** the Agent tab switches on an MCP server (HTTP, this machine only, the address carries a key). An
-  agent sees the state, changes the surnames and the order, finds and adds books, removes them and reads the finds with
-  their image files. The interface language (Ukrainian, English or Dutch) is changed in the settings;
+  agent sees the state, changes the surnames and the order, finds and adds books, removes them, reads the finds with
+  their image files and marks a checked find as confirmed or false, with a note (`set_mark`).
+  The interface language (Ukrainian, English or Dutch) is changed in the settings;
 - **finds:** per surname, the ranked line crops with the place marked, and a link to the half-page image.
 
 Everything a search writes is in `output/jobs/<id>/` (panels, line boxes, runs, reports, `log.txt`); the scans are
