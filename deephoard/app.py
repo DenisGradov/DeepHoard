@@ -1777,23 +1777,9 @@ def marks_rev(jid: str) -> int:
     return _MARKS_REV.get(jid, 0)
 
 
-_YES: dict[str, dict[str, set[str]]] | None = None   # confirmed finds: job -> surname -> page images; None = make again
-
-
 def yes_marks(jid: str) -> dict[str, set[str]]:
-    """The confirmed finds of one book, by surname in lower case: one pass over all marks after a change, not one per
-    book. A copy: the caller may use it outside the lock."""
-    global _YES
-    with LOCK:
-        if _YES is None:
-            idx: dict[str, dict[str, set[str]]] = {}
-            for k, v in load_marks().items():
-                if isinstance(v, dict) and v.get("status") == "yes":
-                    parts = k.split("|", 2)
-                    if len(parts) == 3:
-                        idx.setdefault(parts[0], {}).setdefault(parts[1], set()).add(parts[2])
-            _YES = idx
-        return {q: set(s) for q, s in _YES.get(jid, {}).items()}
+    """The confirmed finds of one book: surname in lower case -> keys of the finds. A copy."""
+    return {q: {k for k, m in ms.items() if m.get("status") == "yes"} for q, ms in book_marks(jid).items()}
 
 
 def load_marks() -> dict:
@@ -1806,13 +1792,24 @@ def load_marks() -> dict:
     return _MARKS
 
 
+_BOOK_KEYS: dict[str, list[str]] | None = None   # book -> the keys of its marks; None = make again
+
+
 def book_marks(jid: str) -> dict[str, dict[str, dict]]:
-    """All marks and notes of one book: surname in lower case -> key of the find -> {"status", "note"}. A copy."""
+    """All marks and notes of one book: surname in lower case -> key of the find -> {"status", "note"}. One pass over
+    all marks after a change, not one per book. A copy: the caller may use it outside the lock."""
+    global _BOOK_KEYS
     out: dict[str, dict[str, dict]] = {}
     with LOCK:
-        for k, v in load_marks().items():
-            parts = k.split("|", 2)
-            if parts[0] == jid and len(parts) == 3 and isinstance(v, dict):
+        marks = load_marks()
+        if _BOOK_KEYS is None:
+            idx: dict[str, list[str]] = {}
+            for k in marks:
+                idx.setdefault(k.split("|", 1)[0], []).append(k)
+            _BOOK_KEYS = idx
+        for k in _BOOK_KEYS.get(jid, ()):
+            parts, v = k.split("|", 2), marks[k]
+            if len(parts) == 3 and isinstance(v, dict):
                 out.setdefault(parts[1], {})[parts[2]] = dict(v)
     return out
 
@@ -1827,7 +1824,7 @@ def get_mark(jid: str, q: str, image: str) -> dict:
 
 
 def set_mark(jid: str, q: str, image: str, status: str | None = None, note: str | None = None) -> dict:
-    global _YES
+    global _BOOK_KEYS
     if not jid or not q or not image:
         raise ValueError("Недостатньо даних для збереження статусу.")
     if jid not in JOBS.jobs:
@@ -1835,7 +1832,7 @@ def set_mark(jid: str, q: str, image: str, status: str | None = None, note: str 
     with LOCK:
         marks = load_marks()
         k = mark_key(jid, q, image)
-        cur = dict(marks.get(k) or {})
+        had, cur = k in marks, dict(marks.get(k) or {})
         if status is not None:
             st = str(status).strip()
             if st not in ("", "yes", "no"):
@@ -1849,14 +1846,15 @@ def set_mark(jid: str, q: str, image: str, status: str | None = None, note: str 
         else:
             marks.pop(k, None)
         _MARKS_REV[jid] = marks_rev(jid) + 1
-        _YES = None
+        if had != (k in marks):                       # a new status or note of the same find changes no keys
+            _BOOK_KEYS = None
         write_private(MARKS_FILE, json.dumps(marks, ensure_ascii=False))
     return res
 
 
 def drop_marks(jid: str) -> None:
     """Forget the marks of a deleted book."""
-    global _YES
+    global _BOOK_KEYS
     with LOCK:
         marks = load_marks()
         gone = [k for k in marks if k.startswith(f"{jid}|")]
@@ -1864,7 +1862,7 @@ def drop_marks(jid: str) -> None:
             for k in gone:
                 del marks[k]
             _MARKS_REV[jid] = marks_rev(jid) + 1
-            _YES = None
+            _BOOK_KEYS = None
             write_private(MARKS_FILE, json.dumps(marks, ensure_ascii=False))
 
 
