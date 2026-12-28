@@ -237,10 +237,15 @@ def fs_session_ok(cookie: str) -> bool:
         return False
 
 
+def fs_probe(cookie: str) -> None:
+    """Ask for an open film: passes when FamilySearch takes the session, else raises its answer (LoggedOut, 429, ...)."""
+    fs_get(f"{DAS}/dgs:007812391", cookie, 30)
+
+
 def fs_session_gone(cookie: str) -> bool:
     """FamilySearch itself refuses this session on an open film (not a closed film, not a broken connection)."""
     try:
-        fs_get(f"{DAS}/dgs:007812391", cookie, 30)
+        fs_probe(cookie)
         return False
     except LoggedOut:
         return True

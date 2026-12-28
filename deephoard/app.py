@@ -2740,9 +2740,8 @@ class Books:
             if b["kind"] == "fs":
                 closed_film = ("FamilySearch не пускає: вхід застарів або ця плівка відкрита не всім. Увійдіть ще раз; "
                                "якщо не допоможе, плівку можна дивитися лише в читальні FamilySearch.")
-                # checked: the session was tried during this run of refused frames; run: refused frames in a row;
-                # opened: a frame of this film is on the disk
-                b["closed"], checked, run, opened = [], False, 0, False
+                # run: refused frames since the last one that came; opened: a frame of this film is on the disk
+                b["closed"], run, opened = [], 0, False
                 for i, apid in enumerate(b["frames"]):
                     dst = d / f"{b['film']}_{b['first'] + i:05d}.jpg"
                     if stopped():
@@ -2752,24 +2751,25 @@ class Books:
                     else:
                         try:
                             F.fs_frame(apid, self.cookie, dst)
-                            checked, run, opened = False, 0, True
+                            run, opened = 0, True
                         except F.LoggedOut:
                             # a film may have closed frames among open ones (a lock in FamilySearch): when the session
                             # still opens an open film, only this frame is closed, and the rest of the film goes on.
-                            # A long run of refused frames tries the session again every 10 frames (it may have
-                            # expired meanwhile); 20 refused frames before any open one: the film is closed whole.
+                            # The session is tried on the 1st, 11th, 21st... refused frame of a run (it may expire
+                            # meanwhile); 20 refused frames before any open one: the film is closed whole.
                             run += 1
                             if not opened and run >= 20:
                                 raise F.LoggedOut(closed_film)
-                            if run % 10 == 0:
-                                checked = False
-                            if not checked and (not self.cookie or F.fs_session_gone(self.cookie)):
+                            if not self.cookie:
                                 raise
-                            checked = True
+                            if run % 10 == 1:
+                                F.fs_probe(self.cookie)    # an expired session, a 429, no connection: stop here
                             b["closed"].append(b["first"] + i)
                         b["done"] = i + 1
                         F.fs_pause(stopped)
                     b["done"] = i + 1
+                if run:                                    # the film ends in refused frames: closed, or expired meanwhile?
+                    F.fs_probe(self.cookie)
                 if b["closed"] and len(b["closed"]) == len(b["frames"]):
                     raise F.LoggedOut(closed_film)
             else:
