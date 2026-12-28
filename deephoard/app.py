@@ -2431,7 +2431,7 @@ class Jobs:
         return {"id": jid, "name": j["name"], "queries": qs, "thr5": thr5,
                 "thr2": thr2, "note": s.get("note", "")}
 
-    ROWS_KEPT = 100_000                  # lines kept in memory, about 55 MB; the ones used longest ago go first
+    ROWS_KEPT = 100_000                  # lines kept in memory, about 75 MB; the ones used longest ago go first
 
     def lines(self, jid: str, q: str, limit: int) -> list[tuple]:
         """The first `limit` lines of one surname in one book, read once and kept while its file and crops stay the same.
