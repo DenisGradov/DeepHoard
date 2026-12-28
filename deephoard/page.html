@@ -1807,7 +1807,7 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
         '<span class="mk-two"><button class="mk-btn yes' + (st === 'yes' ? ' on' : '') + '" data-mk="yes">✓ ' + T(st === 'yes' ? 'mk_yes_on' : 'mk_yes') + '</button>' +
         '<button class="mk-btn no' + (st === 'no' ? ' on' : '') + '" data-mk="no">✕ ' + T('mk_no') + '</button></span>' +
         (r.origin ? '<button class="btn sm ghost" data-org="' + esc(r.frame) + '" data-job="' + job + '">' + T('fi_org') + '</button>' : '') +
-        '<button class="btn sm" data-job="' + job + '" data-img="' + esc(r.image) + '" data-frame="' + esc(r.frame) + '"' + (r.box && r.box.length === 4 ? ' data-box="' + r.box.join(',') + '"' : '') + '>' + T('fi_open') + '</button></div>' +
+        '<button class="btn sm" data-job="' + job + '" data-img="' + esc(r.image) + '" data-frame="' + esc(r.frame) + '"' + (r.box && r.box.length === 4 ? ' data-box="' + esc(r.box.join(',')) + '"' : '') + '>' + T('fi_open') + '</button></div>' +
         (r.crop ? '<img loading="lazy" alt="" src="/img/' + job + '/crop/' + r.crop.split('/').map(encodeURIComponent).join('/') + '">' : '') +
         '<div class="tx">' + esc(t.slice(0, m[0])) + '<mark>' + esc(t.slice(m[0], m[1])) + '</mark>' + esc(t.slice(m[1])) + '</div>' +
         '<div class="note-row"><input class="note-in" data-note="1" maxlength="300" placeholder="' + esc(T('mk_note_ph')) + '" value="' + esc(r.note || '') + '"></div></div>';
