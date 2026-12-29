@@ -116,8 +116,8 @@ class Engine:
             fwd = enc.forward
             enc.forward = lambda *x, **kw: fwd(*x, interpolate_pos_encoding=True, **kw)
         self.enc_batch = enc_batch
-        self.dec_batch = dec_batch
-        self.tok_budget = 6000
+        self.dec_batch = min(dec_batch, 96)
+        self.tok_budget = 3000
         self.t_enc = 0.0
         self.t_dec = 0.0
         self.n_enc = 0
