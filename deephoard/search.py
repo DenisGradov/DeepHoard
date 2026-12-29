@@ -78,7 +78,7 @@ from . import power as SP
 from . import v3core as V
 from .crnn_model import CRNN
 from .ctc import viterbi_lines
-from .device import DEVICE, empty_cache, synchronize
+from .device import DEVICE, empty_cache, synchronize, trim_cache
 from .textnorm import frame_of, nrm
 
 PKG = Path(__file__).resolve().parent
@@ -367,6 +367,7 @@ class FastSearch:
             for j, i in enumerate(ch):
                 l = outs[j]
                 res[i] = l - l.max(-1).values[:, None]
+            trim_cache()
         lens = [r.shape[0] for r in res]
         Z = torch.full((L, max(lens), res[0].shape[1]), NEG, device=DEVICE)
         for i, r in enumerate(res):
@@ -500,6 +501,7 @@ class FastSearch:
         Z, lens = self.scan_index.crnn(arrs, self.crnn_pass) if self.scan_index else self.crnn_pass(arrs)
         if DEVICE == "mps":  # the keyword Viterbi is many tiny steps: ~2.5x faster on the CPU than on MPS
             Z = Z.cpu()
+            trim_cache()
         t1 = sync()
         spans = self.keyword_pass(Z, sns)
         splits = {}
@@ -627,6 +629,7 @@ class FastSearch:
         enc = self.eng.encode(ims)
         t4 = sync()
         llr = self.eng.score(enc, items)
+        trim_cache()
         t5 = sync()
         del enc
         got = defaultdict(lambda: {"q": 0.0, "trap": None})
