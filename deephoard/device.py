@@ -87,3 +87,14 @@ def empty_cache() -> None:
         torch.mps.empty_cache()
     elif DEVICE == "xpu":
         torch.xpu.empty_cache()
+
+
+MPS_SPARE = 2 << 30  # Apple: unused memory (bytes) the allocator may hold before it is given back
+
+
+def trim_cache() -> None:
+    """Apple only. PyTorch keeps freed blocks for reuse, and lines of ever new widths need ever new blocks: on a long
+    book the unused part grew past 10 GB and the computer swapped, so every frame took longer than the one before.
+    Gives the unused blocks back once they pass MPS_SPARE. Does not touch live tensors, so the results are the same."""
+    if DEVICE == "mps" and torch.mps.driver_allocated_memory() - torch.mps.current_allocated_memory() > MPS_SPARE:
+        torch.mps.empty_cache()
