@@ -15,6 +15,7 @@ The program shows when a new version is out and installs it only when you press 
 - На Mac пошук у довгій книзі більше не займає дедалі більше пам'яті й не сповільнюється.
 - ШІ-агент бачить ваші позначки до знахідок і може ставити свої. Таблиця знахідок оновлюється за хвилину після позначки.
 - Таблиця знахідок збирається швидше, коли книг і позначок багато.
+- Якщо FamilySearch переспрямовує запит на сторонню адресу, у повідомленні про помилку тепер видно, на яку.
 
 ### English
 
@@ -25,6 +26,7 @@ The program shows when a new version is out and installs it only when you press 
 - On a Mac the search of a long book no longer takes more and more memory and slows down.
 - An AI agent sees your marks on finds and can set its own. The table of finds is updated a minute after a mark.
 - The table of finds is made faster when there are many books and marks.
+- When FamilySearch redirects a request to an outside address, the error message now shows which one.
 
 ## 2.7.6
 

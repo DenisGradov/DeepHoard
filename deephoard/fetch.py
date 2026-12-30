@@ -23,7 +23,7 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
-from urllib.parse import parse_qs, quote, unquote, urlencode, urlparse
+from urllib.parse import parse_qs, quote, unquote, urlencode, urljoin, urlparse
 
 UA = "DeepHoard/1.0 (https://github.com/DenisGradov/DeepHoard)"
 WIKI_HOSTS = (".wikimedia.org", ".wikisource.org", ".wikipedia.org")
@@ -225,6 +225,12 @@ def fs_get(url: str, cookie: str, timeout: int = 90) -> bytes:
             raise Refused("FamilySearch просить зупинитися (забагато запитів). Зачекайте кілька годин і натисніть «Продовжити».") from e
         if e.code == 404:
             raise ValueError("FamilySearch не знає такої плівки. Перевірте номер.") from e
+        if 300 <= e.code < 400:
+            # where the refused redirect led: the scheme and the host only, the rest of a signed link stays out of the log
+            to = (e.headers.get("Location") if e.headers else "") or ""
+            u = urlparse(urljoin(url, to))
+            if to and u.hostname:
+                raise RuntimeError(f"FamilySearch відповів помилкою {e.code}: переспрямування на {u.scheme}://{u.hostname}") from e
         raise RuntimeError(f"FamilySearch відповів помилкою {e.code}") from e
     except (urllib.error.URLError, OSError, http.client.HTTPException) as e:
         raise RuntimeError(f"немає зв'язку з FamilySearch: {getattr(e, 'reason', e)}") from e
