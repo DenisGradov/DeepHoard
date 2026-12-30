@@ -51,7 +51,7 @@ def main():
         F = app.F
         for n, (name, frames, kw, have, status, closed, most, saved) in enumerate(CASES):
             site = Site(F, **kw)
-            with patch.object(app.Books, "loop", lambda self: None):
+            with patch.object(app.Books, "loop", lambda *a: None):
                 books = app.Books()
             d = Path(tmp) / f"book{n}"
             d.mkdir()

@@ -622,9 +622,9 @@ class FastSearch:
         enc = self.eng.encode(ims)
         t4 = sync()
         llr = self.eng.score(enc, items)
-        trim_cache()
         t5 = sync()
         del enc
+        trim_cache()
         got = defaultdict(lambda: {"q": 0.0, "trap": None})
         for (sn, var), val in zip(owner, llr):
             if var == "q":
