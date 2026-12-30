@@ -2424,7 +2424,8 @@ class Jobs:
                  live=sum(b["above_5pct"] for v in part.values() for b in v["per_book"].values()) if part else None,
                  finds=f_act, skip=[q for q in skipped(j) if q.lower() in act_low],
                  queries=[q for q in j["queries"] if q.lower() in act_low],
-                 can_clean=can_clean(j), read=bool(j.get("searched")), paused=bool(j.get("paused_by_switch")))
+                 can_clean=can_clean(j), read=bool(j.get("searched")), paused=bool(j.get("paused_by_switch")),
+                 closed=frame_ranges(b.get("closed")) if b else "")
         if j["status"] in ("running", "stopping"):
             x["tail"] = self.tail(j, 1)
         return x
@@ -2810,15 +2811,53 @@ class Books:
         try:
             d.mkdir(parents=True, exist_ok=True)
             if b["kind"] == "fs":
+                closed_film = ("FamilySearch не пускає: вхід застарів або ця плівка відкрита не всім. Увійдіть ще раз; "
+                               "якщо не допоможе, плівку можна дивитися лише в читальні FamilySearch.")
+                # run: refused frames since the last one that came; ok: the last frame of this film that is on the disk
+                # sure: how many of b["closed"] a check has confirmed
+                b["closed"], run, ok, sure = [], 0, "", 0
+
+                def check() -> None:                       # an expired session, a 429, no connection: stop here
+                    try:
+                        F.fs_probe(self.cookie, ok)
+                    except Exception:                      # the frames refused since the last check may not be closed ones
+                        del b["closed"][sure:]
+                        raise
                 for i, apid in enumerate(b["frames"]):
                     dst = d / f"{b['film']}_{b['first'] + i:05d}.jpg"
                     if stopped():
                         raise F.Stop
-                    if not dst.exists():
-                        F.fs_frame(apid, self.cookie, dst)
+                    if dst.exists():
+                        ok = apid
+                    else:
+                        try:
+                            F.fs_frame(apid, self.cookie, dst)
+                            run, ok = 0, apid
+                        except F.LoggedOut:
+                            # a film may have closed frames among open ones (a lock in FamilySearch): when the site
+                            # still gives a picture of this film that came before (`ok`; before any has come, when it
+                            # still opens an open film), only this frame is closed, and the rest of the film goes on.
+                            # This is tried on the 1st, 11th, 21st... refused frame of a run: the session may expire
+                            # meanwhile, or the site may stop giving pictures. 20 refused frames before any open one:
+                            # the film is closed whole.
+                            run += 1
+                            if not ok and run >= 20:
+                                b["closed"] = []           # not "skipped frames": the error speaks of the whole film
+                                raise F.LoggedOut(closed_film)
+                            if not self.cookie:
+                                raise
+                            if run % 10 == 1:
+                                check()
+                                sure = len(b["closed"]) + 1
+                            b["closed"].append(b["first"] + i)
                         b["done"] = i + 1
                         F.fs_pause(stopped)
                     b["done"] = i + 1
+                if run and run % 10 != 1:                  # the film ends in refused frames: closed, or expired meanwhile?
+                    check()
+                if b["closed"] and len(b["closed"]) == len(b["frames"]):
+                    b["closed"] = []
+                    raise F.LoggedOut(closed_film)
             else:
                 for i, f in enumerate(b["files"]):
                     name = re.sub(r'[\\/:*?"<>|]', "_", f["title"]) or "file"
@@ -2898,8 +2937,20 @@ class Books:
             t0, n0 = dl[0]
             if now - t0 >= 8 and (d["done"] or 0) > n0:
                 d["eta_s"] = round((d["total"] - d["done"]) * (now - t0) / (d["done"] - n0))
-        x.update(phase="download", download=d, path=b["dir"], skip=skipped(b), queries=wanted(b), can_clean=False)
+        x.update(phase="download", download=d, path=b["dir"], skip=skipped(b), queries=wanted(b), can_clean=False,
+                 closed=frame_ranges(b.get("closed")))
         return x
+
+
+def frame_ranges(nums) -> str:
+    """269, 270, 271, 272, 300 -> "269-272, 300": the closed frames of a film, as the page shows them."""
+    out, nums = [], sorted(set(nums or []))
+    for n in nums:
+        if out and out[-1][1] == n - 1:
+            out[-1][1] = n
+        else:
+            out.append([n, n])
+    return ", ".join(str(a) if a == b else f"{a}-{b}" for a, b in out)
 
 
 BOOKS: Books

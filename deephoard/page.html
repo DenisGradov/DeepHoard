@@ -795,6 +795,7 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     k_pdf: ['PDF', 'PDF', 'PDF'],
     k_wiki: ['Вікісховище', 'Wikimedia Commons', 'Wikimedia'],
     k_fs: ['FamilySearch', 'FamilySearch', 'FamilySearch'],
+    dl_closed: ['Пропущено закриті кадри: {0}. FamilySearch відкриває їх не всім.', 'Closed frames skipped: {0}. FamilySearch does not open them to everyone.', 'Gesloten opnamen overgeslagen: {0}. FamilySearch stelt ze niet voor iedereen open.'],
     s_queued: ['у черзі', 'in the queue', 'in de wachtrij'],
     s_noq: ['чекає на прізвища', 'waiting for surnames', 'wacht op achternamen'],
     s_stopped: ['зупинено на {0}%', 'stopped at {0}%', 'gestopt op {0}%'],
@@ -894,7 +895,7 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     w_n: ['Знайдено файлів: {0}. Зніміть позначки з непотрібних.', 'Files found: {0}. Untick the ones you do not need.', 'Bestanden gevonden: {0}. Vink uit wat u niet nodig hebt.'],
     w_sel: ['Вибрано: {0}, {1}', 'Chosen: {0}, {1}', 'Gekozen: {0}, {1}'],
     w_pick: ['Позначте хоча б один файл.', 'Tick at least one file.', 'Vink minstens één bestand aan.'],
-    fs_warn: ['<b>Ризик для акаунта.</b> Правила <button class="link" data-open="fs_home">FamilySearch</button> забороняють завантажувати знімки програмами: акаунт можуть заблокувати. Програма качає повільно і зупиняється після першої відмови сайту.', '<b>Risk for the account.</b> The rules of <button class="link" data-open="fs_home">FamilySearch</button> forbid downloading images with programs: the account can be blocked. The program downloads slowly and stops at the first refusal of the site.', '<b>Risico voor het account.</b> De regels van <button class="link" data-open="fs_home">FamilySearch</button> verbieden het downloaden van afbeeldingen met programma\'s: het account kan worden geblokkeerd. Het programma downloadt langzaam en stopt bij de eerste weigering van de site.'],
+    fs_warn: ['<b>Ризик для акаунта.</b> Правила <button class="link" data-open="fs_home">FamilySearch</button> забороняють завантажувати знімки програмами: акаунт можуть заблокувати. Програма качає повільно, закриті кадри пропускає і зупиняється, коли сайт просить зачекати або увійти знову.', '<b>Risk for the account.</b> The rules of <button class="link" data-open="fs_home">FamilySearch</button> forbid downloading images with programs: the account can be blocked. The program downloads slowly, skips closed frames and stops when the site asks to wait or to sign in again.', '<b>Risico voor het account.</b> De regels van <button class="link" data-open="fs_home">FamilySearch</button> verbieden het downloaden van afbeeldingen met programma\'s: het account kan worden geblokkeerd. Het programma downloadt langzaam, slaat gesloten beelden over en stopt wanneer de site vraagt om te wachten of opnieuw aan te melden.'],
     fs_risk: ['Я розумію ризик і беру його на себе', 'I understand the risk and take it on myself', 'Ik begrijp het risico en neem het op mij'],
     fs_in: ['Увійти у FamilySearch', 'Sign in to FamilySearch', 'Aanmelden bij FamilySearch'],
     fs_ok: ['Вхід виконано', 'Signed in', 'Aangemeld'],
@@ -1450,6 +1451,7 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     var h = '<div class="row' + (movable ? '' : ' fixed') + '"' + (movable ? ' draggable="true"' : '') + ' data-row="' + x.id + '">' + (movable ? '<span class="grip" aria-hidden="true">⋮⋮</span>' : '') +
       '<span class="st ' + st + '"></span><div class="t"><b>' + esc(x.name) + '</b><span class="muted small">' + T('k_' + x.kind) + ' · ' + esc(statusText(x) + offText(x)) + '</span>' +
       (lv && d ? '<div class="bar" style="margin-top:8px"><i style="width:' + pct.toFixed(1) + '%"></i></div>' : '') + '</div><div class="acts">' + a + '</div></div>';
+    if (x.closed) h += '<div class="small muted" style="margin-top:4px">' + esc(T('dl_closed', x.closed)) + '</div>';
     if (x.status === 'error') h += '<div class="err small" style="margin-top:4px">' + (x.phase === 'download' ? esc(errText(x.error)) : (x.hint === 'vram' || x.hint === 'ram' ? esc(T('e_' + x.hint)) + '<details>' : T('e_search') + '<button class="link" data-open="contact">' + T('e_write') + '</button>.<details>') + '<summary>' + T('details') + '</summary><pre>' + esc(x.error) + '</pre></details>') + '</div>';
     return h;
   }
