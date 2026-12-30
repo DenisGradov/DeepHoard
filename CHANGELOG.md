@@ -6,6 +6,26 @@ The program shows when a new version is out and installs it only when you press 
 <!-- The program reads this file: the points under "## <version>" are shown in the update offer (the first four),
      Ukrainian first, the ones after "### English" in English. Keep each point one short line. -->
 
+## 2.8
+
+- Плівка FamilySearch із закритими кадрами більше не зупиняється на першому з них: програма пропускає такі кадри й показує їхні номери під книгою.
+- Книги з FamilySearch і з Вікісховища тепер завантажуються одночасно, а не одна за одною.
+- На відкритій сторінці знахідку обведено червоною рамкою, як на вирізці. Якщо прізвище перенесене на наступний рядок, на вирізці дві рамки.
+- Виправлено: на відеокартах з 8 ГБ пошук міг зупинитися на густо списаних сторінках, бо не вистачало відеопам'яті.
+- На Mac пошук у довгій книзі більше не займає дедалі більше пам'яті й не сповільнюється.
+- ШІ-агент бачить ваші позначки до знахідок і може ставити свої. Таблиця знахідок оновлюється за хвилину після позначки.
+- Таблиця знахідок збирається швидше, коли книг і позначок багато.
+
+### English
+
+- A FamilySearch film with closed frames no longer stops at the first of them: the program skips such frames and shows their numbers under the book.
+- Books from FamilySearch and from Wikimedia Commons now download at the same time, not one after another.
+- On the opened page the find is in a red box, as on the crop. A surname carried over to the next line has two boxes on the crop.
+- Fixed: on graphics cards with 8 GB the search could stop on densely written pages, because the card memory ran out.
+- On a Mac the search of a long book no longer takes more and more memory and slows down.
+- An AI agent sees your marks on finds and can set its own. The table of finds is updated a minute after a mark.
+- The table of finds is made faster when there are many books and marks.
+
 ## 2.7.6
 
 - Виправлено: коротке прізвище (3-4 літери), яке стоїть двічі в одному рядку, показувалося лише раз. Тепер видно обидва місця.

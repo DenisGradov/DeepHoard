@@ -333,7 +333,8 @@ send that text.
   search and of the Check folders button.
 - [petro-kiuppier](https://github.com/petro-kiuppier): found and fixed the FamilySearch download failure (error 302);
   a faster search on the graphics card, fast All finds and table of finds, protection from running out of card memory and
-  disk space.
+  disk space; skipping closed FamilySearch frames, downloads from FamilySearch and Wikimedia Commons at the same time,
+  the box around a find on the page, marks for AI agents.
 - Vladyslav Zakharchenko ([vzakh](https://github.com/vzakh)): NVIDIA cards with 4 GB of memory, a faster search on the
   processor, the search on Intel Arc graphics cards.
 - Dariia Vozna ([dariia_vozna](https://www.threads.com/@dariia_vozna)): the patch that the surnames for a single
@@ -341,6 +342,10 @@ send that text.
 - Oleksandr Datsko ([asdat](https://github.com/asdat)): searching the same scans for new surnames without reading the
   lines again (`--scan-index`).
 - [kshchuk](https://github.com/kshchuk): search in Polish and Latin books (the idea and the code).
+- Sergii Tsymbal ([sergiy-tsymbal](https://github.com/sergiy-tsymbal)): fixed the growth of memory on a Mac during the
+  search of a long book.
+- Olexandr Volha ([alex-volga](https://github.com/alex-volga)): found the cause of the search stopping on graphics
+  cards with 8 GB of memory.
 - The full list is in the program too, on the Thanks tab.
 - Ideas were reviewed with several AI assistants during development.
 

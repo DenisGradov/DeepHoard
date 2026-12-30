@@ -26,9 +26,9 @@
    "nick": "petro-kiuppier",
    "url": "https://github.com/petro-kiuppier",
    "what": [
-    "Знайшов і виправив збій завантаження з FamilySearch (помилка 302 на кожному кадрі). Швидший пошук на відеокарті, швидкі «Усі знахідки» і таблиця знахідок, захист від браку відеопам'яті та місця на диску.",
-    "Found and fixed the FamilySearch download failure (error 302 on every frame). A faster search on the graphics card, fast All finds and table of finds, protection from running out of card memory and disk space.",
-    "Vond en verhielp de storing bij het downloaden van FamilySearch (fout 302 bij elk beeld). Sneller zoeken op de videokaart, snelle Alle vondsten en vondstentabel, bescherming tegen te weinig videogeheugen en schijfruimte."
+    "Знайшов і виправив збій завантаження з FamilySearch (помилка 302 на кожному кадрі). Швидший пошук на відеокарті, швидкі «Усі знахідки» і таблиця знахідок, захист від браку відеопам'яті та місця на диску. Пропуск закритих кадрів FamilySearch, одночасне завантаження з FamilySearch і Вікісховища, рамка знахідки на сторінці, позначки для ШІ-агентів.",
+    "Found and fixed the FamilySearch download failure (error 302 on every frame). A faster search on the graphics card, fast All finds and table of finds, protection from running out of card memory and disk space. Skipping closed FamilySearch frames, downloads from FamilySearch and Wikimedia Commons at the same time, the box around a find on the page, marks for AI agents.",
+    "Vond en verhielp de storing bij het downloaden van FamilySearch (fout 302 bij elk beeld). Sneller zoeken op de videokaart, snelle Alle vondsten en vondstentabel, bescherming tegen te weinig videogeheugen en schijfruimte. Gesloten FamilySearch-beelden overslaan, tegelijk downloaden van FamilySearch en Wikimedia Commons, het kader om een vondst op de pagina, markeringen voor AI-agenten."
    ]
   },
   {
@@ -69,6 +69,26 @@
     "Пошук у польських і латинських книгах (ідея і код): вибір моделей, польські форми прізвищ, перевірка на галицьких документах.",
     "Search in Polish and Latin books (the idea and the code): the choice of models, the Polish forms of surnames, the test on Galician documents.",
     "Zoeken in Poolse en Latijnse boeken (idee en code): de keuze van de modellen, de Poolse vormen van achternamen, de test op Galicische documenten."
+   ]
+  },
+  {
+   "name": "Sergii Tsymbal",
+   "nick": "sergiy-tsymbal",
+   "url": "https://github.com/sergiy-tsymbal",
+   "what": [
+    "Виправив зростання пам'яті на Mac під час пошуку в довгій книзі.",
+    "Fixed the growth of memory on a Mac during the search of a long book.",
+    "Verhielp het oplopende geheugengebruik op een Mac bij het doorzoeken van een lang boek."
+   ]
+  },
+  {
+   "name": "Olexandr Volha",
+   "nick": "alex-volga",
+   "url": "https://github.com/alex-volga",
+   "what": [
+    "Знайшов причину зупинки пошуку на відеокартах з 8 ГБ пам'яті.",
+    "Found the cause of the search stopping on graphics cards with 8 GB of memory.",
+    "Vond de oorzaak van het stoppen van het zoeken op videokaarten met 8 GB geheugen."
    ]
   }
  ],
