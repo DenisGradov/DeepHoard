@@ -238,9 +238,14 @@ def fs_session_ok(cookie: str) -> bool:
         return False
 
 
-def fs_probe(cookie: str) -> None:
-    """Ask for an open film: passes when FamilySearch takes the session, else raises its answer (LoggedOut, 429, ...)."""
-    fs_get(f"{DAS}/dgs:007812391", cookie, 30)
+def fs_probe(cookie: str, apid: str = "") -> None:
+    """Passes when FamilySearch still serves this session, else raises its answer (LoggedOut, 429, ...). apid: a frame
+    of the film in hand that has already come - its picture is asked for again, so a site that has stopped giving
+    pictures (while it still answers about films) is not taken for a run of closed frames. Without it: an open film."""
+    if apid:
+        fs_picture(apid, cookie)
+    else:
+        fs_get(f"{DAS}/dgs:007812391", cookie, 30)
 
 
 def fs_session_gone(cookie: str) -> bool:
@@ -273,10 +278,15 @@ def fs_film(kind: str, ident: str, cookie: str) -> dict:
     return {"film": name, "frames": [c["apid"] for c in kids]}
 
 
-def fs_frame(apid: str, cookie: str, dest: Path) -> None:
+def fs_picture(apid: str, cookie: str) -> bytes:
     data = fs_get(f"{DAS}/{apid}/dist.jpg", cookie, 180)
     if data[:2] != b"\xff\xd8":
         raise LoggedOut("FamilySearch віддав не знімок, а сторінку входу. Увійдіть ще раз.")
+    return data
+
+
+def fs_frame(apid: str, cookie: str, dest: Path) -> None:
+    data = fs_picture(apid, cookie)
     tmp = dest.with_suffix(".tmp")
     tmp.write_bytes(data)
     os.replace(tmp, dest)

@@ -2740,37 +2740,48 @@ class Books:
             if b["kind"] == "fs":
                 closed_film = ("FamilySearch не пускає: вхід застарів або ця плівка відкрита не всім. Увійдіть ще раз; "
                                "якщо не допоможе, плівку можна дивитися лише в читальні FamilySearch.")
-                # run: refused frames since the last one that came; opened: a frame of this film is on the disk
-                b["closed"], run, opened = [], 0, False
+                # run: refused frames since the last one that came; ok: the last frame of this film that is on the disk
+                # sure: how many of b["closed"] a check has confirmed
+                b["closed"], run, ok, sure = [], 0, "", 0
+
+                def check() -> None:                       # an expired session, a 429, no connection: stop here
+                    try:
+                        F.fs_probe(self.cookie, ok)
+                    except Exception:                      # the frames refused since the last check may not be closed ones
+                        del b["closed"][sure:]
+                        raise
                 for i, apid in enumerate(b["frames"]):
                     dst = d / f"{b['film']}_{b['first'] + i:05d}.jpg"
                     if stopped():
                         raise F.Stop
                     if dst.exists():
-                        opened = True
+                        ok = apid
                     else:
                         try:
                             F.fs_frame(apid, self.cookie, dst)
-                            run, opened = 0, True
+                            run, ok = 0, apid
                         except F.LoggedOut:
-                            # a film may have closed frames among open ones (a lock in FamilySearch): when the session
-                            # still opens an open film, only this frame is closed, and the rest of the film goes on.
-                            # The session is tried on the 1st, 11th, 21st... refused frame of a run (it may expire
-                            # meanwhile); 20 refused frames before any open one: the film is closed whole.
+                            # a film may have closed frames among open ones (a lock in FamilySearch): when the site
+                            # still gives a picture of this film that came before (`ok`; before any has come, when it
+                            # still opens an open film), only this frame is closed, and the rest of the film goes on.
+                            # This is tried on the 1st, 11th, 21st... refused frame of a run: the session may expire
+                            # meanwhile, or the site may stop giving pictures. 20 refused frames before any open one:
+                            # the film is closed whole.
                             run += 1
-                            if not opened and run >= 20:
+                            if not ok and run >= 20:
                                 b["closed"] = []           # not "skipped frames": the error speaks of the whole film
                                 raise F.LoggedOut(closed_film)
                             if not self.cookie:
                                 raise
                             if run % 10 == 1:
-                                F.fs_probe(self.cookie)    # an expired session, a 429, no connection: stop here
+                                check()
+                                sure = len(b["closed"]) + 1
                             b["closed"].append(b["first"] + i)
                         b["done"] = i + 1
                         F.fs_pause(stopped)
                     b["done"] = i + 1
                 if run and run % 10 != 1:                  # the film ends in refused frames: closed, or expired meanwhile?
-                    F.fs_probe(self.cookie)
+                    check()
                 if b["closed"] and len(b["closed"]) == len(b["frames"]):
                     b["closed"] = []
                     raise F.LoggedOut(closed_film)
