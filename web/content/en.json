@@ -445,7 +445,11 @@
       ],
       [
         "get_finds",
-        "the finds, best first, with the files of the line crop and of the whole page"
+        "the finds, best first, with the files of the line crop and of the whole page, and with the mark and the note"
+      ],
+      [
+        "set_mark",
+        "mark a find after checking it on its image: yes - confirmed, no - false; a note can be added. The person sees it in the program"
       ],
       [
         "set_power",

@@ -1849,7 +1849,51 @@ def set_mark(jid: str, q: str, image: str, status: str | None = None, note: str 
         if had != (k in marks):                       # a new status or note of the same find changes no keys
             _BOOK_KEYS = None
         write_private(MARKS_FILE, json.dumps(marks, ensure_ascii=False))
+    export_soon()
     return res
+
+
+_EXPORT_T: threading.Timer | None = None
+_EXPORT_FIRST = 0.0                  # the first mark not yet in finds.csv
+_EXPORT_L = threading.Lock()
+EXPORT_QUIET, EXPORT_MAX = 60.0, 120.0
+
+
+def export_soon() -> None:
+    """Rewrite finds.csv after marks change: a minute after the last one, and during a long run of marks at most two
+    minutes after the first (the table is read again from every book, which is not done for every mark)."""
+    global _EXPORT_T, _EXPORT_FIRST
+    now = time.time()
+    with _EXPORT_L:
+        if _EXPORT_T is None:
+            _EXPORT_FIRST = now
+        else:
+            _EXPORT_T.cancel()
+        _EXPORT_T = threading.Timer(max(0.0, min(now + EXPORT_QUIET, _EXPORT_FIRST + EXPORT_MAX) - now), _export_marks)
+        _EXPORT_T.daemon = True
+        _EXPORT_T.start()
+
+
+def _export_marks() -> None:
+    global _EXPORT_T
+    with _EXPORT_L:
+        if _EXPORT_T is threading.current_thread():   # not a newer timer, set while this one was going off
+            _EXPORT_T = None
+    export_all()
+
+
+def export_if_stale() -> None:
+    """At start: marks set less than a minute before the program closed, or while the table was open in Excel, are not in
+    finds.csv yet."""
+    try:
+        stale = MARKS_FILE.stat().st_mtime > (FINDS.stat().st_mtime if FINDS.exists() else 0)
+    except OSError:
+        return
+    if stale:
+        try:
+            export_all()
+        except Exception as e:  # the table is made again after the next mark or book anyway
+            print(f"finds.csv: {e}", flush=True)
 
 
 def drop_marks(jid: str) -> None:
@@ -2487,6 +2531,18 @@ class Jobs:
                         "mark_st": mk.get("status", ""), "note": mk.get("note", ""), "crop": crop})
         return out
 
+    def has_find(self, jid: str, q: str, image: str) -> bool:
+        """Is there a find of this surname with this key (the page image, or "mid" for one more find of the page)?"""
+        try:
+            with self.rows_file(self.jobs[jid], q).open(encoding="utf-8") as f:
+                for line in f:
+                    r = json.loads(line)
+                    if (r.get("mid") or r.get("image") or r.get("frame") or "") == image:
+                        return True
+        except (OSError, ValueError):
+            pass
+        return False
+
     def image(self, jid: str, kind: str, name: str) -> Path | None:
         j = self.jobs.get(jid)
         if not j:
@@ -3058,6 +3114,7 @@ def export_all(must: bool = False) -> Path:
     """All finds above the lower threshold as one table (opens in Excel), with the person's marks and notes; rewritten
     after every finished book. A confirmed find and one with a note go in whatever their score, also when its surname
     has been taken off the list since. must: an error when the table could not be written (it is open in Excel)."""
+    t0 = time.time()
     rows = []
     with LOCK:
         jobs = sorted(JOBS.jobs.values(), key=lambda j: j.get("order", 0))
@@ -3114,6 +3171,10 @@ def export_all(must: bool = False) -> Path:
                 w.writerow(["Книга", "Прізвище", "Рівень", "Оцінка", "Кадр", "Прочитаний рядок", "Позначка", "Нотатка", "Файл сторінки"])
                 w.writerows(rows)
             os.replace(tmp, FINDS)
+            try:                                      # as old as its data: a mark set meanwhile is newer (export_if_stale)
+                os.utime(FINDS, (t0, t0))
+            except OSError:
+                pass
     except OSError:                                   # the table is open in Excel: it is rewritten next time
         if must:
             raise ValueError("Таблиця відкрита в іншій програмі. Закрийте її там і натисніть ще раз.") from None
@@ -3198,9 +3259,20 @@ MCP_TOOLS = [
      "Do this only when the person asked for it.", "inputSchema": _obj({"id": _ID}, ["id"])},
     {"name": "get_finds", "description": "The finds, best first: level (sure / maybe / weak), score, book, frame, the line as the "
      "model read it, the files of the line crop and of the whole page - open the images to verify, the reading is only "
-     "a hint - and original_url, the frame on FamilySearch or Wikimedia ('' for scans from a folder). With `id`, one book; without it, all books. Without `surname`, the counts per surname. "
+     "a hint - and original_url, the frame on FamilySearch or Wikimedia ('' for scans from a folder). Each find also has "
+     "`image` (its key for set_mark), `mark` (yes = the person or an agent confirmed it, no = false, '' = not checked) "
+     "and `note`. With `id`, one book; without it, all books. Without `surname`, the counts per surname. "
      "A book that is still being read gives the finds so far.",
      "inputSchema": _obj({"id": _ID, "surname": {"type": "string"}, "limit": {"type": "integer", "minimum": 1, "maximum": 200}})},
+    {"name": "set_mark", "description": "Record the verdict on a find after you looked at its image yourself: status yes "
+     "(our person), no (not ours, a wrong reading), '' (not checked). `note` (up to 300 characters) is for everything else, "
+     "e.g. 'unreadable', 'entered in the tree', who it is. Give only what changes: without `status` the status stays, "
+     "without `note` the note stays. A new note replaces the old one: if the find has a note, keep its text "
+     "and add yours. The same mark shows in the program, in get_finds and in finds.csv; a confirmed find counts as sure. "
+     "Nothing is deleted. `id` is the book (the `id` of a find), `image` comes from get_finds.",
+     "inputSchema": _obj({"id": _ID, "surname": {"type": "string"}, "image": {"type": "string"},
+                          "status": {"type": "string", "enum": ["yes", "no", ""]}, "note": {"type": "string", "maxLength": 300}},
+                         ["id", "surname", "image"])},
     {"name": "set_power", "description": "How much of the computer the search takes: auto (half while the person is at the "
      "computer, all when away), low, half, max, pause.",
      "inputSchema": _obj({"level": {"type": "string", "enum": ["auto", "low", "half", "max", "pause"]}}, ["level"])},
@@ -3208,10 +3280,11 @@ MCP_TOOLS = [
 MCP_ABOUT = ("DeepHoard finds handwritten surnames in scanned pre-revolutionary registers (Russian-language Cyrillic "
              "handwriting). Usual work: set_surnames; choose books (list_folder, find_wikimedia, list_wikimedia, "
              "check_familysearch) and add them (add_folder / add_wikimedia / add_familysearch); order them with move; watch "
-             "status; then get_finds and verify every find on the image yourself. A find is a candidate line, not a proven "
-             "record. Signing in to FamilySearch and accepting its risk are done only by the person, in the program. Polish and "
-             "Latin books have a tab of their own: the person opens it in the program, then the surnames, the added books and "
-             "the finds are those of that tab (status: tab = latin; latin_ready says whether it can search here).")
+             "status; then get_finds and verify every find on the image yourself, and record what you saw with set_mark. "
+             "A find is a candidate line, not a proven record. Signing in to FamilySearch and accepting its risk are done only "
+             "by the person, in the program. Polish and Latin books have a tab of their own: the person opens it in the "
+             "program, then the surnames, the added books and the finds are those of that tab (status: tab = latin; "
+             "latin_ready says whether it can search here).")
 
 
 def mcp_call(name: str, a: dict) -> object:
@@ -3290,7 +3363,8 @@ def mcp_call(name: str, a: dict) -> object:
             rows.append({"level": "sure" if (r.get("mark_st") == "yes" or r["score"] >= sm["thr2"]) else "maybe" if r["score"] >= sm["thr5"] else "weak",
                          "score": round(r["score"], 3), "book": r["book"], "id": r["job"], "frame": r["frame"], "read_as": r["text"],
                          "crop_file": str(JOBS.dir(JOBS.jobs[r["job"]]) / r["crop"]) if r["crop"] else "", "page_file": str(page or ""),
-                         "original_url": origin(JOBS.jobs[r["job"]], r["frame"])})
+                         "original_url": origin(JOBS.jobs[r["job"]], r["frame"]),
+                         "image": r["key"], "mark": r.get("mark_st", ""), "note": r.get("note", "")})
         return {"surname": a["surname"], "finds": rows}
     if name == "get_finds":
         jid = str(a["id"])
@@ -3309,8 +3383,24 @@ def mcp_call(name: str, a: dict) -> object:
             rows.append({"rank": r["rank"], "level": "sure" if (r.get("mark_st") == "yes" or r["score"] >= sm["thr2"]) else "maybe" if r["score"] >= sm["thr5"] else "weak",
                          "score": round(r["score"], 3), "frame": r["frame"], "read_as": r["text"],
                          "crop_file": str(d / r["crop"]) if r["crop"] else "", "page_file": str(page or ""),
-                         "original_url": origin(JOBS.jobs[jid], r["frame"])})
+                         "original_url": origin(JOBS.jobs[jid], r["frame"]),
+                         "image": r["key"], "mark": r.get("mark_st", ""), "note": r.get("note", "")})
         return {"book": sm["name"], "surname": a["surname"], "finds": rows}
+    if name == "set_mark":
+        jid, img, st, note = str(a["id"]), str(a["image"]), a.get("status"), a.get("note")
+        if st not in (None, "", "yes", "no"):
+            raise ValueError("status must be yes, no or ''")
+        if st is None and note is None:
+            raise ValueError("give `status`, `note` or both")
+        if jid not in JOBS.jobs:
+            raise ValueError("no such book")
+        j = JOBS.jobs[jid]                            # also a surname taken off this book: get_finds still gives its finds
+        names = [*j["queries"], *(j.get("searched") or []), *(j.get("tried") or [])]
+        q = next((x for x in names if x.lower() == str(a["surname"]).lower()), "")
+        if not q or not JOBS.has_find(jid, q, img):
+            raise ValueError("no such find in this book: take `id`, `surname` and `image` from get_finds")
+        res = set_mark(jid, q, img, st, note)
+        return {"id": jid, "surname": q, "image": img, "mark": res["status"], "note": res["note"]}
     if name == "set_power":
         POWER.set(str(a["level"]))
         return {"power": POWER.mode}
@@ -4197,6 +4287,9 @@ def main() -> None:
                                                    for j in JOBS.jobs.values() if not j.get("book") and not j.get("pdf")))[-200:])
     threading.Thread(target=UPDATE.auto, daemon=True).start()
     threading.Timer(6, late_files).start()
+    t = threading.Timer(20, export_if_stale)
+    t.daemon = True
+    t.start()
     atexit.register(stop_all)
     DEVICE.probe_async()
     url = f"http://localhost:{httpd.server_address[1]}/"
