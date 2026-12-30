@@ -324,6 +324,10 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
 #viewer .pg{flex:1;overflow:auto;background:var(--sunk);border-radius:10px;margin-top:12px;text-align:center}
 #viewer img{max-width:100%}
 #viewer img.zoom{max-width:none}
+#vwWrap{position:relative;display:inline-block;max-width:100%;vertical-align:top}
+#vwWrap.zoom{max-width:none}
+#vwWrap img{display:block}
+#vwBox{position:absolute;border:2px solid #dc2828;box-shadow:0 0 0 2px rgba(255,255,255,.7);border-radius:2px;pointer-events:none}
 #off{position:fixed;inset:0;background:var(--bg);display:grid;place-items:center;text-align:center;padding:30px;z-index:10}
 </style>
 </head>
@@ -566,7 +570,7 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     <button class="btn sm" id="vwZoom"></button>
     <button class="btn sm primary" id="vwClose" data-t="close"></button>
   </div>
-  <div class="pg"><img id="vwImg" alt=""></div>
+  <div class="pg"><span id="vwWrap"><img id="vwImg" alt=""><span id="vwBox" hidden></span></span></div>
 </div></dialog>
 
 <div id="off" hidden><div><h1 id="offH" data-t="off_h"></h1><p class="lead" id="offT"></p></div></div>
@@ -1803,7 +1807,7 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
         '<span class="mk-two"><button class="mk-btn yes' + (st === 'yes' ? ' on' : '') + '" data-mk="yes">✓ ' + T(st === 'yes' ? 'mk_yes_on' : 'mk_yes') + '</button>' +
         '<button class="mk-btn no' + (st === 'no' ? ' on' : '') + '" data-mk="no">✕ ' + T('mk_no') + '</button></span>' +
         (r.origin ? '<button class="btn sm ghost" data-org="' + esc(r.frame) + '" data-job="' + job + '">' + T('fi_org') + '</button>' : '') +
-        '<button class="btn sm" data-job="' + job + '" data-img="' + esc(r.image) + '" data-frame="' + esc(r.frame) + '">' + T('fi_open') + '</button></div>' +
+        '<button class="btn sm" data-job="' + job + '" data-img="' + esc(r.image) + '" data-frame="' + esc(r.frame) + '"' + (r.box && r.box.length === 4 ? ' data-box="' + esc(r.box.join(',')) + '"' : '') + '>' + T('fi_open') + '</button></div>' +
         (r.crop ? '<img loading="lazy" alt="" src="/img/' + job + '/crop/' + r.crop.split('/').map(encodeURIComponent).join('/') + '">' : '') +
         '<div class="tx">' + esc(t.slice(0, m[0])) + '<mark>' + esc(t.slice(m[0], m[1])) + '</mark>' + esc(t.slice(m[1])) + '</div>' +
         '<div class="note-row"><input class="note-in" data-note="1" maxlength="300" placeholder="' + esc(T('mk_note_ph')) + '" value="' + esc(r.note || '') + '"></div></div>';
@@ -1816,14 +1820,29 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
   function findRow(job, key) {
     return RES && RES.rows.filter(function (r) { return (r.job || RES.sum.id) === job && (r.key || r.image || r.frame) === key; })[0];
   }
-  var VW = { job: '', img: '', prev: '', next: '' };
-  function openViewer(job, img, frameLabel) {
+  var VW = { job: '', img: '', prev: '', next: '', box: null, boxImg: '' };
+  // the red box of the find on the page: its pixels are those of the panel shown, so it is placed in % of the picture
+  function placeBox(scroll) {
+    var el = $('vwBox'), im = $('vwImg'), b = VW.box;
+    var on = !!b && VW.img === VW.boxImg && im.complete && im.naturalWidth > 0;
+    el.hidden = !on;
+    if (!on) return;
+    var w = im.naturalWidth, h = im.naturalHeight, x0 = Math.max(0, b[0]), y0 = Math.max(0, b[1]);
+    el.style.left = (100 * x0 / w) + '%'; el.style.top = (100 * y0 / h) + '%';
+    el.style.width = (100 * (Math.min(w, b[2]) - x0) / w) + '%';
+    el.style.height = (100 * (Math.min(h, b[3]) - y0) / h) + '%';
+    if (scroll) el.scrollIntoView({ block: 'center', inline: 'center' });
+  }
+  $('vwImg').onload = function () { placeBox(true); };
+  function openViewer(job, img, frameLabel, box) {
+    if (box !== undefined) { VW.box = box; VW.boxImg = box ? img : ''; }
     VW.job = job; VW.img = img; VW.prev = ''; VW.next = '';
+    $('vwBox').hidden = true;
     var lbl = frameLabel || img.replace(/\.[^.]+$/, '');
     $('vwT').textContent = T('vw_page', lbl); $('vwPos').textContent = '';
     $('vwPrev').disabled = true; $('vwNext').disabled = true;
     $('vwPrev').title = T('vw_prev'); $('vwNext').title = T('vw_next');
-    $('vwImg').className = ''; $('vwZoom').textContent = T('zoom');
+    $('vwImg').className = ''; $('vwWrap').className = ''; $('vwZoom').textContent = T('zoom');
     $('vwImg').src = '/img/' + job + '/panel/' + encodeURIComponent(img);
     if (!$('viewer').open) $('viewer').showModal();
     api('/api/panels?job=' + encodeURIComponent(job) + '&image=' + encodeURIComponent(img)).then(function (d) {
@@ -1860,7 +1879,8 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     var o = e.target.closest('[data-org]');
     if (o) return api('/api/origin', { job: o.dataset.job, frame: o.dataset.org }).catch(oops);
     var b = e.target.closest('[data-img]'); if (!b) return;
-    openViewer(b.dataset.job, b.dataset.img, b.dataset.frame);
+    var bx = (b.dataset.box || '').split(',').map(Number);
+    openViewer(b.dataset.job, b.dataset.img, b.dataset.frame, bx.length === 4 && bx.every(isFinite) ? bx : null);
   };
   $('fiCards').addEventListener('change', function (e) {
     var inp = e.target.closest('[data-note]');
@@ -1874,7 +1894,10 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     if (e.key === 'Enter' && e.target.matches('[data-note]')) { e.preventDefault(); e.target.blur(); }
   });
   $('vwClose').onclick = function () { $('viewer').close(); };
-  $('vwZoom').onclick = $('vwImg').onclick = function () { var z = $('vwImg').classList.toggle('zoom'); $('vwZoom').textContent = T(z ? 'unzoom' : 'zoom'); };
+  $('vwZoom').onclick = $('vwImg').onclick = function () {
+    var z = $('vwImg').classList.toggle('zoom'); $('vwWrap').classList.toggle('zoom', z); $('vwZoom').textContent = T(z ? 'unzoom' : 'zoom');
+    placeBox(true);
+  };
 
   // ------------------------------------------------------------ agent
   // Genealogy Agent Bench, runs up to 2026-12-05 (points out of 100)

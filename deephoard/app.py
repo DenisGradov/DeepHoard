@@ -2473,7 +2473,7 @@ class Jobs:
         return {"id": jid, "name": j["name"], "queries": qs, "thr5": thr5,
                 "thr2": thr2, "note": s.get("note", "")}
 
-    ROWS_KEPT = 100_000                  # lines kept in memory, about 55 MB; the ones used longest ago go first
+    ROWS_KEPT = 100_000                  # lines kept in memory, about 75 MB; the ones used longest ago go first
 
     def lines(self, jid: str, q: str, limit: int) -> list[tuple]:
         """The first `limit` lines of one surname in one book, read once and kept while its file and crops stay the same.
@@ -2508,10 +2508,12 @@ class Jobs:
                         break
                     r = json.loads(line)
                     c = str(r.get("crop") or "") if live else f"{k:03d}.jpg"
+                    bb, sx = r.get("bbox"), r.get("span_x")    # the red box of the crop, in pixels of the panel
+                    box = (min(sx), bb[1] - 4, max(sx), bb[3] + 4) if bb and sx and len(bb) == 4 and len(sx) == 2 else ()
                     out.append((r["score"], r["frame"], r["image"], bool(origin(j, r["frame"])), r.get("text", ""),
                                 tuple(r.get("mark") or (0, 0)), r.get("form", ""), r.get("top") == "split",
                                 bool((r.get("trap") or {}).get("demoted")), f"{safe}_crops/{c}" if c in crops else "",
-                                r.get("mid") or r["image"] or r["frame"]))   # "mid": one more find of the same page
+                                r.get("mid") or r["image"] or r["frame"], box))   # "mid": one more find of the same page
         except (OSError, ValueError):
             return out                                       # a file being written: not kept
         with self.rlock:
@@ -2524,11 +2526,11 @@ class Jobs:
 
     def rows(self, jid: str, q: str, limit: int = 600) -> list[dict]:
         out = []
-        for k, (sc, frame, image, org, text, mark, form, split, trap, crop, key) in enumerate(self.lines(jid, q, limit)):
+        for k, (sc, frame, image, org, text, mark, form, split, trap, crop, key, box) in enumerate(self.lines(jid, q, limit)):
             mk = get_mark(jid, q, key)
             out.append({"rank": k + 1, "score": sc, "frame": frame, "image": image, "key": key, "origin": org,
                         "text": text, "mark": list(mark), "form": form, "split": split, "trap": trap,
-                        "mark_st": mk.get("status", ""), "note": mk.get("note", ""), "crop": crop})
+                        "mark_st": mk.get("status", ""), "note": mk.get("note", ""), "crop": crop, "box": list(box)})
         return out
 
     def has_find(self, jid: str, q: str, image: str) -> bool:
