@@ -23,7 +23,7 @@ from transformers import TrOCRProcessor, VisionEncoderDecoderModel  # noqa: E402
 from transformers.modeling_outputs import BaseModelOutput  # noqa: E402
 
 from . import config
-from .device import DEVICE, model_dtype, synchronize
+from .device import DEVICE, empty_cache, model_dtype, out_of_memory, synchronize
 
 
 class Proc(TrOCRProcessor):
@@ -149,43 +149,60 @@ class Engine:
         t0 = time.time()
         res = [0.0] * len(items)
         order = sorted(range(len(items)), key=lambda i: len(items[i][1]))
-        batches, cur = [], []
-        for i in order:  # token budget per batch (long prefixes -> smaller batch)
-            cur.append(i)
-            if len(cur) >= self.dec_batch or len(cur) * (len(items[i][1]) // 2 + 4) > self.tok_budget:
-                batches.append(cur)
-                cur = []
-        if cur:
-            batches.append(cur)
-        start_id = self.model.config.decoder_start_token_id
-        pad_id = self.model.config.pad_token_id
-        for idx in batches:
-            texts = [items[i][1] for i in idx]
-            enc_t = self.tok(texts, padding=True, truncation=True, max_length=96, return_tensors="pt", return_offsets_mapping=True)
-            offs = enc_t.pop("offset_mapping")
-            labels = enc_t.input_ids.masked_fill(enc_t.attention_mask == 0, -100)
-            dec_in = torch.full_like(labels, pad_id)
-            dec_in[:, 1:] = labels[:, :-1].masked_fill(labels[:, :-1] == -100, pad_id)
-            dec_in[:, 0] = start_id
-            sel = torch.zeros(labels.shape, dtype=torch.bool)
-            for r, i in enumerate(idx):
-                _li, _p, c0, c1 = items[i]
-                o = offs[r]
-                sel[r] = (o[:, 1] > o[:, 0]) & ~((o[:, 1] <= c0) | (o[:, 0] >= c1))
-            # only positions that carry a surname token are needed
-            lines_idx = torch.tensor([items[i][0] for i in idx], device=DEVICE)
-            hs = enc.index_select(0, lines_idx)
-            with torch.autocast(DEVICE, dtype=torch.bfloat16, enabled=self.dtype == torch.bfloat16):
-                logits = self.model(encoder_outputs=BaseModelOutput(last_hidden_state=hs), decoder_input_ids=dec_in.to(DEVICE)).logits
-            selc = sel.to(DEVICE)
-            lg = logits[selc].float()  # n_sel x V
-            tg = labels.to(DEVICE)[selc]
-            ll = lg.gather(-1, tg.unsqueeze(-1)).squeeze(-1) - torch.logsumexp(lg, -1)
-            rowid = torch.arange(labels.shape[0], device=DEVICE).unsqueeze(1).expand_as(labels)[selc]
-            sums = torch.zeros(labels.shape[0], device=DEVICE).index_add_(0, rowid, ll).cpu().tolist()
+        pos = 0
+        while pos < len(order):
+            n = 0  # lines in this batch: up to dec_batch, fewer for long prefixes (token budget)
+            while pos + n < len(order):
+                n += 1
+                if n >= self.dec_batch or n * (len(items[order[pos + n - 1]][1]) // 2 + 4) > self.tok_budget:
+                    break
+            idx = order[pos:pos + n]
+            try:
+                sums = self.score_batch(enc, items, idx)
+            except RuntimeError as e:
+                if n == 1 or not out_of_memory(e):
+                    raise
+                sums = None
+            if sums is None:  # out of the except block, so the failed tensors are already freed
+                # A dense page (many candidates with long prefixes) can run the card out of memory. The same lines
+                # are tried again as a batch of half the size, and no later batch is larger than that.
+                empty_cache()
+                self.dec_batch = n // 2
+                self.tok_budget = min(self.tok_budget, n * (len(items[idx[-1]][1]) // 2 + 4) // 2)
+                print(f"a verifier batch of {n} lines did not fit in the GPU memory: batches of {self.dec_batch} from now on", flush=True)
+                continue
             for r, i in enumerate(idx):
                 res[i] = sums[r]
+            pos += n
         synchronize()
         self.t_dec += time.time() - t0
         self.n_dec += len(items)
         return res
+
+    def score_batch(self, enc: torch.Tensor, items: list[tuple[int, str, int, int]], idx: list[int]) -> list[float]:
+        """One batch of score(): idx are places in items, shortest prefix first."""
+        start_id = self.model.config.decoder_start_token_id
+        pad_id = self.model.config.pad_token_id
+        texts = [items[i][1] for i in idx]
+        enc_t = self.tok(texts, padding=True, truncation=True, max_length=96, return_tensors="pt", return_offsets_mapping=True)
+        offs = enc_t.pop("offset_mapping")
+        labels = enc_t.input_ids.masked_fill(enc_t.attention_mask == 0, -100)
+        dec_in = torch.full_like(labels, pad_id)
+        dec_in[:, 1:] = labels[:, :-1].masked_fill(labels[:, :-1] == -100, pad_id)
+        dec_in[:, 0] = start_id
+        sel = torch.zeros(labels.shape, dtype=torch.bool)
+        for r, i in enumerate(idx):
+            _li, _p, c0, c1 = items[i]
+            o = offs[r]
+            sel[r] = (o[:, 1] > o[:, 0]) & ~((o[:, 1] <= c0) | (o[:, 0] >= c1))
+        # only positions that carry a surname token are needed
+        lines_idx = torch.tensor([items[i][0] for i in idx], device=DEVICE)
+        hs = enc.index_select(0, lines_idx)
+        with torch.autocast(DEVICE, dtype=torch.bfloat16, enabled=self.dtype == torch.bfloat16):
+            logits = self.model(encoder_outputs=BaseModelOutput(last_hidden_state=hs), decoder_input_ids=dec_in.to(DEVICE)).logits
+        selc = sel.to(DEVICE)
+        lg = logits[selc].float()  # n_sel x V
+        tg = labels.to(DEVICE)[selc]
+        ll = lg.gather(-1, tg.unsqueeze(-1)).squeeze(-1) - torch.logsumexp(lg, -1)
+        rowid = torch.arange(labels.shape[0], device=DEVICE).unsqueeze(1).expand_as(labels)[selc]
+        return torch.zeros(labels.shape[0], device=DEVICE).index_add_(0, rowid, ll).cpu().tolist()

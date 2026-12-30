@@ -80,6 +80,13 @@ def synchronize() -> None:
         torch.xpu.synchronize()
 
 
+def out_of_memory(e: Exception) -> bool:
+    """torch.OutOfMemoryError on CUDA, a RuntimeError "... out of memory" on MPS; Intel's driver has words of its own
+    (UR_RESULT_ERROR_OUT_OF_DEVICE_MEMORY)."""
+    t = str(e).lower()
+    return "out of memory" in t or "out_of_device_memory" in t
+
+
 def empty_cache() -> None:
     if DEVICE == "cuda":
         torch.cuda.empty_cache()
