@@ -804,6 +804,7 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     s_done: ['готово', 'done', 'klaar'],
     s_stopping: ['зупиняємо…', 'stopping…', 'bezig met stoppen…'],
     s_wait_dl: ['чекає на завантаження', 'waiting for download', 'wacht op download'],
+    s_paused: ['на паузі', 'paused', 'gepauzeerd'],
     s_pdf: ['розкладаємо на сторінки: {0}', 'splitting into pages: {0}', 'opsplitsen in pagina\'s: {0}'],
     s_mb: ['завантажено {0} з {1}', 'downloaded {0} of {1}', '{0} van {1} gedownload'],
     s_frames: ['кадрів {0} з {1}', 'frames {0} of {1}', 'beelden {0} van {1}'],
@@ -1026,6 +1027,7 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     [/^FamilySearch відповів помилкою (\d+)/, 'FamilySearch answered with error $1'],
     [/^FamilySearch не знає такої плівки.*/, 'FamilySearch does not know this film. Check the number.'],
     [/^FamilySearch просить зупинитися.*/, 'FamilySearch asks to stop (too many requests). Wait a few hours and press Resume.'],
+    [/^Завантаження на паузі \(FamilySearch 429\)\. Продовжиться о (\d+:\d+:\d+)\.$/, 'Download paused (FamilySearch 429). Will resume at $1.'],
     [/^Впишіть, що шукати\.$/, 'Type what to look for.'],
     [/^За цим посиланням не вдалося визначити плівку.*/, 'The film could not be told from this link. Paste the film number (7-9 digits): it is on the catalogue page next to the camera icon.'],
     [/^За цим посиланням немає файлів PDF.*/, 'There are no PDF, jpg or png files at this link. Open the page of the book file itself and copy its address.'],
@@ -1428,7 +1430,14 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
       : T(d.unit === 'frames' ? 's_frames' : 's_files', nf.format(d.done || 0), nf.format(d.total || 0));
   }
   function statusText(x) {
-    if (x.phase === 'download') return x.status === 'queued' ? T('s_wait_dl') : (x.status === 'stopping' ? T('s_stopping') + ' ' : x.status === 'error' ? T('s_error') + ': ' : x.status === 'stopped' ? T('s_stopped0') + ': ' : '') + dlText(x);
+    if (x.phase === 'download') {
+      if (x.status === 'queued') {
+        var hasProg = x.download && (x.download.done || 0) > 0;
+        if (x.error) return T('s_paused') + (hasProg ? ': ' + dlText(x) : '');
+        return hasProg ? T('s_wait_dl') + ': ' + dlText(x) : T('s_wait_dl');
+      }
+      return (x.status === 'stopping' ? T('s_stopping') + ' ' : x.status === 'error' ? T('s_error') + ': ' : x.status === 'stopped' ? T('s_stopped0') + ': ' : '') + dlText(x);
+    }
     if (x.status === 'done') return T('s_done');
     if (x.status === 'stopped') return x.progress.pct >= 99.5 ? T('s_stopped0') : T('s_stopped', Math.floor(x.progress.pct));
     if (x.status === 'error') return T('s_error');
@@ -1441,7 +1450,7 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     return ' · ' + T('s_off', off.slice(0, 3).join(', ') + (off.length > 3 ? ' +' + (off.length - 3) : ''));
   }
   function rowHtml(x, movable, first, last) {
-    var lv = live(x), a = '', d = x.download, pct = lv && d && d.total ? Math.min(100, 100 * (d.done || 0) / d.total) : 0;
+    var lv = live(x), a = '', d = x.download, showBar = d && d.total && (lv || (x.phase === 'download' && x.status === 'queued' && ((d.done || 0) > 0 || x.error))), pct = showBar ? Math.min(100, 100 * (d.done || 0) / d.total) : 0;
     if (x.has_results) a += '<button class="btn sm' + (x.finds.sure ? ' primary' : '') + '" data-a="open" data-id="' + x.id + '">' + T('fi_n', x.finds.sure) + '</button>';
     if (x.status === 'stopped' || x.status === 'error') a += '<button class="btn sm" data-a="run" data-id="' + x.id + '">' + T(x.status === 'error' && x.phase === 'search' ? 'retry' : 'a_resume') + '</button>';
     if (lv || x.status === 'queued') a += '<button class="btn sm" data-a="stop" data-id="' + x.id + '"' + (x.status === 'stopping' ? ' disabled' : '') + '>' + T('a_stop') + '</button>';
@@ -1451,8 +1460,9 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     var st = lv ? 'live' : x.status === 'new' ? 'queued' : x.status;
     var h = '<div class="row' + (movable ? '' : ' fixed') + '"' + (movable ? ' draggable="true"' : '') + ' data-row="' + x.id + '">' + (movable ? '<span class="grip" aria-hidden="true">⋮⋮</span>' : '') +
       '<span class="st ' + st + '"></span><div class="t"><b>' + esc(x.name) + '</b><span class="muted small">' + T('k_' + x.kind) + ' · ' + esc(statusText(x) + offText(x)) + '</span>' +
-      (lv && d ? '<div class="bar" style="margin-top:8px"><i style="width:' + pct.toFixed(1) + '%"></i></div>' : '') + '</div><div class="acts">' + a + '</div></div>';
+      (showBar ? '<div class="bar" style="margin-top:8px"><i style="width:' + pct.toFixed(1) + '%"></i></div>' : '') + '</div><div class="acts">' + a + '</div></div>';
     if (x.closed) h += '<div class="small muted" style="margin-top:4px">' + esc(T('dl_closed', x.closed)) + '</div>';
+    if (x.status === 'queued' && x.phase === 'download' && x.error) h += '<div class="small" style="margin-top:4px;color:var(--cand)">' + esc(errText(x.error)) + '</div>';
     if (x.status === 'error') h += '<div class="err small" style="margin-top:4px">' + (x.phase === 'download' ? esc(errText(x.error)) : (x.hint === 'vram' || x.hint === 'ram' ? esc(T('e_' + x.hint)) + '<details>' : T('e_search') + '<button class="link" data-open="contact">' + T('e_write') + '</button>.<details>') + '<summary>' + T('details') + '</summary><pre>' + esc(x.error) + '</pre></details>') + '</div>';
     return h;
   }

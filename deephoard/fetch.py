@@ -48,6 +48,13 @@ class LoggedOut(Refused):
     """FamilySearch did not take the session: 401 / 403 or its sign-in page (a 403 may also be a closed film)."""
 
 
+class RateLimited(Refused):
+    """FamilySearch answered 429; retry_after is the wait in seconds."""
+    def __init__(self, message: str, retry_after: int = 600):
+        super().__init__(message)
+        self.retry_after = retry_after
+
+
 def nap(seconds: float, stopped) -> None:
     end = time.time() + seconds
     while time.time() < end:
@@ -222,7 +229,13 @@ def fs_get(url: str, cookie: str, timeout: int = 90) -> bytes:
             raise LoggedOut("FamilySearch не пускає: вхід застарів або ця плівка відкрита не всім. Увійдіть ще раз; якщо не допоможе, "
                           "плівку можна дивитися лише в читальні FamilySearch.") from e
         if e.code == 429:
-            raise Refused("FamilySearch просить зупинитися (забагато запитів). Зачекайте кілька годин і натисніть «Продовжити».") from e
+            ra_raw = (e.headers.get("Retry-After") if e.headers else "") or ""
+            wait = 600
+            if ra_raw.strip().isdigit():
+                wait = max(60, min(7200, int(ra_raw.strip())))
+            until_str = time.strftime("%H:%M:%S", time.localtime(time.time() + wait))
+            msg = f"Завантаження на паузі (FamilySearch 429). Продовжиться о {until_str}."
+            raise RateLimited(msg, retry_after=wait) from e
         if e.code == 404:
             raise ValueError("FamilySearch не знає такої плівки. Перевірте номер.") from e
         if 300 <= e.code < 400:

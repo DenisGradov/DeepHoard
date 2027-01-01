@@ -2882,6 +2882,9 @@ class Books:
             status, err = "done", ""
         except F.Stop:
             status, err = "stopped", ""
+        except F.RateLimited as e:
+            status, err = "queued", str(e)
+            b["retry_at"] = time.time() + e.retry_after
         except F.Refused as e:
             status, err = "error", str(e)
             self.fs_gone(e)                                # the session is gone: the page asks to sign in again
@@ -2895,6 +2898,8 @@ class Books:
                     JOBS.add(b["dir"], order=b.get("order"), book=b["id"], search_id=b.get("search_id", ""))
                 except Exception as e:  # noqa: BLE001
                     status, err = "error", str(e) or type(e).__name__
+            if status != "queued":
+                b.pop("retry_at", None)
             b.update(status=status, error=err)
             self.procs[lane] = None
             self.dls.pop(b["id"], None)
@@ -2905,8 +2910,18 @@ class Books:
             self.wake.ev[lane].wait(timeout=3)
             self.wake.ev[lane].clear()
             with LOCK:
-                todo = sorted((b for b in self.items.values() if b["status"] == "queued" and self.lane(b) == lane),
-                              key=lambda b: b.get("order", 0))
+                now = time.time()
+                queued = sorted((b for b in self.items.values() if b["status"] == "queued" and self.lane(b) == lane),
+                                key=lambda b: b.get("order", 0))
+                # If any FS book is waiting out a 429 Retry-After, pause the whole FS lane until then
+                wait_until = max((b.get("retry_at", 0) for b in queued), default=0) if lane == "fs" else 0
+                if wait_until > now:
+                    todo = []
+                else:
+                    for b in queued:
+                        if b.pop("retry_at", None) is not None and b.get("error", "").startswith("Завантаження на паузі"):
+                            b["error"] = ""
+                    todo = queued
             if todo and todo[0]["id"] in self.items:
                 try:
                     self.run_one(todo[0])
