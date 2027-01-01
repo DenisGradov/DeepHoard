@@ -233,6 +233,7 @@ def fs_get(url: str, cookie: str, timeout: int = 90) -> bytes:
             wait = 600
             if ra_raw.strip().isdigit():
                 wait = max(60, min(7200, int(ra_raw.strip())))
+            wait += random.randint(60, 120)
             until_str = time.strftime("%H:%M:%S", time.localtime(time.time() + wait))
             msg = f"Завантаження на паузі (FamilySearch 429). Продовжиться о {until_str}."
             raise RateLimited(msg, retry_after=wait) from e
