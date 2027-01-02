@@ -9,8 +9,10 @@ Retry-After) is obeyed. No ways around their limits.
 FamilySearch: the person signs in themselves in a browser window that the program opens with its own profile; the
 program never sees the password, it reads the session cookies of that window (Chrome DevTools protocol on a local
 port) and then asks for the frames one by one with pauses. FamilySearch's terms do not allow automated downloading:
-the page says so before the first download. Closed frames (401 / 403 while the session still works) are skipped; the
-download stops at a 429, when the session has expired and when the film is closed whole.
+the page says so before the first download. Closed frames (401 / 403 while the session still works) are skipped. At a 429
+the whole FamilySearch queue is silent for at least as long as the site asks and then goes on by itself (FsPace); after
+several waits in a row without a single frame it stops, and the person says whether to go on. A film stops when it is
+closed whole and when the session has expired: then the queue waits until the person signs in again.
 """
 from __future__ import annotations
 
@@ -19,9 +21,11 @@ import json
 import os
 import random
 import re
+import threading
 import time
 import urllib.error
 import urllib.request
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlencode, urljoin, urlparse
 
@@ -33,7 +37,14 @@ DAS = (os.environ.get("DEEPHOARD_FS_DAS") or "https://sg30p0.familysearch.org/se
 FS_HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36",
               "Accept": "application/json, text/plain, */*", "Referer": "https://www.familysearch.org/",
               "Accept-Language": "en-US,en;q=0.9"}
-FS_PAUSE = (1.5, 3.0)       # seconds between two frames
+FS_PAUSE = (5.0, 9.0)       # seconds between two frames; longer after a refusal (FsPace)
+FS_SLOW_MAX = 3.0           # the pause grows by half with each new refusal, up to this many times
+FS_REST = 1800.0            # how long to be silent after a 429 that names no term
+FS_REST_MIN = 600.0         # the shortest silence, also when the site names less
+FS_REST_MAX = 6 * 3600.0    # the longest silence, unless the site itself asks for more
+FS_KNOWN_MAX = 3600.0       # the longest silence a new refusal starts with
+FS_WAITS = 5                # so many waits in a row may bring no frame, then the person says whether to go on
+FS_FORGET = 24 * 3600.0     # a day without refusals: the usual pause and terms again
 
 
 class Stop(Exception):
@@ -46,6 +57,18 @@ class Refused(Exception):
 
 class LoggedOut(Refused):
     """FamilySearch did not take the session: 401 / 403 or its sign-in page (a 403 may also be a closed film)."""
+
+
+class TooMany(Refused):
+    """FamilySearch asks to wait (429, or 503 with a term). wait: for how many seconds, None when it does not say."""
+
+    def __init__(self, wait: float | None = None):
+        super().__init__("FamilySearch просить зачекати: забагато запитів.")
+        self.wait = wait
+
+
+class NoLink(RuntimeError):
+    """No connection to FamilySearch: nothing was answered."""
 
 
 def nap(seconds: float, stopped) -> None:
@@ -211,36 +234,80 @@ def _open(req, timeout):
     return urllib.request.urlopen(req, timeout=timeout)
 
 
+def retry_after(value: str | None) -> float | None:
+    """The Retry-After header in seconds: it holds either a number of seconds or a date."""
+    value = (value or "").strip()
+    try:
+        wait = float(value) if re.fullmatch("[0-9]{1,9}", value) else parsedate_to_datetime(value).timestamp() - time.time()
+    except (TypeError, ValueError, OverflowError, OSError):
+        return None
+    return max(0.0, wait) if wait < 30 * 24 * 3600 else None    # more than a month: not seconds
+
+
+def fs_answer(e: urllib.error.HTTPError, cookie: str = "") -> dict:
+    """What FamilySearch answered, word for word, for the log: the code, the headers about its limits (of the rest only
+    the names), the start of the text. The session itself, e-mails, addresses of computers and
+    long strings with digits, which may be keys, are cut out."""
+    own = sorted({v for v in re.split(r"[;=\s]+", cookie) if len(v) > 7}, key=len, reverse=True)
+
+    def hide(s: str) -> str:
+        for v in own:
+            s = s.replace(v, "...")
+        return re.sub(r"[\w.+-]+@[\w-]+\.[\w.-]+|(?=[\w-]*\d)[\w-]{24,}"
+                      r"|\d{1,3}(?:\.\d{1,3}){3}|(?:[\da-fA-F]{0,4}:){3,}[\da-fA-F.]*", "...", " ".join(s.split()))
+    try:
+        text = e.read(4000).decode("utf-8", "replace") if e.fp else ""
+    except (OSError, ValueError, http.client.HTTPException):
+        text = ""
+    heads = {k: hide(v)[:200] for k, v in (e.headers or {}).items()
+             if re.search(r"retry|limit|remain|reset|quota|warning|processing|^(server|date|content-type)$", k, re.I)}
+    return {"code": e.code, "reason": hide(str(e.reason)), "headers": heads, "text": hide(text)[:600],
+            "other_headers": sorted({k.lower() for k in (e.headers or {})} - {k.lower() for k in heads})}
+
+
+def fs_error(e: urllib.error.HTTPError, url: str) -> Exception:
+    """The refusal of FamilySearch in the words of the page."""
+    if e.code in (401, 403):
+        return LoggedOut("FamilySearch не пускає: вхід застарів або ця плівка відкрита не всім. Увійдіть ще раз; якщо не допоможе, "
+                         "плівку можна дивитися лише в читальні FamilySearch.")
+    if e.code == 429 or (e.code == 503 and e.headers and e.headers.get("Retry-After")):      # 503: out of service, with a term
+        return TooMany(retry_after(e.headers.get("Retry-After") if e.headers else None))
+    if e.code == 404:
+        return ValueError("FamilySearch не знає такої плівки. Перевірте номер.")
+    if 300 <= e.code < 400:
+        # where the refused redirect led: the scheme and the host only, the rest of a signed link stays out of the log
+        to = (e.headers.get("Location") if e.headers else "") or ""
+        u = urlparse(urljoin(url, to))
+        if to and u.hostname:
+            return RuntimeError(f"FamilySearch відповів помилкою {e.code}: переспрямування на {u.scheme}://{u.hostname}")
+    return RuntimeError(f"FamilySearch відповів помилкою {e.code}")
+
+
+ASKED = [0]                 # requests to FamilySearch since the last 429, for the log
+
+
 def fs_get(url: str, cookie: str, timeout: int = 90) -> bytes:
+    ASKED[0] += 1
     try:
         with _fs().open(urllib.request.Request(url, headers={**FS_HEADERS, "Cookie": cookie}), timeout=timeout) as r:
             if "text/html" in (r.headers.get("Content-Type") or "") and not url.endswith(".jpg"):
                 raise LoggedOut("FamilySearch просить увійти знову. Натисніть «Увійти у FamilySearch».")
             return r.read()
     except urllib.error.HTTPError as e:
-        if e.code in (401, 403):
-            raise LoggedOut("FamilySearch не пускає: вхід застарів або ця плівка відкрита не всім. Увійдіть ще раз; якщо не допоможе, "
-                          "плівку можна дивитися лише в читальні FamilySearch.") from e
-        if e.code == 429:
-            raise Refused("FamilySearch просить зупинитися (забагато запитів). Зачекайте кілька годин і натисніть «Продовжити».") from e
-        if e.code == 404:
-            raise ValueError("FamilySearch не знає такої плівки. Перевірте номер.") from e
-        if 300 <= e.code < 400:
-            # where the refused redirect led: the scheme and the host only, the rest of a signed link stays out of the log
-            to = (e.headers.get("Location") if e.headers else "") or ""
-            u = urlparse(urljoin(url, to))
-            if to and u.hostname:
-                raise RuntimeError(f"FamilySearch відповів помилкою {e.code}: переспрямування на {u.scheme}://{u.hostname}") from e
-        raise RuntimeError(f"FamilySearch відповів помилкою {e.code}") from e
+        err = fs_error(e, url)
+        err.answer = fs_answer(e, cookie)
+        raise err from e
     except (urllib.error.URLError, OSError, http.client.HTTPException) as e:
-        raise RuntimeError(f"немає зв'язку з FamilySearch: {getattr(e, 'reason', e)}") from e
+        raise NoLink(f"немає зв'язку з FamilySearch: {getattr(e, 'reason', e)}") from e
 
 
 def fs_session_ok(cookie: str) -> bool:
     try:
         json.loads(fs_get(f"{DAS}/dgs:007812391", cookie, 30))
         return True
-    except (Refused, ValueError, RuntimeError):
+    except TooMany:                                       # says nothing about the session
+        raise
+    except (Refused, ValueError):
         return False
 
 
@@ -261,6 +328,8 @@ def fs_session_gone(cookie: str) -> bool:
         return False
     except LoggedOut:
         return True
+    except TooMany:
+        raise
     except (Refused, ValueError, RuntimeError):
         return False
 
@@ -298,5 +367,98 @@ def fs_frame(apid: str, cookie: str, dest: Path) -> None:
     os.replace(tmp, dest)
 
 
-def fs_pause(stopped) -> None:
-    nap(random.uniform(*FS_PAUSE), stopped)
+def fs_pause(stopped, slow: float = 1.0) -> None:
+    nap(random.uniform(*FS_PAUSE) * slow, stopped)
+
+
+class FsPace:
+    """How often FamilySearch is asked and how long it is left alone after a 429. One for the whole queue, not for a film.
+    Kept on the disk, so that a restart does not forget the wait.
+
+    After a refusal there is silence for at least as long as the site asks. When it refuses again right after that, the
+    silence goes on for as long again as it has lasted, and the whole silence that helped is the first one of the next
+    refusal. After FS_WAITS such waits the queue stops (vain). Each new refusal (not a repeated one right after the
+    silence) also makes the pause between two frames longer. A day without refusals: all from the start."""
+
+    KEEP = ("until", "first", "tries", "known", "slow", "last")
+
+    def __init__(self, file: Path):
+        self.file, self.lock = file, threading.Lock()
+        self.got, self.began = 0, 0.0                     # answers since the last silence and when they began, for the log
+        self.reset()
+        try:
+            d = json.loads(file.read_text(encoding="utf-8"))
+            for k in self.KEEP:
+                setattr(self, k, max(0.0, float(d[k])))
+            self.slow = min(max(1.0, self.slow), FS_SLOW_MAX)
+        except (OSError, ValueError, KeyError, TypeError):
+            self.reset()
+
+    def reset(self) -> None:
+        self.until = self.first = self.tries = self.known = self.last = 0.0
+        self.slow = 1.0
+
+    def save(self) -> None:
+        try:
+            self.file.parent.mkdir(parents=True, exist_ok=True)
+            self.file.write_text(json.dumps({k: getattr(self, k) for k in self.KEEP}), encoding="utf-8")
+        except OSError:
+            pass                                          # the wait still holds until the program is closed
+
+    def left(self) -> float:
+        """Seconds of silence still to go; 0 = ask away."""
+        now = time.time()
+        if now < self.last - 60:                          # the clock of the computer was set back
+            self.until = min(self.until, now + FS_REST)
+        return max(0.0, self.until - now)
+
+    def vain(self) -> bool:
+        """So many waits in a row have brought no frame: the queue stops, the person says whether to go on."""
+        return self.tries > FS_WAITS
+
+    def again(self) -> None:
+        """The person says to go on: the waits are counted from the start."""
+        with self.lock:
+            if self.vain():
+                self.first = self.tries = 0
+                self.save()
+
+    def came(self) -> None:
+        """The site answers again: a frame has come or is closed."""
+        with self.lock:
+            if self.first:
+                if self.tries > 1:                        # the first term was too short: start with the one that helped
+                    self.known = min(self.until - self.first, FS_KNOWN_MAX)
+                self.first = self.tries = self.got = 0
+                self.save()
+            if not self.got:
+                self.began = time.time()
+            self.got += 1
+
+    def refused(self, wait: float | None) -> None:
+        """A 429 has come; wait: the seconds the site asks for."""
+        with self.lock:
+            now, asked = time.time(), FS_REST if wait is None else max(FS_REST_MIN, wait)
+            if self.last and now - self.last > FS_FORGET:
+                self.reset()
+            if now - self.until > FS_REST_MIN:            # nobody asked for a while: not a refusal right after the wait
+                self.first = self.tries = 0
+            if not self.first:
+                self.first, rest = now, max(asked, self.known)
+                self.slow = min(self.slow * 1.5, FS_SLOW_MAX)
+            else:
+                rest = max(asked, now - self.first)
+            self.tries += 1
+            if self.vain():                               # the person says when to go on: not later than the site lets
+                rest = asked
+            self.until = now + max(self.left(), max(asked, min(rest, FS_REST_MAX)) * 1.03 + 5)    # never sooner than it was
+            self.last, self.got = now, 0
+            self.save()
+
+    def pause(self, stopped) -> None:
+        """Between two frames."""
+        if self.slow > 1 and time.time() - self.last > FS_FORGET:
+            with self.lock:
+                self.reset()
+                self.save()
+        fs_pause(stopped, self.slow)

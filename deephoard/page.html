@@ -804,6 +804,7 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     s_done: ['готово', 'done', 'klaar'],
     s_stopping: ['зупиняємо…', 'stopping…', 'bezig met stoppen…'],
     s_wait_dl: ['чекає на завантаження', 'waiting for download', 'wacht op download'],
+    s_rest: ['на паузі: сайт просить зачекати, спробуємо о {0}', 'paused: the site asks to wait, we try again at {0}', 'gepauzeerd: de site vraagt te wachten, we proberen het weer om {0}'],
     s_pdf: ['розкладаємо на сторінки: {0}', 'splitting into pages: {0}', 'opsplitsen in pagina\'s: {0}'],
     s_mb: ['завантажено {0} з {1}', 'downloaded {0} of {1}', '{0} van {1} gedownload'],
     s_frames: ['кадрів {0} з {1}', 'frames {0} of {1}', 'beelden {0} van {1}'],
@@ -895,7 +896,7 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     w_n: ['Знайдено файлів: {0}. Зніміть позначки з непотрібних.', 'Files found: {0}. Untick the ones you do not need.', 'Bestanden gevonden: {0}. Vink uit wat u niet nodig hebt.'],
     w_sel: ['Вибрано: {0}, {1}', 'Chosen: {0}, {1}', 'Gekozen: {0}, {1}'],
     w_pick: ['Позначте хоча б один файл.', 'Tick at least one file.', 'Vink minstens één bestand aan.'],
-    fs_warn: ['<b>Ризик для акаунта.</b> Правила <button class="link" data-open="fs_home">FamilySearch</button> забороняють завантажувати знімки програмами: акаунт можуть заблокувати. Програма качає повільно, закриті кадри пропускає і зупиняється, коли сайт просить зачекати або увійти знову.', '<b>Risk for the account.</b> The rules of <button class="link" data-open="fs_home">FamilySearch</button> forbid downloading images with programs: the account can be blocked. The program downloads slowly, skips closed frames and stops when the site asks to wait or to sign in again.', '<b>Risico voor het account.</b> De regels van <button class="link" data-open="fs_home">FamilySearch</button> verbieden het downloaden van afbeeldingen met programma\'s: het account kan worden geblokkeerd. Het programma downloadt langzaam, slaat gesloten beelden over en stopt wanneer de site vraagt om te wachten of opnieuw aan te melden.'],
+    fs_warn: ['<b>Ризик для акаунта.</b> Правила <button class="link" data-open="fs_home">FamilySearch</button> забороняють завантажувати знімки програмами: акаунт можуть заблокувати. Програма качає повільно, закриті кадри пропускає, чекає не менше, ніж просить сайт, і зупиняється, коли треба увійти знову.', '<b>Risk for the account.</b> The rules of <button class="link" data-open="fs_home">FamilySearch</button> forbid downloading images with programs: the account can be blocked. The program downloads slowly, skips closed frames, waits at least as long as the site asks and stops when you have to sign in again.', '<b>Risico voor het account.</b> De regels van <button class="link" data-open="fs_home">FamilySearch</button> verbieden het downloaden van afbeeldingen met programma\'s: het account kan worden geblokkeerd. Het programma downloadt langzaam, slaat gesloten beelden over, wacht minstens zo lang als de site vraagt en stopt wanneer u zich opnieuw moet aanmelden.'],
     fs_risk: ['Я розумію ризик і беру його на себе', 'I understand the risk and take it on myself', 'Ik begrijp het risico en neem het op mij'],
     fs_in: ['Увійти у FamilySearch', 'Sign in to FamilySearch', 'Aanmelden bij FamilySearch'],
     fs_ok: ['Вхід виконано', 'Signed in', 'Aangemeld'],
@@ -921,10 +922,12 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     fp_go: ['Перевірити й зберегти', 'Check and save', 'Controleren en opslaan'],
     fp_done_h: ['Вхід виконано', 'Signed in', 'Aangemeld'],
     fp_done: ['Програма отримала вхід у FamilySearch. Можна додавати плівки.', 'The program has the FamilySearch sign-in. You can add films.', 'Het programma heeft de aanmelding bij FamilySearch. U kunt films toevoegen.'],
+    fp_kept: ['Значення збережено. FamilySearch просить зачекати, тому перевіримо його о {0}.', 'The value is kept. FamilySearch asks to wait, so we check it at {0}.', 'De waarde is bewaard. FamilySearch vraagt te wachten, dus we controleren die om {0}.'],
     fs_from: ['з кадру', 'from frame', 'vanaf beeld'],
     fs_to: ['по кадр', 'to frame', 'tot en met beeld'],
     fs_film: ['Плівка {0}, кадрів: {1}', 'Film {0}, frames: {1}', 'Film {0}, beelden: {1}'],
-    fs_time: ['Кадрів: {0}, приблизно {1}.', 'Frames: {0}, about {1}.', 'Beelden: {0}, ongeveer {1}.'],
+    fs_time: ['Кадрів: {0}, щонайменше {1}.', 'Frames: {0}, at least {1}.', 'Beelden: {0}, minstens {1}.'],
+    fs_waits: ['FamilySearch просить зачекати через кожні кілька десятків кадрів, тому насправді вийде набагато довше.', 'FamilySearch asks to wait after every few dozen frames, so it takes much longer.', 'FamilySearch vraagt om de paar tientallen beelden te wachten, dus het duurt veel langer.'],
     fs_bad: ['Кадри мають бути в межах від 1 до {0}.', 'Frames must be between 1 and {0}.', 'De beelden moeten tussen 1 en {0} liggen.'],
     fs_tick: ['Спершу позначте вгорі, що розумієте ризик для свого акаунта.', 'First tick above that you understand the risk for your account.', 'Vink eerst hierboven aan dat u het risico voor uw account begrijpt.'],
     fi_back: ['← Назад', '← Back', '← Terug'],
@@ -1024,8 +1027,13 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     [/^Оновлення беремо лише з https-адреси\.$/, 'Updates are taken only from an https address.'], [/^Архів оновлення завеликий\.$/, 'The update archive is too large.'], [/^Для цього кадру немає посилання на оригінал\.$/, 'This frame has no link to the original.'],
     [/^FamilySearch відповів помилкою (\d+): переспрямування на /, 'FamilySearch answered with error $1: redirect to '],
     [/^FamilySearch відповів помилкою (\d+)/, 'FamilySearch answered with error $1'],
+    [/^FamilySearch не пускає: .*/, 'FamilySearch does not let us in: the sign-in is out of date or this film is not open to everyone. Sign in again; if that does not help, the film can be viewed only in a FamilySearch reading room.'],
+    [/^FamilySearch просить увійти знову.*/, 'FamilySearch asks to sign in again. Press Sign in to FamilySearch.'],
+    [/^FamilySearch віддав не знімок.*/, 'FamilySearch sent its sign-in page instead of a picture. Sign in again.'],
     [/^FamilySearch не знає такої плівки.*/, 'FamilySearch does not know this film. Check the number.'],
-    [/^FamilySearch просить зупинитися.*/, 'FamilySearch asks to stop (too many requests). Wait a few hours and press Resume.'],
+    [/^FamilySearch (\d+) разів поспіль просив зачекати.*/, 'FamilySearch asked to wait $1 times in a row and gave no frames. Check whether the images open on the site and press Resume.', 'FamilySearch vroeg $1 keer op rij te wachten en gaf geen enkel beeld. Controleer of de beelden op de site opengaan en druk op Hervatten.'],
+    [/^FamilySearch просить зачекати: забагато запитів\. Спробуйте через (\d+) хв\.$/, 'FamilySearch asks to wait: too many requests. Try again in $1 min.', 'FamilySearch vraagt te wachten: te veel verzoeken. Probeer het over $1 min. opnieuw.'],
+    [/^FamilySearch просить зачекати: забагато запитів\. Спробуйте через (\d+) год\.$/, 'FamilySearch asks to wait: too many requests. Try again in $1 h.', 'FamilySearch vraagt te wachten: te veel verzoeken. Probeer het over $1 uur opnieuw.'],
     [/^Впишіть, що шукати\.$/, 'Type what to look for.'],
     [/^За цим посиланням не вдалося визначити плівку.*/, 'The film could not be told from this link. Paste the film number (7-9 digits): it is on the catalogue page next to the camera icon.'],
     [/^За цим посиланням немає файлів PDF.*/, 'There are no PDF, jpg or png files at this link. Open the page of the book file itself and copy its address.'],
@@ -1041,7 +1049,7 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     [/^на диску закінчилося місце.*/, 'The disk is full. Free some space and press Try again.'],
     [/^не вдалося поставити встановлювач uv.*/, 'The installer uv could not be installed. Check the internet connection and try again.'],
     [/^не вдалося розкласти PDF на сторінки/, 'The PDF could not be split into pages'],
-    [/^немає зв'язку з FamilySearch: /, 'No connection to FamilySearch: '],
+    [/^немає зв'язку з FamilySearch: /i, 'No connection to FamilySearch: '],
     [/^після встановлення бракує файлів/, 'Files are missing after the install'],
     [/^файл (.*) пошкоджено під час завантаження/, 'The file $1 was damaged during the download'],
     [/^хибне посилання у списку завантажень/, 'A wrong link in the list of downloads'],
@@ -1076,7 +1084,7 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
   }
   function errText(m) {      // an error of the server, written in Ukrainian
     m = String(m || '');
-    if (LANG) ERR_EN.forEach(function (p) { m = m.replace(p[0], p[1]); });
+    if (LANG) ERR_EN.forEach(function (p) { m = m.replace(p[0], p[LANG] || p[1]); });
     return m;
   }
   function api(url, body) {
@@ -1107,6 +1115,7 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
   function live(x) { return x.status === 'running' || x.status === 'stopping'; }
   function item(id) { return S.queue.filter(function (x) { return x.id === id; })[0]; }
   function busy() { return S && (S.busy_all || S.queue.some(live)); }
+  function work() { return busy() || S && S.fs_rest; }      // also a download that waits for its hour, in any search
 
   // ------------------------------------------------------------ views
   var W = 'lang';                      // where the person is in the first-run screens: lang, about, dev, go
@@ -1299,7 +1308,7 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
   }
   $('fpGo').onclick = function () {
     var b = $('fpGo'); b.disabled = true; $('fpMsg').textContent = T('w_checking');
-    api('/api/fs/paste', { session: $('fpIn').value }).then(function () { $('fpIn').value = ''; $('dFs').close(); ask(T('fp_done_h'), T('fp_done'), T('ok')); return pull(); },
+    api('/api/fs/paste', { session: $('fpIn').value }).then(function (d) { $('fpIn').value = ''; $('dFs').close(); ask(T(d.rest ? 'fp_h' : 'fp_done_h'), d.rest ? T('fp_kept', clock(d.rest)) : T('fp_done'), T('ok')); return pull(); },
       function (e) { $('fpMsg').textContent = e.message; }).then(function () { b.disabled = false; });
   };
   $('moCheck').onclick = function () { pull().then(function () { $('moMsg').textContent = S.install.have.e10 ? '' : T('mo_no'); }); };
@@ -1415,7 +1424,7 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     return '<div class="card" style="margin-top:14px"><div class="run">' +
       '<div class="ring"><svg width="170" height="170" viewBox="0 0 170 170"><circle class="bg" cx="85" cy="85" r="72"/><circle class="fg" cx="85" cy="85" r="72" stroke-dasharray="' + c.toFixed(1) + '" stroke-dashoffset="' + (c * (1 - pct / 100)).toFixed(1) + '"/></svg>' +
       '<div class="in"><div><b class="num">' + Math.floor(pct) + '%</b><span>' + (stop ? T('s_stopping') : T(pdf ? 'r_pdf' : 'r_0')) + '</span></div></div></div>' +
-      '<div><h2 style="margin-bottom:12px">' + esc(x.name) + '</h2>' + etaHtml(d.eta_s, stop) +
+      '<div><h2 style="margin-bottom:12px">' + esc(x.name) + '</h2>' + etaHtml(d.eta_s, stop || x.kind === 'fs' && d.eta_s == null) +
       (pdf ? stage(T('r_0'), 1, 1, false) + stage(T('r_pdf'), done, tot || 1, true)
         : stage(T('r_0'), done, tot || 1, true, d.unit === 'mb' ? T('of', mb(done), mb(tot)) : '') + (x.kind === 'wiki' && d.unit === 'mb' ? stage(T('r_pdf'), 0, 0) : '')) +
       stage(T('r_1'), 0, 0) + stage(T('r_2'), 0, 0) + stage(T('r_3'), 0, 0) + '</div></div>' +
@@ -1427,8 +1436,13 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
       : d.unit === 'mb' ? T('s_mb', mb(d.done || 0), mb(d.total || 0))
       : T(d.unit === 'frames' ? 's_frames' : 's_files', nf.format(d.done || 0), nf.format(d.total || 0));
   }
+  function got(x) { return x.kind === 'fs' && x.phase === 'download' && x.status === 'queued' && x.download.done; }      // a film in line that has frames already
+  // the program itself has stopped the films in line: one of them, the first, says why (one press and all of them go on)
+  function why(x) { return S.queue.filter(function (y) { return y.phase === 'download' && y.status === 'stopped' && y.error; })[0] === x; }
+  // the minute after this moment, with the day when it is far
+  function clock(t) { var d = new Date(t * 1000 + 59e3), s = d.toLocaleTimeString(LOC[LANG], { hour: '2-digit', minute: '2-digit' }); return d - Date.now() > 72e6 ? s + ', ' + d.toLocaleDateString(LOC[LANG], { day: 'numeric', month: 'long' }) : s; }
   function statusText(x) {
-    if (x.phase === 'download') return x.status === 'queued' ? T('s_wait_dl') : (x.status === 'stopping' ? T('s_stopping') + ' ' : x.status === 'error' ? T('s_error') + ': ' : x.status === 'stopped' ? T('s_stopped0') + ': ' : '') + dlText(x);
+    if (x.phase === 'download') return x.status === 'queued' ? (x.rest ? T('s_rest', clock(x.rest)) : T('s_wait_dl')) + (got(x) ? ' · ' + dlText(x).replace(/ /g, '\u00a0') : '') : (x.status === 'stopping' ? T('s_stopping') + ' ' : x.status === 'error' ? T('s_error') + ': ' : x.status === 'stopped' ? T('s_stopped0') + ': ' : '') + dlText(x);
     if (x.status === 'done') return T('s_done');
     if (x.status === 'stopped') return x.progress.pct >= 99.5 ? T('s_stopped0') : T('s_stopped', Math.floor(x.progress.pct));
     if (x.status === 'error') return T('s_error');
@@ -1441,8 +1455,9 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     return ' · ' + T('s_off', off.slice(0, 3).join(', ') + (off.length > 3 ? ' +' + (off.length - 3) : ''));
   }
   function rowHtml(x, movable, first, last) {
-    var lv = live(x), a = '', d = x.download, pct = lv && d && d.total ? Math.min(100, 100 * (d.done || 0) / d.total) : 0;
+    var lv = live(x), a = '', d = x.download, bar = d && (lv || got(x)), pct = bar && d.total ? Math.min(100, 100 * (d.done || 0) / d.total) : 0;
     if (x.has_results) a += '<button class="btn sm' + (x.finds.sure ? ' primary' : '') + '" data-a="open" data-id="' + x.id + '">' + T('fi_n', x.finds.sure) + '</button>';
+    if ((x.status === 'queued' || x.status === 'error') && x.phase === 'download' && x.kind === 'fs' && S.fs === 'out') a += '<button class="btn sm primary" data-fs="paste">' + T('fs_in') + '</button>';
     if (x.status === 'stopped' || x.status === 'error') a += '<button class="btn sm" data-a="run" data-id="' + x.id + '">' + T(x.status === 'error' && x.phase === 'search' ? 'retry' : 'a_resume') + '</button>';
     if (lv || x.status === 'queued') a += '<button class="btn sm" data-a="stop" data-id="' + x.id + '"' + (x.status === 'stopping' ? ' disabled' : '') + '>' + T('a_stop') + '</button>';
     if (movable) a += '<button class="btn sm ico ghost" data-a="up" data-id="' + x.id + '" title="' + T('a_up') + '" aria-label="' + T('a_up') + '"' + (first ? ' disabled' : '') + '>▲</button><button class="btn sm ico ghost" data-a="down" data-id="' + x.id + '" title="' + T('a_down') + '" aria-label="' + T('a_down') + '"' + (last ? ' disabled' : '') + '>▼</button>';
@@ -1451,9 +1466,9 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     var st = lv ? 'live' : x.status === 'new' ? 'queued' : x.status;
     var h = '<div class="row' + (movable ? '' : ' fixed') + '"' + (movable ? ' draggable="true"' : '') + ' data-row="' + x.id + '">' + (movable ? '<span class="grip" aria-hidden="true">⋮⋮</span>' : '') +
       '<span class="st ' + st + '"></span><div class="t"><b>' + esc(x.name) + '</b><span class="muted small">' + T('k_' + x.kind) + ' · ' + esc(statusText(x) + offText(x)) + '</span>' +
-      (lv && d ? '<div class="bar" style="margin-top:8px"><i style="width:' + pct.toFixed(1) + '%"></i></div>' : '') + '</div><div class="acts">' + a + '</div></div>';
+      (bar ? '<div class="bar" style="margin-top:8px"><i style="width:' + pct.toFixed(1) + '%"></i></div>' : '') + '</div><div class="acts">' + a + '</div></div>';
     if (x.closed) h += '<div class="small muted" style="margin-top:4px">' + esc(T('dl_closed', x.closed)) + '</div>';
-    if (x.status === 'error') h += '<div class="err small" style="margin-top:4px">' + (x.phase === 'download' ? esc(errText(x.error)) : (x.hint === 'vram' || x.hint === 'ram' ? esc(T('e_' + x.hint)) + '<details>' : T('e_search') + '<button class="link" data-open="contact">' + T('e_write') + '</button>.<details>') + '<summary>' + T('details') + '</summary><pre>' + esc(x.error) + '</pre></details>') + '</div>';
+    if (x.status === 'error' || why(x)) h += '<div class="err small" style="margin-top:4px">' + (x.phase === 'download' ? esc(errText(x.error)) : (x.hint === 'vram' || x.hint === 'ram' ? esc(T('e_' + x.hint)) + '<details>' : T('e_search') + '<button class="link" data-open="contact">' + T('e_write') + '</button>.<details>') + '<summary>' + T('details') + '</summary><pre>' + esc(x.error) + '</pre></details>') + '</div>';
     return h;
   }
   // nothing runs and nothing waits: what is already found, in the place of the running card
@@ -1703,7 +1718,7 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
     var ok = FILM && a >= 1 && b >= a && b <= FILM.frames && a === Math.floor(a) && b === Math.floor(b);
     $('fGo').disabled = !ok;
     $('fTime').style.color = ok ? 'var(--ink-3)' : 'var(--bad)';
-    $('fTime').textContent = !FILM ? '' : ok ? T('fs_time', nf.format(n), dur(n * 4)) : T('fs_bad', FILM.frames);
+    $('fTime').textContent = !FILM ? '' : ok ? T('fs_time', nf.format(n), dur(Math.max(60, n * 9))) + (n > 10 ? ' ' + T('fs_waits') : '') : T('fs_bad', FILM.frames);
   }
   $('fCheck').onclick = function () {
     var b = this; b.disabled = true; $('fRes').hidden = true; gMsg('fsMsg', T('w_checking'), false);
@@ -2057,7 +2072,7 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
   $('seLang').onclick = function (e) { var b = e.target.closest('[data-lang]'); if (b) api('/api/lang', { lang: b.dataset.lang }).then(pull); };
   $('seTheme').onclick = function (e) { var b = e.target.closest('[data-theme-v]'); if (b) { setTheme(b.dataset.themeV); api('/api/theme', { theme: b.dataset.themeV }).then(pull, oops); } };
   $('seQuit').onclick = function () {
-    ask(T('quit_h'), T(busy() ? 'quit_busy' : 'quit_t'), T('quit_y')).then(function (y) {
+    ask(T('quit_h'), T(work() ? 'quit_busy' : 'quit_t'), T('quit_y')).then(function (y) {
       if (!y) return;
       off = true;
       api('/api/quit', {}).catch(function () {}).then(function () { $('off').hidden = false; });
@@ -2117,7 +2132,7 @@ pre.prompt{max-height:none;font-size:13.5px;padding:14px 16px;margin-top:14px}
       show((v.dataset.v === 'home' || sid) && f ? f : sid ? 'home' : v.dataset.v); render();
     }
   });
-  window.addEventListener('beforeunload', function (e) { if (!off && !UPD && busy()) { e.preventDefault(); e.returnValue = ''; } });
+  window.addEventListener('beforeunload', function (e) { if (!off && !UPD && work()) { e.preventDefault(); e.returnValue = ''; } });
 
   function pull() {
     return api('/api/state').then(function (d) {

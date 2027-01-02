@@ -161,8 +161,11 @@ folder), so another user of the same computer cannot use it. Tested on Windows 1
 - **getting a book:** by the link of a file or category on Wikimedia Commons or Wikisource (a PDF is laid out
   into pages by the program), or a FamilySearch film by its address or number, with a choice of frames. For
   FamilySearch the person signs in in their own browser and copies the session value into the program (it never sees the password), frames
-  come one by one with pauses. Closed frames of a film are skipped and listed under the book; the download stops when
-  the site asks to wait (429), when the session has expired and when the film is closed whole. FamilySearch's terms do not allow
+  come one by one with pauses. Closed frames of a film are skipped and listed under the book. When the site asks to wait
+  (429), the whole FamilySearch queue is silent for at least as long as it asks and then goes on by itself, with longer
+  pauses; after five waits in a row without a single frame it stops until the person presses Resume. The answer of the site
+  is kept word for word in `output/app/fs_answers.jsonl`. When the session has expired, the films wait
+  for a new one; a film closed whole stops. FamilySearch's terms do not allow
   automated downloading: the program warns about the risk to the account and does not start without consent.
   Books are kept in `output/books/`;
 - **one list of books:** the surnames are typed once and apply to every book. A book is added with "Add books":

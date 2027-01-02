@@ -6,6 +6,26 @@ The program shows when a new version is out and installs it only when you press 
 <!-- The program reads this file: the points under "## <version>" are shown in the update offer (the first four),
      Ukrainian first, the ones after "### English" in English. Keep each point one short line. -->
 
+## 2.8.1
+
+- FamilySearch тепер просить зачекати вже після кількох десятків кадрів. Програма чекає не менше, ніж він просить, і сама продовжує з того самого кадру.
+- Увесь цей час інші плівки FamilySearch теж чекають, а книги з Вікісховища завантажуються далі. Під книгою видно, о котрій спробуємо знову.
+- Щоб завантаження йшло далі, програма має бути відкрита, а комп'ютер увімкнений і не в режимі сну. Після сну вона продовжить сама.
+- Плівки, які раніше зупинила ця відмова, підуть далі самі. Відповідь FamilySearch слово в слово є в «Журналі».
+- Якщо п'ять пауз поспіль не дали жодного кадру, програма зупиняє плівки FamilySearch і пояснює чому. «Продовжити» на одній запускає всі.
+- Якщо вхід у FamilySearch застарів, увійдіть знову: плівки підуть далі самі. Обрив інтернету до 10 хвилин плівку більше не зупиняє.
+- Паузи між кадрами FamilySearch стали довшими: 5-9 секунд, після відмови ще довші.
+
+### English
+
+- FamilySearch now asks to wait after only a few dozen frames. The program waits at least as long as it asks and goes on by itself from the same frame.
+- Meanwhile the other FamilySearch films wait too, and books from Wikimedia Commons keep downloading. Under the book you see when we try again.
+- For the download to go on, the program must be open and the computer on and not asleep. After sleep it goes on by itself.
+- Films stopped by this refusal before go on by themselves. The answer of FamilySearch, word for word, is in the Log.
+- If five waits in a row bring no frame, the program stops the FamilySearch films and says why. Resume on one of them starts them all.
+- If the FamilySearch sign-in has expired, sign in again: the films go on by themselves. A break of the internet of up to 10 minutes no longer stops a film.
+- The pauses between FamilySearch frames are longer: 5-9 seconds, more after a refusal.
+
 ## 2.8
 
 - Плівка FamilySearch із закритими кадрами більше не зупиняється на першому з них: програма пропускає такі кадри й показує їхні номери під книгою.

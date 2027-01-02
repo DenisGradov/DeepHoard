@@ -63,6 +63,8 @@ BOOKS_DIR = OUT / "books"            # downloaded books and the pages of convert
 BOOKS_FILE = APP / "books.json"
 MARKS_FILE = APP / "marks.json"
 FS_COOKIE = APP / "fs_session.txt"   # the FamilySearch session of the person: a secret, never leaves this machine
+FS_PACE = APP / "fs_pace.json"       # until when FamilySearch is left alone (F.FsPace)
+FS_ANSWERS = APP / "fs_answers.jsonl"   # its refusals word for word: shown by the «Журнал» button, sent nowhere
 KEY = "film"                       # run key of every job: ASCII folder and file names whatever the film is called
 IMG = (".jpg", ".jpeg", ".png")
 TORCH = ["torch==2.11.0", "torchvision==0.26.0"]
@@ -427,6 +429,9 @@ def logs_text() -> str:
             out += ["", f"==== search: {j['name']} ({j['status']})", text]
     for b in books:
         out += ["", f"==== download: {b['name']}: {b['error']}"]
+    text = file_tail(FS_ANSWERS, 5)
+    if text:
+        out += ["", "==== FamilySearch: its last refusals", text]
     return "\n".join(out)
 
 
@@ -2620,10 +2625,17 @@ class Books:
                 b["status"] = "queued" if b["status"] == "running" else "stopped"
         for k, b in enumerate(sorted(self.items.values(), key=lambda b: b.get("created", 0))):
             b.setdefault("order", 100000 + k)
+            if b["status"] == "error" and str(b.get("error")).startswith("FamilySearch просить зупинитися"):
+                b.update(status="queued", error="")       # left so by a version before 2.8.1: goes on by itself now
+            elif b["status"] == "error" and str(b.get("error")).startswith((
+                    "FamilySearch не пускає: вхід", "FamilySearch віддав не знімок", "FamilySearch просить увійти")):
+                b.setdefault("login", True)               # so too, when the session had ended: goes on with a new one (fs_keep)
+        self.pace = F.FsPace(FS_PACE)
         # one download per site at a time; procs: the child of a download (only a PDF being laid out has one)
         self.procs: dict[str, subprocess.Popen | None] = {"fs": None, "wiki": None}
         self.listing: dict[str, dict] = {}       # file url -> file, of the links checked in this session
         self.films: dict[str, list] = {}         # film -> image ids, of the films checked in this session
+        self.links: dict[tuple, dict | None] = {}   # FamilySearch link -> film; None: asked for during a wait, comes first after it
         try:
             self.cookie = FS_COOKIE.read_text(encoding="utf-8").strip()
         except OSError:
@@ -2649,7 +2661,14 @@ class Books:
         return "in" if self.cookie else "out"
 
     def fs_keep(self, c: str) -> None:
-        self.cookie = c
+        with LOCK:
+            self.cookie = c
+            for b in list(self.items.values()):
+                if not b.get("login"):           # a new session: the frames refused to the old one are asked for again,
+                    b.pop("known", None)
+                elif b["status"] == "error":     # and the film that met the end of the old one goes on from there
+                    b.update(status="queued", error="")
+            self.save()
         write_private(FS_COOKIE, c)
 
     def fs_paste(self, text: str) -> None:
@@ -2663,7 +2682,14 @@ class Books:
         c = t if "=" in t else "fssessionid=" + t if t else ""
         if not re.fullmatch(r"[\x21-\x7e ]{32,20000}", c) or "fssessionid=" not in c:
             raise ValueError("Це не схоже на сесію FamilySearch. Скопіюйте значення рядка fssessionid цілком.")
-        if not F.fs_session_ok(c):
+        try:
+            ok = self.pace.left() or F.fs_session_ok(c)
+        except F.TooMany as e:                   # the site asks to wait and says nothing of the session: the first film will
+            self.fs_wait(e, "session")
+            ok = True
+        except RuntimeError as e:                # no connection or an error of the site: says nothing of the session either
+            raise ValueError(str(e)[:1].upper() + str(e)[1:] + ".") from e
+        if not ok:
             raise ValueError("FamilySearch не прийняв цю сесію. Увійдіть на сайті ще раз і скопіюйте значення заново.")
         self.fs_keep(c)
 
@@ -2675,14 +2701,54 @@ class Books:
             pass
         shutil.rmtree(APP / "fs_window", ignore_errors=True)
 
-    def fs_gone(self, e: Exception) -> None:
+    def fs_gone(self, e: Exception) -> bool:
         """A refusal that may mean the session has expired: when FamilySearch refuses it on an open film too, the
-        secret is removed from the disk and the page shows "sign in" again (a 403 alone can be a closed film)."""
+        secret is removed from the disk and the page shows "sign in" again (a 403 alone can be a closed film).
+        -> True when it has, or may have: the site asked to wait instead of an answer."""
         c = self.cookie
-        if isinstance(e, F.LoggedOut) and c and F.fs_session_gone(c):
+        try:
+            gone = not c or isinstance(e, F.LoggedOut) and self.fs_ask(lambda: F.fs_session_gone(c))
+        except F.TooMany as x:
+            self.fs_wait(x, "session")
+            return True
+        if gone:
             with LOCK:
                 if self.cookie == c:             # not a session pasted while we were asking
                     self.fs_logout()
+        return gone
+
+    def fs_note(self, e: Exception, what: str) -> None:
+        """The refusal goes to the log word for word. Only the last ones are kept."""
+        p = self.pace
+        line = json.dumps({"at": time.strftime("%Y-%m-%d %H:%M:%S %z"), "what": what, "requests": F.ASKED[0], "frames_since_last_wait": p.got,
+                           "in_seconds": round(time.time() - p.began) if p.got else 0, "pause_factor": round(p.slow, 2),
+                           **(getattr(e, "answer", None) or {"text": str(e)})}, ensure_ascii=False)
+        try:
+            write_private(FS_ANSWERS, "\n".join([x for x in file_tail(FS_ANSWERS, 49).splitlines() if x] + [line]) + "\n")
+        except OSError:
+            pass
+
+    def fs_wait(self, e: F.TooMany, what: str = "") -> str:
+        """FamilySearch asks to wait: from now on the whole queue of its films is silent. -> the text for the page."""
+        if hasattr(e, "answer") or not self.pace.left():   # no answer: not asked, the wait has begun already (fs_ask)
+            self.fs_note(e, what)
+            F.ASKED[0] = 0
+            self.pace.refused(e.wait)
+            if self.pace.vain():
+                with LOCK:
+                    for b in self.todo("fs"):
+                        b.update(status="stopped", error=self.fs_vain())
+                    self.save()
+        return self.fs_when()
+
+    def fs_vain(self) -> str:
+        """Why the program itself has stopped the films in line. Only such a stop has a text: one press and all of them go on (act)."""
+        return (f"FamilySearch {F.FS_WAITS} разів поспіль просив зачекати й не дав жодного кадру. Перевірте, чи відкриваються знімки "
+                "на сайті, і натисніть «Продовжити».")
+
+    def fs_when(self) -> str:
+        m = max(1, int(self.pace.left() + 59) // 60)       # how long is left, not the hour: in Docker the clock is in UTC
+        return f"{F.TooMany()} Спробуйте через {m} хв." if m < 180 else f"{F.TooMany()} Спробуйте через {(m + 59) // 60} год."
 
     def check(self, kind: str, url: str) -> dict:
         """What is behind the pasted link, before anything is downloaded."""
@@ -2695,9 +2761,18 @@ class Books:
                 return {"files": files}
             if not self.cookie:
                 raise ValueError("Спершу увійдіть у FamilySearch (крок 1).")
-            film = F.fs_film(*F.fs_film_id(url), self.cookie)
+            key = F.fs_film_id(url)
+            film = self.links.get(key)
+            if not film:
+                if self.pace.left():                       # it asked to wait: nothing is asked until then
+                    self.links[key] = None
+                    raise ValueError(self.fs_when())
+                film = self.links[key] = F.fs_film(*key, self.cookie)
             self.films[film["film"]] = film["frames"]
             return {"film": film["film"], "frames": len(film["frames"])}
+        except F.TooMany as e:
+            self.links[key] = None
+            raise ValueError(self.fs_wait(e, key[1])) from e
         except F.Refused as e:
             self.fs_gone(e)
             raise ValueError(str(e)) from e
@@ -2760,6 +2835,7 @@ class Books:
             self.put({"id": "b" + hashlib.sha1(str(d).encode("utf-8")).hexdigest()[:10], "kind": "fs", "film": film, "first": first,
                       "name": f"Плівка {film}, кадри {first}-{last}", "dir": str(d), "frames": frames[first - 1:last],
                       "total": last - first + 1, "unit": "frames", "stage": "download"})
+            self.pace.again()
             self.save()
         self.wake.set()
 
@@ -2779,8 +2855,12 @@ class Books:
                     b["status"] = "stopped"
             elif action == "run":
                 b.pop("paused_by_switch", None)
+                own = lambda x: x["status"] == "stopped" and x.get("error")  # noqa: E731  (stopped by the program: fs_vain)
                 if b["status"] not in ("running", "stopping"):
-                    b.update(status="queued", error="", queued=time.time())
+                    for x in [x for x in self.items.values() if x is b or own(b) and own(x)]:
+                        x.update(status="queued", error="", queued=time.time())
+                if self.lane(b) == "fs":
+                    self.pace.again()
             elif action == "delete":
                 if b["status"] in ("running", "stopping"):
                     raise ValueError("Спершу зупиніть завантаження.")
@@ -2800,6 +2880,7 @@ class Books:
             if self.items.get(b["id"]) is not b or b["status"] != "queued":
                 return                                    # deleted or stopped in the meantime
             b.update(status="running", error="", stage="download")
+            b.pop("login", None)
             lane = self.lane(b)
             self.save()
 
@@ -2815,11 +2896,21 @@ class Books:
                                "якщо не допоможе, плівку можна дивитися лише в читальні FamilySearch.")
                 # run: refused frames since the last one that came; ok: the last frame of this film that is on the disk
                 # sure: how many of b["closed"] a check has confirmed
-                b["closed"], run, ok, sure = [], 0, "", 0
+                # known: those found before a wait (429), not asked for again when the film goes on after it; only the first
+                # one that no check has confirmed (doubt) is, once: the site may have refused for a while
+                # c: the session of this pass: only the one a frame was refused to can prove that it is closed
+                # off: stopped, signed out, or there is another session: the film is started again with it
+                c = self.cookie
+                off = lambda: stopped() or c != self.cookie  # noqa: E731
+                known = list(b.get("known") or [])
+                b["closed"], run, ok, sure = known[:], 0, "", min(b.get("firm") or 0, len(known))
+                doubt = known[sure] if len(known) > sure else 0
 
                 def check() -> None:                       # an expired session, a 429, no connection: stop here
                     try:
-                        F.fs_probe(self.cookie, ok)
+                        self.fs_ask(lambda: F.fs_probe(c, ok), off)
+                    except F.TooMany:                      # says nothing about them: the next check after the wait will
+                        raise
                     except Exception:                      # the frames refused since the last check may not be closed ones
                         del b["closed"][sure:]
                         raise
@@ -2829,10 +2920,15 @@ class Books:
                         raise F.Stop
                     if dst.exists():
                         ok = apid
-                    else:
+                    elif b["first"] + i not in known or b["first"] + i == doubt:
+                        if off():
+                            raise F.Stop
                         try:
-                            F.fs_frame(apid, self.cookie, dst)
-                            run, ok = 0, apid
+                            self.fs_ask(lambda: F.fs_frame(apid, c, dst), off)
+                            self.pace.came()
+                            if b["first"] + i == doubt:    # it is open: those refused after it are asked for too
+                                del known[sure:], b["closed"][sure:]
+                            run, ok, sure = 0, apid, len(b["closed"])
                         except F.LoggedOut:
                             # a film may have closed frames among open ones (a lock in FamilySearch): when the site
                             # still gives a picture of this film that came before (`ok`; before any has come, when it
@@ -2841,19 +2937,21 @@ class Books:
                             # meanwhile, or the site may stop giving pictures. 20 refused frames before any open one:
                             # the film is closed whole.
                             run += 1
-                            if not ok and run >= 20:
+                            if not ok and i >= 19:         # this one and all before it; those known may be further on
                                 b["closed"] = []           # not "skipped frames": the error speaks of the whole film
                                 raise F.LoggedOut(closed_film)
                             if not self.cookie:
                                 raise
                             if run % 10 == 1:
                                 check()
-                                sure = len(b["closed"]) + 1
-                            b["closed"].append(b["first"] + i)
+                                sure = len(b["closed"]) + (b["first"] + i != doubt)
+                            self.pace.came()
+                            if b["first"] + i != doubt:
+                                b["closed"].append(b["first"] + i)
                         b["done"] = i + 1
-                        F.fs_pause(stopped)
+                        self.pace.pause(stopped)
                     b["done"] = i + 1
-                if run and run % 10 != 1:                  # the film ends in refused frames: closed, or expired meanwhile?
+                if len(b["closed"]) > sure:                # the film ends in refused frames: closed, or expired meanwhile?
                     check()
                 if b["closed"] and len(b["closed"]) == len(b["frames"]):
                     b["closed"] = []
@@ -2881,10 +2979,20 @@ class Books:
                         F.nap(1, stopped)
             status, err = "done", ""
         except F.Stop:
-            status, err = "stopped", ""
+            status, err = "queued" if b["status"] == "running" else "stopped", ""
+        except F.TooMany as e:                             # the film keeps its place and goes on after the wait
+            b["known"], b["firm"] = b["closed"][:], sure
+            self.fs_wait(e, b["name"])
+            status, err = ("stopped", self.fs_vain()) if self.pace.vain() else ("queued", "")
         except F.Refused as e:
             status, err = "error", str(e)
-            self.fs_gone(e)                                # the session is gone: the page asks to sign in again
+            self.fs_note(e, b["name"])
+            # an answer of the site, not our verdict on a film closed whole: with a new session this film goes on (fs_keep). Of its
+            # closed frames only the first is asked for again then, and when it is open now, the others too
+            b["login"] = self.fs_gone(e) or hasattr(e, "answer")
+            b["known"], b["firm"] = b["closed"][:sure], 0
+            if self.cookie and c != self.cookie:           # a new session meanwhile: the film goes on with it at once
+                status, err = "queued", ""
         except Exception as e:  # noqa: BLE001  (a broken connection has many names; the book must not stay "running")
             status, err = "error", str(getattr(e, "reason", e)) or type(e).__name__
         with LOCK:
@@ -2896,17 +3004,54 @@ class Books:
                 except Exception as e:  # noqa: BLE001
                     status, err = "error", str(e) or type(e).__name__
             b.update(status=status, error=err)
+            if status not in ("queued", "stopped") and not b.get("login"):
+                b.pop("known", None)
             self.procs[lane] = None
             self.dls.pop(b["id"], None)
             self.save()
+
+    def fs_ask(self, call, stopped=lambda: False):
+        """One request of the queue. It is not sent after a 429 to any other request (a new link, a new session). A lost
+        connection (a laptop wakes up, the router restarts) is waited out for ten minutes."""
+        for again in range(20, -1, -1):
+            if self.pace.left():
+                raise F.TooMany
+            try:
+                return call()
+            except F.NoLink:
+                if not again:
+                    raise
+                F.nap(30, stopped)
+
+    def todo(self, lane: str) -> list[dict]:
+        return sorted((b for b in list(self.items.values()) if b["status"] == "queued" and self.lane(b) == lane),
+                      key=lambda b: b.get("order", 0))
+
+    def fs_links(self) -> bool:
+        """The films a person wanted to add during the wait are asked for before the films in line take the whole limit
+        again (with none in line the person's own check is enough). -> False: the site asks to wait again, or
+        nobody is signed in any more."""
+        for key in [k for k, v in list(self.links.items()) if v is None and self.todo("fs")]:
+            if not self.cookie:
+                break
+            try:
+                self.links[key] = self.fs_ask(lambda: F.fs_film(*key, self.cookie))
+                self.pace.pause(lambda: False)
+            except F.TooMany as e:
+                self.fs_wait(e, key[1])
+                return False
+            except Exception:  # noqa: BLE001  (the person's own check says what is wrong)
+                del self.links[key]
+        return bool(self.cookie)
 
     def loop(self, lane: str) -> None:
         while True:
             self.wake.ev[lane].wait(timeout=3)
             self.wake.ev[lane].clear()
+            if lane == "fs" and (self.pace.left() or not self.cookie or not self.fs_links()):
+                continue                                   # FamilySearch asked to wait, or nobody is signed in
             with LOCK:
-                todo = sorted((b for b in self.items.values() if b["status"] == "queued" and self.lane(b) == lane),
-                              key=lambda b: b.get("order", 0))
+                todo = self.todo(lane)
             if todo and todo[0]["id"] in self.items:
                 try:
                     self.run_one(todo[0])
@@ -2924,7 +3069,8 @@ class Books:
         d = {k: b.get(k) for k in ("stage", "unit", "done", "total")}
         if b.get("stage") == "pdf" and b["status"] != "done":
             d["done"], d["total"] = pdf_progress(Path(b["dir"]))
-        if b["status"] == "running" and d["total"]:           # time left: the speed of the last two minutes
+        # time left: the speed of the last two minutes; with the waits of FamilySearch it would be wrong many times over
+        if b["status"] == "running" and d["total"] and not (self.lane(b) == "fs" and self.pace.slow > 1):
             now, key = time.time(), (d["stage"], d["unit"])
             k, dl = self.dls.get(b["id"], (None, None))
             if k != key or dl is None:
@@ -2939,6 +3085,8 @@ class Books:
                 d["eta_s"] = round((d["total"] - d["done"]) * (now - t0) / (d["done"] - n0))
         x.update(phase="download", download=d, path=b["dir"], skip=skipped(b), queries=wanted(b), can_clean=False,
                  closed=frame_ranges(b.get("closed")))
+        if b["status"] == "queued" and self.lane(b) == "fs" and self.pace.left():
+            x["rest"] = self.pace.until                   # every film in line says when the site is asked again
         return x
 
 
@@ -3291,7 +3439,8 @@ _ID = {"type": "string", "description": "id of a list entry, from status"}
 MCP_TOOLS = [
     {"name": "status", "description": "The whole picture: the surnames searched for, the list of books in the order they run "
      "(id, name, source, status, phase download/search, percent, frames, finds, seconds left, error), power level, "
-     "whether FamilySearch is signed in, whether the program is installed.", "inputSchema": _obj({})},
+     "whether FamilySearch is signed in and, after it asked to wait, when it will be asked again, whether the program is "
+     "installed.", "inputSchema": _obj({})},
     {"name": "set_surnames", "description": "Replace the list of surnames searched for in every book. Cyrillic (Latin letters when "
      "status says tab = latin), one word each, as written in the books (e.g. masculine form; the feminine form is found by itself). Finished books are searched "
      "again for new surnames, unless `rerun_finished` is false: then the new surnames are taken off for the books "
@@ -3373,6 +3522,8 @@ def mcp_call(name: str, a: dict) -> object:
                          finds_all=x["finds"]["all"], seconds_left=p.get("eta_s"))
             else:
                 e["download"] = x["download"]
+                if x.get("rest"):
+                    e["familysearch_asks_to_wait_until"] = time.strftime("%Y-%m-%d %H:%M %z", time.localtime(x["rest"] + 59))
             q.append(e)
         inst = INSTALL.state()
         return {"tab": "latin" if active_search_id() == LATIN else "cyrillic", "latin_ready": LATIN_SETUP.ready(),
@@ -3936,6 +4087,7 @@ class Handler(BaseHTTPRequestHandler):
                                 "queries": surnames(), "searches": searches_state(), "active_search": active_search_id(),
                                 "home_busy": home_busy_count(), "latin": {**LATIN_SETUP.state(), "busy": home_busy_count(LATIN)}, "has_paused": has_paused_in_active(),
                                 "busy_all": any(x["status"] in ("running", "stopping") for x in list(JOBS.jobs.values()) + list(BOOKS.items.values())),
+                                "fs_rest": bool(BOOKS.pace.left() and BOOKS.todo("fs")),
                                 "home_name": (home_queries() or [""])[0], "home_full": bool(home_queries() or home_books()),
                                 "power": POWER.mode, "power_now": SP.level(),
                                 "contact": config.CONTACT, "author": "Денис Градов", "fs": BOOKS.fs_state(),
@@ -4083,7 +4235,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.js({"ok": True})
             if self.path == "/api/fs/paste":
                 BOOKS.fs_paste(str(d.get("session") or ""))
-                return self.js({"ok": True})
+                return self.js({"ok": True, "rest": BOOKS.pace.until if BOOKS.pace.left() else 0})
             if self.path == "/api/fs/logout":
                 BOOKS.fs_logout()
                 return self.js({"ok": True})

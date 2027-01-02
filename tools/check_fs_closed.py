@@ -60,7 +60,7 @@ def main():
             b = {"id": "b", "kind": "fs", "film": "000000001", "first": 1, "frames": [f"a{k}" for k in range(1, frames + 1)],
                  "dir": str(d), "status": "queued", "name": "test", "done": 0, "total": frames, "error": ""}
             books.items["b"], books.cookie = b, "session"
-            with patch.object(F, "fs_get", site.get), patch.object(F, "fs_pause", lambda stopped: None), \
+            with patch.object(F, "fs_get", site.get), patch.object(F, "fs_pause", lambda stopped, slow=1: None), \
                     patch.object(app, "JOBS", MagicMock(), create=True), patch.object(books, "fs_gone", lambda e: None), \
                     patch.object(books, "save", lambda: None):
                 books.run_one(b)
